@@ -12,8 +12,25 @@ import {
   type TodoPriority,
   type TodoStatus,
 } from '@/api/todos'
+import CollapsedChipsSelect from '@/components/shared/CollapsedChipsSelect.vue'
 import SubtaskList from '@/components/todos/SubtaskList.vue'
 import type { TodoMovePayload } from '@/types/todo'
+import {
+  buildTodoRecurrence,
+  createDefaultRecurrence,
+  nextRecurrenceDate,
+  parseTodoRecurrence,
+  RECURRENCE_FREQUENCIES,
+  RECURRENCE_MONTH_DAYS,
+  RECURRENCE_WEEKDAYS,
+  type RecurrenceFrequency,
+  type RecurrenceWeekday,
+} from '@/utils/todoRecurrence'
+import { todoRescheduleDate, type TodoReschedulePreset } from '@/utils/todos'
+
+type TaskKind = 'single' | 'repeating'
+type RecurrenceError = 'timeRequired' | 'intervalInvalid' | 'weekdayRequired' | 'monthDayRequired'
+type RecurrencePreset = 'daily' | 'weeklyMonday' | 'weeklyFriday' | 'weekdays' | 'monthFirst'
 
 const props = withDefaults(
   defineProps<{
@@ -54,7 +71,14 @@ const title = ref('')
 const description = ref('')
 const status = ref<TodoStatus>('pending')
 const priority = ref<TodoPriority>('medium')
+const taskKind = ref<TaskKind>('single')
+const singleDueAt = ref('')
+const startsAt = ref('')
 const dueAt = ref('')
+const recurrenceFrequency = ref<RecurrenceFrequency>('DAILY')
+const recurrenceInterval = ref(1)
+const recurrenceWeekdays = ref<RecurrenceWeekday[]>([])
+const recurrenceMonthDays = ref<number[]>([])
 const tagIds = ref<number[]>([])
 const attempted = ref(false)
 const confirmOpen = ref(false)
@@ -75,6 +99,24 @@ const statusItems = computed(() =>
 const priorityItems = computed(() =>
   TODO_PRIORITIES.map((value) => ({ title: t(`todos.priority.${value}`), value })),
 )
+const frequencyItems = computed(() =>
+  RECURRENCE_FREQUENCIES.map((value) => ({
+    title: t(`todos.recurrence.${value.toLowerCase()}`),
+    value,
+  })),
+)
+const weekdayItems = computed(() =>
+  RECURRENCE_WEEKDAYS.map((value) => ({
+    title: t(`todos.recurrence.weekday.${value}`),
+    value,
+  })),
+)
+const monthDayItems = computed(() =>
+  RECURRENCE_MONTH_DAYS.map((value) => ({
+    title: t('todos.recurrence.monthDay', { day: value }),
+    value,
+  })),
+)
 const siblingIndex = computed(() =>
   props.todo === null ? -1 : props.siblings.findIndex((todo) => todo.id === props.todo?.id),
 )
@@ -88,7 +130,33 @@ function toLocalInput(value: string | null): string {
     return ''
   }
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 16)
+  return local.toISOString().slice(0, 19)
+}
+
+function toLocalTimeInput(value: string | null): string {
+  const local = toLocalInput(value)
+  return local === '' ? '' : local.slice(11, 19)
+}
+
+function toLocalTimeIso(value: string, dayOffset = 0, today = new Date()): string | null {
+  const match = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value)
+  if (match === null) {
+    return null
+  }
+  const hours = Number(match[1])
+  const minutes = Number(match[2])
+  const seconds = Number(match[3] ?? '0')
+  if (hours > 23 || minutes > 59 || seconds > 59) {
+    return null
+  }
+  return new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate() + dayOffset,
+    hours,
+    minutes,
+    seconds,
+  ).toISOString()
 }
 
 function toIso(value: string): string | null {
@@ -99,12 +167,46 @@ function toIso(value: string): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
+const recurrenceError = computed<RecurrenceError | null>(() => {
+  if (taskKind.value === 'single') {
+    return null
+  }
+  if (toLocalTimeIso(startsAt.value) === null || toLocalTimeIso(dueAt.value) === null) {
+    return 'timeRequired'
+  }
+  if (
+    recurrenceFrequency.value === 'DAILY' &&
+    (!Number.isInteger(recurrenceInterval.value) ||
+      recurrenceInterval.value < 1 ||
+      recurrenceInterval.value > 999)
+  ) {
+    return 'intervalInvalid'
+  }
+  if (recurrenceFrequency.value === 'WEEKLY' && recurrenceWeekdays.value.length === 0) {
+    return 'weekdayRequired'
+  }
+  if (recurrenceFrequency.value === 'MONTHLY' && recurrenceMonthDays.value.length === 0) {
+    return 'monthDayRequired'
+  }
+  return null
+})
+
 function reset(): void {
   title.value = props.todo?.title ?? ''
   description.value = props.todo?.description ?? ''
   status.value = props.todo?.status ?? props.defaultStatus
   priority.value = props.todo?.priority ?? 'medium'
-  dueAt.value = toLocalInput(props.todo?.due_at ?? null)
+  const rrule = props.todo?.rrule ?? ''
+  const recurrence = parseTodoRecurrence(rrule) ?? createDefaultRecurrence()
+  const repeating = rrule.trim() !== ''
+  taskKind.value = repeating ? 'repeating' : 'single'
+  singleDueAt.value = repeating ? '' : toLocalInput(props.todo?.due_at ?? null)
+  startsAt.value = repeating ? toLocalTimeInput(props.todo?.starts_at ?? null) : ''
+  dueAt.value = repeating ? toLocalTimeInput(props.todo?.due_at ?? null) : ''
+  recurrenceFrequency.value = recurrence.frequency
+  recurrenceInterval.value = recurrence.interval
+  recurrenceWeekdays.value = recurrence.weekdays
+  recurrenceMonthDays.value = recurrence.monthDays
   tagIds.value = props.todo?.tags.map((tag) => tag.id) ?? []
   attempted.value = false
   confirmOpen.value = false
@@ -116,15 +218,30 @@ function requestClose(): void {
 
 function submit(): void {
   attempted.value = true
-  if (invalid.value || busy.value) {
+  if (invalid.value || recurrenceError.value !== null || busy.value) {
     return
   }
+  const today = new Date()
+  const overnight = dueAt.value <= startsAt.value
+  const recurrence = {
+    frequency: recurrenceFrequency.value,
+    interval: recurrenceInterval.value,
+    monthDays: recurrenceMonthDays.value,
+    weekdays: recurrenceWeekdays.value,
+  }
+  const recurrenceStart = nextRecurrenceDate(recurrence, today)
   emit('save', props.todo?.id ?? null, {
     title: title.value.trim(),
     description: description.value.trim(),
     status: status.value,
     priority: priority.value,
-    due_at: toIso(dueAt.value),
+    starts_at:
+      taskKind.value === 'repeating' ? toLocalTimeIso(startsAt.value, 0, recurrenceStart) : null,
+    due_at:
+      taskKind.value === 'repeating'
+        ? toLocalTimeIso(dueAt.value, overnight ? 1 : 0, recurrenceStart)
+        : toIso(singleDueAt.value),
+    rrule: taskKind.value === 'repeating' ? buildTodoRecurrence(recurrence) : '',
     parent_id: props.todo?.parent_id ?? null,
     tag_ids: [...tagIds.value],
   })
@@ -143,20 +260,64 @@ function move(direction: -1 | 1): void {
   emit('reorder', { todoId: todo.id, targetStatus: todo.status, orderedIds })
 }
 
-function setDueIn(days: number): void {
-  const date = new Date()
-  date.setDate(date.getDate() + days)
-  dueAt.value = toLocalInput(date.toISOString())
+function applyDueDate(date: Date): void {
+  singleDueAt.value = toLocalInput(date.toISOString())
   if (props.todo !== null && !busy.value) {
     emit('reschedule', props.todo.id, date.toISOString())
   }
 }
 
+function setDueIn(days: number): void {
+  const date = new Date()
+  date.setDate(date.getDate() + days)
+  applyDueDate(date)
+}
+
+function setDuePreset(preset: TodoReschedulePreset): void {
+  applyDueDate(todoRescheduleDate(preset))
+}
+
 function clearDue(): void {
-  dueAt.value = ''
+  singleDueAt.value = ''
   if (props.todo !== null && !busy.value) {
     emit('reschedule', props.todo.id, null)
   }
+}
+
+function applyRecurrencePreset(preset: RecurrencePreset): void {
+  switch (preset) {
+    case 'daily':
+      recurrenceFrequency.value = 'DAILY'
+      recurrenceInterval.value = 1
+      break
+    case 'weeklyMonday':
+      recurrenceFrequency.value = 'WEEKLY'
+      recurrenceWeekdays.value = ['MO']
+      break
+    case 'weeklyFriday':
+      recurrenceFrequency.value = 'WEEKLY'
+      recurrenceWeekdays.value = ['FR']
+      break
+    case 'weekdays':
+      recurrenceFrequency.value = 'WEEKLY'
+      recurrenceWeekdays.value = ['MO', 'TU', 'WE', 'TH', 'FR']
+      break
+    case 'monthFirst':
+      recurrenceFrequency.value = 'MONTHLY'
+      recurrenceMonthDays.value = [1]
+      break
+  }
+}
+
+function clearRecurrence(): void {
+  const recurrence = createDefaultRecurrence()
+  taskKind.value = 'single'
+  startsAt.value = ''
+  dueAt.value = ''
+  recurrenceFrequency.value = recurrence.frequency
+  recurrenceInterval.value = recurrence.interval
+  recurrenceWeekdays.value = recurrence.weekdays
+  recurrenceMonthDays.value = recurrence.monthDays
 }
 
 function confirmRemove(): void {
@@ -187,7 +348,19 @@ watch(
   { immediate: true },
 )
 
-defineExpose({ clearDue, move, requestClose, reset, setDueIn, submit, toIso, toLocalInput })
+defineExpose({
+  clearDue,
+  move,
+  requestClose,
+  reset,
+  setDueIn,
+  setDuePreset,
+  submit,
+  toIso,
+  toLocalInput,
+  toLocalTimeInput,
+  toLocalTimeIso,
+})
 </script>
 
 <template>
@@ -245,15 +418,117 @@ defineExpose({ clearDue, move, requestClose, reset, setDueIn, submit, toIso, toL
               variant="outlined"
             />
           </div>
+          <div class="todo-edit-panel-kind">
+            <span class="text-body-2">{{ t('todos.recurrence.type') }}</span>
+            <v-btn-toggle
+              v-model="taskKind"
+              :aria-label="t('todos.recurrence.type')"
+              color="primary"
+              data-test="todo-task-kind"
+              density="comfortable"
+              :disabled="busy"
+              divided
+              mandatory
+              variant="outlined"
+            >
+              <v-btn data-test="todo-task-kind-single" value="single">
+                {{ t('todos.recurrence.single') }}
+              </v-btn>
+              <v-btn data-test="todo-task-kind-repeating" value="repeating">
+                {{ t('todos.recurrence.repeating') }}
+              </v-btn>
+            </v-btn-toggle>
+          </div>
           <v-text-field
-            v-model="dueAt"
+            v-if="taskKind === 'single'"
+            v-model="singleDueAt"
             clearable
             data-test="todo-edit-due-at"
             :disabled="busy"
             :label="t('todos.edit.dueAt')"
+            step="1"
             type="datetime-local"
             variant="outlined"
           />
+          <div v-else class="todo-edit-panel-recurrence" data-test="todo-recurrence-fields">
+            <div
+              class="todo-edit-panel-fields"
+              :class="{ 'todo-edit-panel-fields-mobile': smAndDown }"
+            >
+              <v-text-field
+                v-model="startsAt"
+                data-test="todo-edit-starts-at"
+                :disabled="busy"
+                :label="t('todos.recurrence.startsAt')"
+                step="1"
+                type="time"
+                variant="outlined"
+              />
+              <v-text-field
+                v-model="dueAt"
+                data-test="todo-edit-due-at"
+                :disabled="busy"
+                :label="t('todos.recurrence.dueAt')"
+                step="1"
+                type="time"
+                variant="outlined"
+              />
+            </div>
+            <p class="text-body-2 text-medium-emphasis todo-edit-panel-recurrence-hint">
+              {{ t('todos.recurrence.timeHint') }}
+            </p>
+            <div
+              class="todo-edit-panel-fields"
+              :class="{ 'todo-edit-panel-fields-mobile': smAndDown }"
+            >
+              <v-select
+                v-model="recurrenceFrequency"
+                data-test="todo-recurrence-frequency"
+                :disabled="busy"
+                :items="frequencyItems"
+                :label="t('todos.recurrence.frequency')"
+                variant="outlined"
+              />
+              <v-text-field
+                v-if="recurrenceFrequency === 'DAILY'"
+                v-model.number="recurrenceInterval"
+                data-test="todo-recurrence-interval"
+                :disabled="busy"
+                :label="t('todos.recurrence.interval')"
+                max="999"
+                min="1"
+                step="1"
+                type="number"
+                variant="outlined"
+              />
+              <collapsed-chips-select
+                v-if="recurrenceFrequency === 'WEEKLY'"
+                v-model="recurrenceWeekdays"
+                clearable
+                data-test="todo-recurrence-weekdays"
+                :disabled="busy"
+                :items="weekdayItems"
+                :label="t('todos.recurrence.weekdays')"
+              />
+              <collapsed-chips-select
+                v-if="recurrenceFrequency === 'MONTHLY'"
+                v-model="recurrenceMonthDays"
+                clearable
+                data-test="todo-recurrence-month-days"
+                :disabled="busy"
+                :items="monthDayItems"
+                :label="t('todos.recurrence.monthDays')"
+              />
+            </div>
+            <v-alert
+              v-if="attempted && recurrenceError !== null"
+              data-test="todo-recurrence-error"
+              density="compact"
+              :text="t(`todos.recurrence.${recurrenceError}`)"
+              type="error"
+              variant="tonal"
+            />
+          </div>
           <v-autocomplete
             v-model="tagIds"
             chips
@@ -268,16 +543,121 @@ defineExpose({ clearDue, move, requestClose, reset, setDueIn, submit, toIso, toL
           />
 
           <div v-if="todo !== null" class="todo-edit-panel-alternatives">
-            <span class="text-body-2">{{ t('todos.edit.reschedule') }}</span>
-            <v-btn :disabled="busy" size="small" variant="outlined" @click="setDueIn(1)">
-              {{ t('todos.edit.tomorrow') }}
-            </v-btn>
-            <v-btn :disabled="busy" size="small" variant="outlined" @click="setDueIn(7)">
-              {{ t('todos.edit.nextWeek') }}
-            </v-btn>
-            <v-btn :disabled="busy" size="small" variant="text" @click="clearDue">
-              {{ t('todos.edit.clearDue') }}
-            </v-btn>
+            <span class="text-body-2">
+              {{ t(taskKind === 'single' ? 'todos.edit.reschedule' : 'todos.recurrence.presets') }}
+            </span>
+            <template v-if="taskKind === 'single'">
+              <v-btn
+                data-test="todo-reschedule-today"
+                :disabled="busy"
+                size="small"
+                variant="outlined"
+                @click="setDuePreset('today')"
+              >
+                {{ t('todos.edit.today') }}
+              </v-btn>
+              <v-btn
+                data-test="todo-reschedule-tomorrow"
+                :disabled="busy"
+                size="small"
+                variant="outlined"
+                @click="setDuePreset('tomorrow')"
+              >
+                {{ t('todos.edit.tomorrow') }}
+              </v-btn>
+              <v-btn
+                data-test="todo-reschedule-day-after-tomorrow"
+                :disabled="busy"
+                size="small"
+                variant="outlined"
+                @click="setDuePreset('dayAfterTomorrow')"
+              >
+                {{ t('todos.edit.dayAfterTomorrow') }}
+              </v-btn>
+              <v-btn
+                data-test="todo-reschedule-next-monday"
+                :disabled="busy"
+                size="small"
+                variant="outlined"
+                @click="setDuePreset('nextMonday')"
+              >
+                {{ t('todos.edit.nextMonday') }}
+              </v-btn>
+              <v-btn
+                data-test="todo-reschedule-next-month"
+                :disabled="busy"
+                size="small"
+                variant="outlined"
+                @click="setDuePreset('nextMonth')"
+              >
+                {{ t('todos.edit.nextMonth') }}
+              </v-btn>
+              <v-btn :disabled="busy" size="small" variant="text" @click="clearDue">
+                {{ t('todos.edit.clearDue') }}
+              </v-btn>
+            </template>
+            <template v-else>
+              <v-btn
+                color="primary"
+                data-test="todo-recurrence-preset-daily"
+                :disabled="busy"
+                size="small"
+                variant="outlined"
+                @click="applyRecurrencePreset('daily')"
+              >
+                {{ t('todos.recurrence.daily') }}
+              </v-btn>
+              <v-btn
+                color="primary"
+                data-test="todo-recurrence-preset-weekly-monday"
+                :disabled="busy"
+                size="small"
+                variant="outlined"
+                @click="applyRecurrencePreset('weeklyMonday')"
+              >
+                {{ t('todos.recurrence.weeklyMonday') }}
+              </v-btn>
+              <v-btn
+                color="primary"
+                data-test="todo-recurrence-preset-weekly-friday"
+                :disabled="busy"
+                size="small"
+                variant="outlined"
+                @click="applyRecurrencePreset('weeklyFriday')"
+              >
+                {{ t('todos.recurrence.weeklyFriday') }}
+              </v-btn>
+              <v-btn
+                color="primary"
+                data-test="todo-recurrence-preset-weekdays"
+                :disabled="busy"
+                size="small"
+                variant="outlined"
+                @click="applyRecurrencePreset('weekdays')"
+              >
+                {{ t('todos.recurrence.weekdaysPreset') }}
+              </v-btn>
+              <v-btn
+                color="primary"
+                data-test="todo-recurrence-preset-month-1"
+                :disabled="busy"
+                size="small"
+                variant="outlined"
+                @click="applyRecurrencePreset('monthFirst')"
+              >
+                {{ t('todos.recurrence.monthlyFirst') }}
+              </v-btn>
+              <v-btn
+                color="secondary"
+                data-test="todo-recurrence-clear"
+                :disabled="busy"
+                size="small"
+                variant="text"
+                @click="clearRecurrence"
+              >
+                {{ t('todos.recurrence.clear') }}
+              </v-btn>
+            </template>
             <v-spacer />
             <v-btn
               :aria-label="t('todos.edit.moveUp')"
@@ -375,6 +755,25 @@ defineExpose({ clearDue, move, requestClose, reset, setDueIn, submit, toIso, toL
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+.todo-edit-panel-kind {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+
+.todo-edit-panel-recurrence {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.todo-edit-panel-recurrence-hint {
+  margin: 0 0 12px;
 }
 
 .todo-edit-panel-alternatives {

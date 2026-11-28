@@ -1,6 +1,9 @@
 import type { Todo } from '@/api/todos'
 import type { TodoTimeGroup, TodoTimeView } from '@/types/todo'
 
+export type TodoReschedulePreset =
+  'today' | 'tomorrow' | 'dayAfterTomorrow' | 'nextMonday' | 'nextMonth'
+
 function startOfDay(value: Date): Date {
   const result = new Date(value)
   result.setHours(0, 0, 0, 0)
@@ -26,6 +29,22 @@ function validDueDate(todo: Todo): Date | null {
   }
   const due = new Date(todo.due_at)
   return Number.isNaN(due.getTime()) ? null : due
+}
+
+/** 快捷改期只调整本地日历日期，保留当前时分秒与毫秒。 */
+export function todoRescheduleDate(preset: TodoReschedulePreset, now: Date = new Date()): Date {
+  const result = new Date(now)
+  if (preset === 'nextMonth') {
+    result.setDate(1)
+    result.setMonth(result.getMonth() + 1)
+  } else if (preset === 'nextMonday') {
+    const daysFromMonday = (result.getDay() + 6) % 7
+    result.setDate(result.getDate() + 7 - daysFromMonday)
+  } else {
+    const offsets = { today: 0, tomorrow: 1, dayAfterTomorrow: 2 } as const
+    result.setDate(result.getDate() + offsets[preset])
+  }
+  return result
 }
 
 export function isOverdue(todo: Todo, now: Date = new Date()): boolean {

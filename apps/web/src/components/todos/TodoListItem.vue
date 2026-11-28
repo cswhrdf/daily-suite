@@ -23,6 +23,7 @@ const emit = defineEmits<{
 
 const { locale, t } = useI18n()
 const done = computed(() => props.todo.status === 'done')
+const recurring = computed(() => props.todo.rrule.trim() !== '')
 const progress = computed(() => subtaskProgress(props.subtasks))
 const priorityIcon = computed(
   () =>
@@ -40,8 +41,19 @@ const statusIcon = computed(
       done: 'mdi-check-circle',
     })[props.todo.status],
 )
+const recurrenceLabel = computed(() => {
+  if (props.todo.starts_at !== null && props.todo.due_at !== null) {
+    return t('todos.item.recurrenceRange', {
+      start: formatTodoDate(props.todo.starts_at, locale.value),
+      end: formatTodoDate(props.todo.due_at, locale.value),
+    })
+  }
+  return props.todo.due_at === null
+    ? ''
+    : t('todos.item.nextOccurrence', { date: formatTodoDate(props.todo.due_at, locale.value) })
+})
 const dueLabel = computed(() => {
-  if (props.todo.due_at === null) {
+  if (recurring.value || props.todo.due_at === null) {
     return ''
   }
   const date = formatTodoDate(props.todo.due_at, locale.value)
@@ -50,6 +62,11 @@ const dueLabel = computed(() => {
 
 function changeStatus(value: unknown): void {
   emit('status', props.todo.id, value === true ? 'done' : 'pending')
+}
+
+/** 标题与复选框语义等价：点击标题直接切换完成 / 未完成。 */
+function toggleStatus(): void {
+  emit('status', props.todo.id, done.value ? 'pending' : 'done')
 }
 
 defineExpose({ changeStatus })
@@ -80,11 +97,12 @@ defineExpose({ changeStatus })
         @update:model-value="changeStatus"
       />
       <button
-        :aria-label="t('todos.item.edit', { title: todo.title })"
+        :aria-label="t(done ? 'todos.item.restore' : 'todos.item.complete', { title: todo.title })"
+        :aria-pressed="done"
         class="todo-list-item-title"
-        data-test="todo-edit"
+        :data-test="`todo-title-${todo.id}`"
         type="button"
-        @click="emit('edit', todo)"
+        @click="toggleStatus"
       >
         {{ todo.title }}
       </button>
@@ -96,32 +114,58 @@ defineExpose({ changeStatus })
         <v-icon aria-hidden="true" :icon="priorityIcon" size="14" start />
         {{ t(`todos.priority.${todo.priority}`) }}
       </v-chip>
+      <v-btn
+        :aria-label="t('todos.item.edit', { title: todo.title })"
+        data-test="todo-edit-button"
+        :disabled="busy"
+        icon="mdi-pencil-outline"
+        size="x-small"
+        variant="text"
+        @click.stop="emit('edit', todo)"
+      />
     </div>
 
-    <p v-if="todo.description !== ''" class="todo-list-item-description">
-      {{ todo.description }}
-    </p>
-    <div class="todo-list-item-meta">
-      <v-chip :color="todo.status === 'done' ? 'success' : undefined" size="small" variant="text">
-        <v-icon aria-hidden="true" :icon="statusIcon" size="16" start />
-        {{ t(`todos.status.${todo.status}`) }}
-      </v-chip>
-      <span
-        v-if="dueLabel !== ''"
-        class="todo-list-item-due"
-        :class="{ 'todo-list-item-overdue': isOverdue(todo) }"
-      >
-        <v-icon aria-hidden="true" icon="mdi-clock-outline" size="16" />
-        {{ dueLabel }}
+    <button
+      :aria-label="t('todos.item.edit', { title: todo.title })"
+      class="todo-list-item-body"
+      data-test="todo-edit"
+      type="button"
+      @click="emit('edit', todo)"
+    >
+      <span v-if="todo.description !== ''" class="todo-list-item-description">
+        {{ todo.description }}
       </span>
-      <span v-if="todo.completed_at !== null" class="todo-list-item-completed">
-        {{ t('todos.item.completedAt', { date: formatTodoDate(todo.completed_at, locale) }) }}
+      <span class="todo-list-item-meta">
+        <v-chip
+          :color="todo.status === 'done' ? 'success' : undefined"
+          size="small"
+          variant="text"
+          @click.stop
+        >
+          <v-icon aria-hidden="true" :icon="statusIcon" size="16" start />
+          {{ t(`todos.status.${todo.status}`) }}
+        </v-chip>
+        <span v-if="recurring" class="todo-list-item-due" :data-test="`todo-recurrence-${todo.id}`">
+          <v-icon aria-hidden="true" icon="mdi-repeat" size="16" />
+          {{ recurrenceLabel }}
+        </span>
+        <span
+          v-if="dueLabel !== ''"
+          class="todo-list-item-due"
+          :class="{ 'todo-list-item-overdue': isOverdue(todo) }"
+        >
+          <v-icon aria-hidden="true" icon="mdi-clock-outline" size="16" />
+          {{ dueLabel }}
+        </span>
+        <span v-if="todo.completed_at !== null" class="todo-list-item-completed">
+          {{ t('todos.item.completedAt', { date: formatTodoDate(todo.completed_at, locale) }) }}
+        </span>
+        <span v-if="todo.source_sticky_note_id !== null" class="todo-list-item-source">
+          <v-icon aria-hidden="true" icon="mdi-note-text-outline" size="15" />
+          {{ t('todos.item.source') }}
+        </span>
       </span>
-      <span v-if="todo.source_sticky_note_id !== null" class="todo-list-item-source">
-        <v-icon aria-hidden="true" icon="mdi-note-text-outline" size="15" />
-        {{ t('todos.item.source') }}
-      </span>
-    </div>
+    </button>
     <tag-chip-list v-if="todo.tags.length > 0" :tags="todo.tags" />
 
     <div v-if="progress.total > 0" class="todo-list-item-subtasks">
@@ -154,6 +198,12 @@ defineExpose({ changeStatus })
   border: 1px solid rgb(var(--v-theme-outline));
   border-radius: 12px;
   box-shadow: 0 2px 8px rgb(32 36 43 / 4%);
+  transition: border-color 120ms ease;
+}
+
+.todo-list-item:hover,
+.todo-list-item:focus-within {
+  border-color: rgb(var(--v-theme-primary));
 }
 
 .todo-list-item::before {
@@ -210,12 +260,34 @@ defineExpose({ changeStatus })
   outline-offset: 3px;
 }
 
+.todo-list-item-body {
+  display: block;
+  width: 100%;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.todo-list-item-body:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-secondary));
+  outline-offset: 3px;
+}
+
+.todo-list-item-body:hover .todo-list-item-description {
+  color: rgb(var(--v-theme-on-surface));
+}
+
 .todo-list-item-done .todo-list-item-title {
   color: rgb(var(--v-theme-on-surface-variant));
   text-decoration: line-through;
 }
 
 .todo-list-item-description {
+  display: block;
   margin: 4px 0 10px 40px;
   color: rgb(var(--v-theme-on-surface-variant));
   font-size: 14px;

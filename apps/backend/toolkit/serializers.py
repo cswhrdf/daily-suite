@@ -7,8 +7,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
+from dateutil.rrule import rrulestr
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -49,6 +50,26 @@ def derive_completed_at(status_value: str) -> datetime | None:
     if status_value == TODO_STATUS_DONE:
         return timezone.now()
     return None
+
+
+def next_recurring_window(
+    rule_value: str,
+    starts_at: datetime,
+    due_at: datetime,
+) -> tuple[datetime, datetime] | None:
+    """按重复规则把整段时间段平移到下一次实例，规则用尽时返回 ``None``。
+
+    参考时刻取「当前时间」与「本段时间段结束」两者中的较大者：任务长期无人处理、
+    本段早已过期时直接跳到有效的下一次，而不是从过期时刻开始逐个补算。
+    时间段长度保持不变，返回值依次为下一次的 ``starts_at`` 与 ``due_at``。
+    序列化器的更新与视图的移动动作共用本函数，保证滚动规则只有一处实现。
+    """
+    duration = due_at - starts_at
+    occurrences = rrulestr(rule_value, dtstart=starts_at)
+    next_start: datetime | None = occurrences.after(max(timezone.now(), due_at))
+    if next_start is None:
+        return None
+    return next_start, next_start + duration
 
 
 def ensure_one_level_parent(todo: Todo | None, parent: Todo | None) -> None:
@@ -187,7 +208,8 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
 
     写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
     ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
-    由服务端维护，客户端传入一律忽略。
+    由服务端维护，客户端传入一律忽略。``rrule`` 非空即重复任务，此时 ``starts_at``
+    与 ``due_at`` 共同构成时间段；``rrule`` 为空即单次任务，只有 ``due_at``。
     """
 
     status = serializers.ChoiceField(
@@ -199,6 +221,19 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
         choices=TODO_PRIORITY_CHOICES,
         required=False,
         error_messages={"invalid_choice": "优先级不在允许范围内。"},
+    )
+    # 重复规则以 RRULE 文本提交，前端只选预设模板，语法由后端解析校验。
+    rrule = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=500,
+        error_messages={"max_length": "重复规则最多 500 个字符。"},
+    )
+    # 时间段起点只对重复任务有意义，格式错误时给出中文提示。
+    starts_at = serializers.DateTimeField(
+        required=False,
+        allow_null=True,
+        error_messages={"invalid": "开始时间格式不正确，请使用 ISO 8601 格式。"},
     )
     tag_ids = serializers.PrimaryKeyRelatedField(
         many=True,
@@ -239,6 +274,8 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
             "status",
             "priority",
             "due_at",
+            "starts_at",
+            "rrule",
             "position",
             "parent_id",
             "source_sticky_note_id",
@@ -272,6 +309,36 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
         ensure_one_level_parent(self.instance, value)
         return value
 
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """校验单次与重复任务各自的时间字段约束。
+
+        ``rrule`` 非空即重复任务：规则必须是 ``dateutil`` 能解析的 RRULE，且必须
+        同时提供 ``starts_at`` 与 ``due_at`` 组成时间段；``rrule`` 为空即单次任务，
+        只允许有 ``due_at``，携带 ``starts_at`` 会被拒绝，避免两种语义混用。
+        部分更新只带一个字段时，未出现在请求里的字段沿用实例上的现值。
+        """
+        instance = self.instance
+        rule_value: str = attrs.get("rrule", getattr(instance, "rrule", ""))
+        starts_at = attrs.get("starts_at", getattr(instance, "starts_at", None))
+        due_at = attrs.get("due_at", getattr(instance, "due_at", None))
+        if not rule_value:
+            if starts_at is not None:
+                msg = "单次任务不需要开始时间，请先设置重复规则。"
+                raise serializers.ValidationError({"starts_at": msg})
+            return attrs
+        try:
+            rrulestr(rule_value)
+        except ValueError as exc:
+            msg = "重复规则无法解析，请检查 RRULE 语法。"
+            raise serializers.ValidationError({"rrule": msg}) from exc
+        if starts_at is None:
+            msg = "重复任务必须设置开始时间。"
+            raise serializers.ValidationError({"starts_at": msg})
+        if due_at is None:
+            msg = "重复任务必须设置截止时间。"
+            raise serializers.ValidationError({"due_at": msg})
+        return attrs
+
     def create(self, validated_data: dict[str, Any]) -> Todo:
         """创建待办，并按状态补齐完成时间。"""
         status_value = validated_data.get("status", TODO_STATUS_PENDING)
@@ -279,9 +346,29 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
         return super().create(validated_data)
 
     def update(self, instance: Todo, validated_data: dict[str, Any]) -> Todo:
-        """更新待办；本次请求改动了状态时同步完成时间，否则保持不变。"""
-        if "status" in validated_data:
-            validated_data["completed_at"] = derive_completed_at(validated_data["status"])
+        """更新待办；重复任务被标记完成时滚动到下一次实例。
+
+        单次任务沿用「状态派生完成时间」：进入已完成记录当前时间，离开已完成清空。
+        重复任务的「完成」理解为「完成本次实例」：完成时间记录本次时刻、状态回到
+        待处理，整段时间段按规则平移到下一次；规则已无下一次时按普通任务完成，
+        停在已完成状态。
+        """
+        status_value: str | None = validated_data.get("status")
+        rule_value: str = validated_data.get("rrule", instance.rrule)
+        if status_value != TODO_STATUS_DONE or not rule_value:
+            if "status" in validated_data:
+                validated_data["completed_at"] = derive_completed_at(validated_data["status"])
+            return super().update(instance, validated_data)
+
+        # 同一次请求可能同时改动时间段，滚动基于改动后的值计算；
+        # 起止时间的必填性已由 ``validate`` 保证，这里的 cast 仅用于收窄类型。
+        starts_at = cast("datetime", validated_data.get("starts_at", instance.starts_at))
+        due_at = cast("datetime", validated_data.get("due_at", instance.due_at))
+        window = next_recurring_window(rule_value, starts_at, due_at)
+        validated_data["completed_at"] = timezone.now()
+        if window is not None:
+            validated_data["starts_at"], validated_data["due_at"] = window
+            validated_data["status"] = TODO_STATUS_PENDING
         return super().update(instance, validated_data)
 
 

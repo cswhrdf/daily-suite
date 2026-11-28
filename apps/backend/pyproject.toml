@@ -28,6 +28,8 @@ dependencies = [
     "pillow~=13.0.0",
     "psycopg[binary]~=3.3.9",
     "pyjwt~=2.15.1",
+    # 重复待办的 RRULE 解析：把规则文本展开成下一次实例的起始时刻。
+    "python-dateutil~=2.9.0",
     "redis~=8.2.0",
     "structlog~=26.1.0",
     "uvicorn[standard]~=0.54.0",
@@ -221,4 +223,10 @@ ignore_missing_imports = true
 # 其余包仍按 strict 模式校验。
 [[tool.mypy.overrides]]
 module = ["django_filters", "django_filters.*"]
+ignore_missing_imports = true
+
+# python-dateutil 同样未附带 py.typed：业务侧只用 rrulestr 解析 RRULE，
+# 解析结果在调用处显式标注为 ``datetime | None``，故仅关闭该包的导入检查。
+[[tool.mypy.overrides]]
+module = ["dateutil", "dateutil.*"]
 ignore_missing_imports = true

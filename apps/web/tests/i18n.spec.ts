@@ -12,6 +12,18 @@ describe('i18n locale 映射', () => {
     expect(toVuetifyLocale('unknown')).toBe('zh-Hans')
   })
 
+  it('折叠多选通用文案在中英文中保持键名一致', () => {
+    expect(Object.keys(en.common.collapsedChips)).toEqual(Object.keys(zhCN.common.collapsedChips))
+    expect(zhCN.common.collapsedChips).toEqual({
+      moreSelected: '另有 {count} 个已选',
+      separator: '、',
+    })
+    expect(en.common.collapsedChips).toEqual({
+      moreSelected: '{count} more selected',
+      separator: ', ',
+    })
+  })
+
   it('为中英文提供键名一致的全部颜色名称', () => {
     expect(zhCN.colors).toEqual({
       orange: '橙色',
@@ -42,5 +54,18 @@ describe('i18n locale 映射', () => {
       neutralGray: 'Neutral gray',
     })
     expect(Object.keys(en.colors)).toEqual(Object.keys(zhCN.colors))
+  })
+
+  it('重复任务文案在中英文中保持键名一致', () => {
+    expect(Object.keys(en.todos.recurrence)).toEqual(Object.keys(zhCN.todos.recurrence))
+    expect(Object.keys(en.todos.recurrence.weekday)).toEqual(
+      Object.keys(zhCN.todos.recurrence.weekday),
+    )
+    expect(zhCN.todos.recurrence.timeHint).toBe('重复任务按时间段重复，日期由频率决定。')
+    expect(en.todos.recurrence.timeHint).toBe(
+      'Recurring tasks repeat a time range; their dates are determined by frequency.',
+    )
+    expect(zhCN.todos.recurrence.clear).toBe('清除重复规则')
+    expect(en.todos.recurrence.clear).toBe('Clear recurrence')
   })
 })

@@ -3,9 +3,11 @@ import { nextTick } from 'vue'
 import { VueDraggable } from 'vue-draggable-plus'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { Todo } from '@/api/todos'
 import TodoBoardColumn from '@/components/todos/TodoBoardColumn.vue'
 import TodoBoardView from '@/components/todos/TodoBoardView.vue'
 import TodoListItem from '@/components/todos/TodoListItem.vue'
+import type { TodoMovePayload } from '@/types/todo'
 
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at } from '../utils/data'
@@ -50,6 +52,7 @@ describe('TodoBoardColumn', () => {
         loading: true,
       },
     })
+    expect(wrapper.findComponent(VueDraggable).props('animation')).toBe(300)
     expect(wrapper.findComponent(VueDraggable).props('disabled')).toBe(true)
     expect(wrapper.text()).toContain('进行中')
     await wrapper.setProps({ pendingIds: new Set<string>(), disabled: true, loading: false })
@@ -57,34 +60,71 @@ describe('TodoBoardColumn', () => {
     wrapper.unmount()
   })
 
-  it('拖拽结束识别任务和目标列，非法元素不产生事件', () => {
+  it('拖拽结束按组件最新顺序组装 orderedIds，非法元素不产生事件', () => {
+    const fixtures = copyTodoFixtures()
     const wrapper = mount(TodoBoardColumn, {
       props: {
         status: 'pending',
-        items: [at(copyTodoFixtures(), 0)],
+        items: [at(fixtures, 0), at(fixtures, 3)],
         pendingIds: new Set<string>(),
         subtasksOf: () => [],
       },
     })
     const exposed = wrapper.vm as unknown as {
       finishMove: (event: { item: HTMLElement; to: HTMLElement }) => void
-      updateItems: (items: ReturnType<typeof copyTodoFixtures>) => void
+      updateItems: (items: Todo[]) => void
     }
-    const item = document.createElement('article')
-    item.dataset['todoId'] = '1'
-    const to = document.createElement('div')
-    to.dataset['status'] = 'done'
-    exposed.finishMove({ item, to })
-    item.dataset['todoId'] = 'invalid'
-    exposed.finishMove({ item, to })
-    to.dataset['status'] = 'invalid'
-    item.dataset['todoId'] = '1'
-    exposed.finishMove({ item, to })
-    expect(wrapper.emitted('dragEnd')).toEqual([[1, 'done']])
 
-    const next = [at(copyTodoFixtures(), 3)]
+    function todoElement(id: string): HTMLElement {
+      const element = document.createElement('article')
+      element.dataset['todoId'] = id
+      return element
+    }
+    function columnElement(status?: string): HTMLElement {
+      const element = document.createElement('div')
+      if (status !== undefined) {
+        element.dataset['status'] = status
+      }
+      return element
+    }
+
+    // 同列排序：DOM 仍是拖动前的旧顺序（id1 在前），必须以 @update:model-value 的新顺序为准
+    const sameColumn = columnElement('pending')
+    sameColumn.append(todoElement('1'), todoElement('4'))
+    exposed.updateItems([at(fixtures, 3), at(fixtures, 0)])
+    exposed.finishMove({ item: todoElement('4'), to: sameColumn })
+
+    // 跨列拖入非空目标列：以目标列最新数据顺序为准，不读 DOM
+    exposed.updateItems([at(fixtures, 2), at(fixtures, 0)])
+    exposed.finishMove({ item: todoElement('1'), to: columnElement('done') })
+
+    // 空目标列：数据中尚未包含拖入项时补到末尾，不得漏项
+    exposed.updateItems([])
+    exposed.finishMove({ item: todoElement('1'), to: columnElement('in_progress') })
+
+    // 目标列 DOM 夹带非法 data-todo-id 不再影响结果，只取组件数据
+    const dirty = columnElement('done')
+    dirty.append(todoElement('abc'), todoElement('0'), todoElement('-2'))
+    exposed.finishMove({ item: todoElement('4'), to: dirty })
+
+    expect(wrapper.emitted('dragEnd')).toEqual([
+      [{ todoId: 4, targetStatus: 'pending', orderedIds: [4, 1] }],
+      [{ todoId: 1, targetStatus: 'done', orderedIds: [3, 1] }],
+      [{ todoId: 1, targetStatus: 'in_progress', orderedIds: [1] }],
+      [{ todoId: 4, targetStatus: 'done', orderedIds: [4] }],
+    ])
+
+    // 被拖元素 id 非法、目标列状态缺失或非法时不产生事件
+    exposed.finishMove({ item: todoElement('invalid'), to: sameColumn })
+    exposed.finishMove({ item: todoElement('0'), to: sameColumn })
+    exposed.finishMove({ item: todoElement('1'), to: columnElement('invalid') })
+    exposed.finishMove({ item: todoElement('1'), to: columnElement() })
+    expect(wrapper.emitted('dragEnd')).toHaveLength(4)
+
+    const next = [at(fixtures, 3)]
     exposed.updateItems(next)
-    expect(wrapper.emitted('update:items')).toEqual([[next]])
+    const updateEmits = wrapper.emitted('update:items') ?? []
+    expect(updateEmits[updateEmits.length - 1]).toEqual([next])
 
     wrapper.findComponent(TodoListItem).vm.$emit('status', 1, 'done')
     expect(wrapper.emitted('status')).toEqual([[1, 'done']])
@@ -95,24 +135,32 @@ describe('TodoBoardColumn', () => {
 })
 
 describe('TodoBoardView', () => {
-  it('跨列拖拽发出目标状态及目标列完整顺序', async () => {
+  it('跨列拖入非空目标列时转发目标列完整顺序', async () => {
     const todos = copyTodoFixtures().filter((todo) => todo.parent_id === null)
     const wrapper = mount(TodoBoardView, {
       props: { todos, pendingIds: new Set<string>(), subtasksOf: () => [] },
     })
     const exposed = wrapper.vm as unknown as {
       updateColumn: (status: 'done', items: typeof todos) => void
-      onDragEnd: (todoId: number, status: 'done') => void
+      onDragEnd: (payload: TodoMovePayload) => void
     }
     const next = [at(todos, 2), at(todos, 0)]
     exposed.updateColumn('done', next)
     await nextTick()
-    exposed.onDragEnd(1, 'done')
-    expect(wrapper.emitted('move')).toEqual([
-      [{ todoId: 1, targetStatus: 'done', orderedIds: [3, 1] }],
-    ])
+
+    const payload: TodoMovePayload = { todoId: 1, targetStatus: 'done', orderedIds: [3, 1, 4] }
+    exposed.onDragEnd(payload)
+    expect(wrapper.emitted('move')).toEqual([[payload]])
 
     const columns = wrapper.findAllComponents(TodoBoardColumn)
+    const fromColumn: TodoMovePayload = {
+      todoId: 2,
+      targetStatus: 'pending',
+      orderedIds: [4, 2],
+    }
+    columns[1]?.vm.$emit('dragEnd', fromColumn)
+    expect(wrapper.emitted('move')?.[1]).toEqual([fromColumn])
+
     columns[0]?.vm.$emit('create', 'pending')
     columns[0]?.vm.$emit('status', 1, 'done')
     columns[0]?.vm.$emit('edit', at(todos, 0))

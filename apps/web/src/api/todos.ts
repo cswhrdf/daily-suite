@@ -20,21 +20,21 @@ export type TodoTagSummary = Omit<components['schemas']['TagSummary'], 'color'> 
   readonly color: components['schemas']['Tag']['color']
 }
 
-type TodoSchema = components['schemas']['Todo']
-
 /** 读接口必然返回这些字段；生成类型因序列化器允许缺省而标为可选，故在此收窄。 */
-type TodoReadFields = 'title' | 'description' | 'status' | 'priority' | 'due_at' | 'parent_id'
+type TodoReadFields =
+  'title' | 'description' | 'status' | 'priority' | 'starts_at' | 'due_at' | 'rrule' | 'parent_id'
 
-export type Todo = Omit<TodoSchema, TodoReadFields | 'tags'> &
-  Required<Pick<TodoSchema, TodoReadFields>> & {
+type TodoWritableFields =
+  'description' | 'status' | 'priority' | 'starts_at' | 'due_at' | 'rrule' | 'parent_id' | 'tag_ids'
+
+export type Todo = Omit<components['schemas']['Todo'], TodoReadFields | 'tags'> &
+  Required<Pick<components['schemas']['Todo'], TodoReadFields>> & {
     readonly tags: TodoTagSummary[]
   }
 
 // 写请求体复用同一个序列化器，因此可写字段从生成类型中挑选。
-export type TodoInput = Pick<TodoSchema, 'title'> &
-  Partial<
-    Pick<TodoSchema, 'description' | 'status' | 'priority' | 'due_at' | 'parent_id' | 'tag_ids'>
-  >
+export type TodoInput = Pick<components['schemas']['Todo'], 'title'> &
+  Partial<Pick<components['schemas']['Todo'], TodoWritableFields>>
 
 export type TodoPatch = Partial<TodoInput>
 

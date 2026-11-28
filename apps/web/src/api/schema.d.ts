@@ -263,7 +263,8 @@ export interface paths {
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
-         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
          */
         get: operations["todos_list"];
         put?: never;
@@ -271,7 +272,8 @@ export interface paths {
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
-         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
          */
         post: operations["todos_create"];
         delete?: never;
@@ -291,14 +293,16 @@ export interface paths {
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
-         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
          */
         get: operations["todos_retrieve"];
         /**
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
-         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
          */
         put: operations["todos_update"];
         post?: never;
@@ -306,7 +310,8 @@ export interface paths {
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
-         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
          */
         delete: operations["todos_destroy"];
         options?: never;
@@ -315,7 +320,8 @@ export interface paths {
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
-         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
          */
         patch: operations["todos_partial_update"];
         trace?: never;
@@ -332,9 +338,10 @@ export interface paths {
         /**
          * @description 把待办移动到目标状态列，并按 ``ordered_ids`` 重写目标列的组内顺序。
          *
-         *     所有校验在事务内完成后才写入：``ordered_ids`` 不得重复、必须全部属于
-         *     当前用户，并且必须是目标状态列（含被移动的待办）的全部主键；任一条不满足
-         *     都返回 400，且数据库不留任何改动。
+         *     排序范围是「目标状态 + 被移动待办的父任务」这一组：顶级任务与子任务
+         *     各自成组，互不要求对方的主键。所有校验在事务内完成后才写入：
+         *     ``ordered_ids`` 不得重复、必须全部属于当前用户，并且必须恰好是目标组
+         *     （含被移动的待办）的全部主键；任一条不满足都返回 400，且数据库不留任何改动。
          */
         post: operations["todos_move_create"];
         delete?: never;
@@ -472,7 +479,8 @@ export interface components {
          *
          *     写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
          *     ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
-         *     由服务端维护，客户端传入一律忽略。
+         *     由服务端维护，客户端传入一律忽略。``rrule`` 非空即重复任务，此时 ``starts_at``
+         *     与 ``due_at`` 共同构成时间段；``rrule`` 为空即单次任务，只有 ``due_at``。
          */
         PatchedTodo: {
             readonly id?: number;
@@ -487,6 +495,9 @@ export interface components {
              * Format: date-time
              */
             due_at?: string | null;
+            /** Format: date-time */
+            starts_at?: string | null;
+            rrule?: string;
             /** 排序位置 */
             readonly position?: number;
             parent_id?: number | null;
@@ -640,7 +651,8 @@ export interface components {
          *
          *     写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
          *     ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
-         *     由服务端维护，客户端传入一律忽略。
+         *     由服务端维护，客户端传入一律忽略。``rrule`` 非空即重复任务，此时 ``starts_at``
+         *     与 ``due_at`` 共同构成时间段；``rrule`` 为空即单次任务，只有 ``due_at``。
          */
         Todo: {
             readonly id: number;
@@ -655,6 +667,9 @@ export interface components {
              * Format: date-time
              */
             due_at?: string | null;
+            /** Format: date-time */
+            starts_at?: string | null;
+            rrule?: string;
             /** 排序位置 */
             readonly position: number;
             parent_id?: number | null;

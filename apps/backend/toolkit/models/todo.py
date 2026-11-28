@@ -55,6 +55,12 @@ class Todo(models.Model):
         verbose_name="优先级",
     )
     due_at = models.DateTimeField(null=True, blank=True, verbose_name="截止时间")
+    # 重复任务的时间段起点：完成一次后整段时间段按规则平移到下一次；
+    # 单次任务只用 ``due_at`` 表达截止时间，本字段保持为空。
+    starts_at = models.DateTimeField(null=True, blank=True, verbose_name="开始时间")
+    # RRULE 文本由前端按预设模板提交，后端负责解析出下一次实例；
+    # 空串是「单次任务」的唯一标记，因此不用 null 而用空串表达未设置。
+    rrule = models.CharField(max_length=500, blank=True, default="", verbose_name="重复规则")
     position = models.PositiveIntegerField(verbose_name="排序位置")
     parent = models.ForeignKey(
         "self",

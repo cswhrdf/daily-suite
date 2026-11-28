@@ -433,14 +433,52 @@ describe('TodosView', () => {
     wrapper.unmount()
   })
 
-  it('子任务排序忽略未知首项', async () => {
+  it('子任务排序忽略未知项、父任务不匹配与无可重排的组', async () => {
     const { wrapper } = await mountView('/todos?todo=1')
-    wrapper.findComponent(TodoEditPanel).vm.$emit('subtask-reorder', 1, [999])
+    const panel = wrapper.findComponent(TodoEditPanel)
+    // 未知 ID、顶级任务（父任务不匹配）、单元素状态组、空列表都不产生请求。
+    panel.vm.$emit('subtask-reorder', 1, [999])
+    panel.vm.$emit('subtask-reorder', 1, [999, 1])
+    panel.vm.$emit('subtask-reorder', 1, [11])
+    panel.vm.$emit('subtask-reorder', 1, [])
     await flushPromises()
     expect(mocks.move).not.toHaveBeenCalled()
-    wrapper.findComponent(TodoEditPanel).vm.$emit('subtask-reorder', 1, [])
+    wrapper.unmount()
+  })
+
+  it('混合状态子任务按状态分组串行提交同组完整顺序', async () => {
+    const todos = copyTodoFixtures()
+    // 额外补一条 done 与一条 pending，让两个状态组都出现位置变化。
+    const doneExtra: Todo = { ...at(todos, 4), id: 14, title: '额外完成子任务', position: 1 }
+    const pendingExtra: Todo = { ...at(todos, 5), id: 15, title: '额外待处理子任务', position: 2 }
+    mocks.list.mockResolvedValueOnce([...todos, doneExtra, pendingExtra])
+    const { wrapper } = await mountView('/todos?todo=1')
+    mocks.move.mockResolvedValue(undefined)
+
+    // 顺序 11(done)、14(done)、12(pending)、15(pending) 混合了两种状态。
+    wrapper.findComponent(TodoEditPanel).vm.$emit('subtask-reorder', 1, [11, 14, 12, 15])
     await flushPromises()
-    expect(mocks.move).not.toHaveBeenCalled()
+
+    expect(mocks.move.mock.calls).toEqual([
+      [11, { status: 'done', ordered_ids: [11, 14] }],
+      [12, { status: 'pending', ordered_ids: [12, 15] }],
+    ])
+    wrapper.unmount()
+  })
+
+  it('分组提交中任一组失败即提示回滚并停止后续组', async () => {
+    const todos = copyTodoFixtures()
+    const doneExtra: Todo = { ...at(todos, 4), id: 14, title: '额外完成子任务', position: 1 }
+    const pendingExtra: Todo = { ...at(todos, 5), id: 15, title: '额外待处理子任务', position: 2 }
+    mocks.list.mockResolvedValueOnce([...todos, doneExtra, pendingExtra])
+    const { wrapper } = await mountView('/todos?todo=1')
+    mocks.move.mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '排序失败', null))
+
+    wrapper.findComponent(TodoEditPanel).vm.$emit('subtask-reorder', 1, [11, 14, 12, 15])
+    await flushPromises()
+
+    expect(mocks.move).toHaveBeenCalledTimes(1)
+    expect(useSnackbarState().state.message).toContain('排序失败')
     wrapper.unmount()
   })
 

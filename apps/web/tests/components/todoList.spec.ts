@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils'
+import { TransitionGroup } from 'vue'
 import { VSelect, VTextField } from 'vuetify/components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -6,6 +7,7 @@ import TagFilterMenu from '@/components/tags/TagFilterMenu.vue'
 import TodoListItem from '@/components/todos/TodoListItem.vue'
 import TodoListView from '@/components/todos/TodoListView.vue'
 import TodoToolbar from '@/components/todos/TodoToolbar.vue'
+import { formatTodoDate } from '@/utils/todos'
 
 import { tagFixtures } from '../fixtures/entities'
 import { copyTodoFixtures } from '../fixtures/todos'
@@ -38,20 +40,55 @@ describe('TodoListItem', () => {
     expect(wrapper.find('[data-test="todo-edit"]').attributes('aria-label')).toBe(
       '编辑待办“整理本周家庭采购清单”',
     )
-    await wrapper.find('[data-test="todo-edit"]').trigger('click')
-    expect(wrapper.emitted('edit')).toEqual([[todo]])
+
+    const title = wrapper.find('[data-test="todo-title-1"]')
+    expect(title.attributes('aria-label')).toBe('完成待办“整理本周家庭采购清单”')
+    expect(title.attributes('aria-pressed')).toBe('false')
+    await title.trigger('click')
+    expect(wrapper.emitted('status')).toEqual([[1, 'done']])
 
     const exposed = wrapper.vm as unknown as { changeStatus: (value: unknown) => void }
     exposed.changeStatus(true)
     exposed.changeStatus(null)
     expect(wrapper.emitted('status')).toEqual([
       [1, 'done'],
+      [1, 'done'],
       [1, 'pending'],
     ])
     wrapper.unmount()
   })
 
-  it('完成态显示完成时间和恢复名称，提交中复选框禁用', () => {
+  it('点击编辑入口、描述与元信息打开编辑，避让区不误触', async () => {
+    const todos = copyTodoFixtures()
+    const todo = at(todos, 0)
+    const wrapper = mount(TodoListItem, {
+      props: {
+        todo,
+        subtasks: todos.filter((item) => item.parent_id === todo.id),
+        draggable: true,
+      },
+    })
+
+    const editButton = wrapper.find('[data-test="todo-edit-button"]')
+    expect(editButton.attributes('aria-label')).toBe('编辑待办“整理本周家庭采购清单”')
+    expect(editButton.attributes('class')).toContain('v-btn--size-x-small')
+    await editButton.trigger('click')
+    await wrapper.find('[data-test="todo-edit"]').trigger('click')
+    await wrapper.find('.todo-list-item-description').trigger('click')
+    await wrapper.find('.todo-list-item-meta').trigger('click')
+    expect(wrapper.emitted('edit')).toEqual([[todo], [todo], [todo], [todo]])
+
+    await wrapper.find('[data-test="todo-status-1"]').trigger('click')
+    await wrapper.find('.todo-board-drag-handle').trigger('click')
+    await wrapper.find('.todo-list-item-heading .v-chip').trigger('click')
+    await wrapper.find('.todo-list-item-meta .v-chip').trigger('click')
+    await wrapper.find('.tag-chip-list .v-chip').trigger('click')
+    await wrapper.find('.todo-list-item-subtasks').trigger('click')
+    expect(wrapper.emitted('edit')).toHaveLength(4)
+    wrapper.unmount()
+  })
+
+  it('完成态显示完成时间和恢复名称，提交中复选框禁用', async () => {
     const wrapper = mount(TodoListItem, {
       props: { todo: at(copyTodoFixtures(), 2), subtasks: [], busy: true },
     })
@@ -59,6 +96,12 @@ describe('TodoListItem', () => {
     expect(wrapper.text()).toContain('已完成')
     expect(wrapper.find('[aria-label^="恢复待办"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="todo-status-3"] input').attributes('disabled')).toBeDefined()
+
+    const title = wrapper.find('[data-test="todo-title-3"]')
+    expect(title.attributes('aria-pressed')).toBe('true')
+    expect(title.attributes('aria-label')).toBe('恢复待办“给绿植浇水”')
+    await title.trigger('click')
+    expect(wrapper.emitted('status')).toEqual([[3, 'pending']])
     wrapper.unmount()
   })
 
@@ -68,6 +111,36 @@ describe('TodoListItem', () => {
     })
     expect(wrapper.text()).toContain('已逾期')
     expect(wrapper.find('.todo-list-item-overdue').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('重复任务显示循环图标与时间段，缺失开始时间时回退下次到期', async () => {
+    const todo = {
+      ...at(copyTodoFixtures(), 0),
+      starts_at: '2026-12-01T08:09:10Z',
+      due_at: '2026-12-01T09:10:11Z',
+      rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=MO,WE,FR',
+    }
+    const wrapper = mount(TodoListItem, { props: { todo, subtasks: [] } })
+    const recurrence = wrapper.find('[data-test="todo-recurrence-1"]')
+    expect(recurrence.html()).toContain('mdi-repeat')
+    expect(recurrence.text()).toBe(
+      `${formatTodoDate(todo.starts_at, 'zh-CN')} ~ ${formatTodoDate(todo.due_at, 'zh-CN')}`,
+    )
+    expect(wrapper.text()).not.toContain('截止')
+
+    await wrapper.setProps({ todo: { ...todo, starts_at: null } })
+    expect(wrapper.find('[data-test="todo-recurrence-1"]').text()).toContain('下次到期')
+    await wrapper.setProps({ todo: { ...todo, starts_at: null, due_at: null } })
+    expect(wrapper.find('[data-test="todo-recurrence-1"]').text()).toBe('')
+    await wrapper.setProps({ todo: { ...todo, due_at: null } })
+    expect(wrapper.find('[data-test="todo-recurrence-1"]').text()).toBe('')
+    await wrapper.find('[data-test="todo-title-1"]').trigger('click')
+    expect(wrapper.emitted('status')).toEqual([[1, 'done']])
+
+    await wrapper.setProps({ todo: { ...todo, rrule: '' } })
+    expect(wrapper.find('[data-test="todo-recurrence-1"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('截止')
     wrapper.unmount()
   })
 })
@@ -88,6 +161,14 @@ describe('TodoListView', () => {
     expect(wrapper.find('[data-test="todo-group-week"]').text()).toContain('1 项')
     expect(wrapper.find('[data-test="todo-group-inbox"]').text()).toContain('1 项')
     expect(wrapper.find('[data-test="todo-group-later"]').text()).toContain('1 项')
+    const transitions = wrapper.findAllComponents(TransitionGroup)
+    expect(transitions).toHaveLength(4)
+    expect(
+      transitions.every(
+        (transition) =>
+          transition.props('name') === 'todo-list' && transition.props('tag') === 'div',
+      ),
+    ).toBe(true)
 
     wrapper.findAllComponents(TodoListItem)[0]?.vm.$emit('status', 1, 'done')
     wrapper.findAllComponents(TodoListItem)[0]?.vm.$emit('edit', at(todos, 0))

@@ -1,11 +1,21 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { VAutocomplete, VCard, VCheckboxBtn, VDialog, VSelect } from 'vuetify/components'
+import {
+  VAutocomplete,
+  VCard,
+  VCheckboxBtn,
+  VChip,
+  VDialog,
+  VSelect,
+  VTooltip,
+} from 'vuetify/components'
 import { VueDraggable } from 'vue-draggable-plus'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { TodoInput } from '@/api/todos'
 import SubtaskList from '@/components/todos/SubtaskList.vue'
 import TodoEditPanel from '@/components/todos/TodoEditPanel.vue'
+import type { TodoReschedulePreset } from '@/utils/todos'
 
 import { tagFixtures } from '../fixtures/entities'
 import { copyTodoFixtures } from '../fixtures/todos'
@@ -25,6 +35,16 @@ function setInput(selector: string, value: string): void {
   }
   element.value = value
   element.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+function localTime(value: string): string {
+  const date = new Date(value)
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(11, 19)
+}
+
+function localDateParts(value: string | null | undefined): number[] {
+  const date = new Date(value ?? '')
+  return [date.getFullYear(), date.getMonth(), date.getDate()]
 }
 
 async function click(selector: string): Promise<void> {
@@ -63,6 +83,10 @@ beforeEach(() => {
   document.body.innerHTML = ''
 })
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe('TodoEditPanel', () => {
   it('校验标题并提交状态、优先级、改期、标签与描述完整载荷', async () => {
     const todo = { ...at(copyTodoFixtures(), 0), title: '' }
@@ -90,6 +114,9 @@ describe('TodoEditPanel', () => {
     selects[1]?.vm.$emit('update:modelValue', 'high')
     wrapper.findComponent(VAutocomplete).vm.$emit('update:modelValue', [1, 2])
     setInput('[data-test="todo-edit-due-at"] input', '2026-11-30T09:30')
+    expect(
+      document.querySelector<HTMLInputElement>('[data-test="todo-edit-due-at"] input')?.type,
+    ).toBe('datetime-local')
     await nextTick()
     exposed.submit()
 
@@ -101,7 +128,9 @@ describe('TodoEditPanel', () => {
           description: '新描述',
           status: 'in_progress',
           priority: 'high',
+          starts_at: null,
           due_at: new Date('2026-11-30T09:30').toISOString(),
+          rrule: '',
           parent_id: null,
           tag_ids: [1, 2],
         },
@@ -144,6 +173,411 @@ describe('TodoEditPanel', () => {
       [1, expect.any(String)],
       [1, null],
     ])
+    wrapper.unmount()
+  })
+
+  it('子任务兄弟状态混合时仍按当前待办状态提交整表顺序', () => {
+    const todos = copyTodoFixtures()
+    const done = at(todos, 4)
+    const pending = at(todos, 5)
+    const wrapper = mount(TodoEditPanel, {
+      props: {
+        modelValue: true,
+        todo: pending,
+        tags: [],
+        pendingIds: new Set<string>(),
+        siblings: [done, pending],
+        subtasks: [],
+      },
+      attachTo: document.body,
+    })
+    const exposed = wrapper.vm as unknown as { move: (direction: -1 | 1) => void }
+    exposed.move(-1)
+
+    // 兄弟列表按全局位置含 done 与 pending，事件只描述 UI 顺序，
+    // 具体状态分组由视图层拆分提交。
+    expect(wrapper.emitted('reorder')).toEqual([
+      [{ todoId: 12, targetStatus: 'pending', orderedIds: [12, 11] }],
+    ])
+    wrapper.unmount()
+  })
+
+  it('每周使用折叠多选生成 RRULE，切回单次后清空重复字段', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 10, 29, 12, 0, 0))
+    const wrapper = mount(TodoEditPanel, {
+      props: { modelValue: true, todo: null, tags: [], pendingIds: new Set<string>() },
+      attachTo: document.body,
+    })
+    const exposed = wrapper.vm as unknown as { submit: () => void }
+    setInput('[data-test="todo-edit-title"] input', '每周晨练')
+    await click('[data-test="todo-task-kind-repeating"]')
+    const startInput = document.querySelector<HTMLInputElement>(
+      '[data-test="todo-edit-starts-at"] input',
+    )
+    const endInput = document.querySelector<HTMLInputElement>(
+      '[data-test="todo-edit-due-at"] input',
+    )
+    expect(startInput?.type).toBe('time')
+    expect(endInput?.type).toBe('time')
+    setInput('[data-test="todo-edit-starts-at"] input', '08:09:10')
+    setInput('[data-test="todo-edit-due-at"] input', '09:10:11')
+    const frequency = required(
+      wrapper
+        .findAllComponents(VSelect)
+        .find((field) => field.attributes('data-test') === 'todo-recurrence-frequency'),
+      '重复频率',
+    )
+    frequency.vm.$emit('update:modelValue', 'WEEKLY')
+    await nextTick()
+    expect(document.querySelector('[data-test="todo-recurrence-interval"]')).toBeNull()
+    const weekdays = required(
+      wrapper
+        .findAllComponents(VSelect)
+        .find((field) => field.attributes('data-test') === 'todo-recurrence-weekdays'),
+      '每周日期',
+    )
+    expect(weekdays.props('multiple')).toBe(true)
+    weekdays.vm.$emit('update:modelValue', ['FR', 'MO', 'WE', 'TH'])
+    await nextTick()
+    const visibleChips = wrapper
+      .findAllComponents(VChip)
+      .filter((chip) => chip.attributes('data-test') === 'collapsed-chips-select-chip')
+    expect(visibleChips).toHaveLength(3)
+    expect(visibleChips.map((chip) => chip.text())).toEqual(['周一', '周三', '周四'])
+    const overflow = document.querySelector('[data-test="collapsed-chips-select-overflow"]')
+    expect(overflow?.textContent.trim()).toBe('+1')
+    expect(overflow?.getAttribute('aria-label')).toBe('另有 1 个已选')
+    expect(overflow?.getAttribute('tabindex')).toBe('0')
+    // 前 3 项已以 chip 形式展示，tooltip 只补充被折叠隐藏的尾部
+    expect(required(wrapper.findAllComponents(VTooltip)[0], '每周折叠提示').props('text')).toBe(
+      '周五',
+    )
+    exposed.submit()
+
+    expect(wrapper.emitted('save')?.[0]).toEqual([
+      null,
+      expect.objectContaining({
+        starts_at: new Date(2026, 10, 30, 8, 9, 10).toISOString(),
+        due_at: new Date(2026, 10, 30, 9, 10, 11).toISOString(),
+        rrule: 'FREQ=WEEKLY;BYDAY=MO,WE,TH,FR',
+      }),
+    ])
+    await click('[data-test="todo-task-kind-single"]')
+    exposed.submit()
+    expect(wrapper.emitted('save')?.[1]?.[1]).toMatchObject({
+      starts_at: null,
+      due_at: null,
+      rrule: '',
+    })
+    wrapper.unmount()
+  })
+
+  it('每月使用折叠多选，跨天结束时间保存为次日且忽略间隔', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 10, 29, 12, 0, 0))
+    const wrapper = mount(TodoEditPanel, {
+      props: { modelValue: true, todo: null, tags: [], pendingIds: new Set<string>() },
+      attachTo: document.body,
+    })
+    const exposed = wrapper.vm as unknown as { submit: () => void }
+    setInput('[data-test="todo-edit-title"] input', '每月账单')
+    await click('[data-test="todo-task-kind-repeating"]')
+    setInput('[data-test="todo-edit-starts-at"] input', '23:00:00')
+    setInput('[data-test="todo-edit-due-at"] input', '01:00:00')
+    setInput('[data-test="todo-recurrence-interval"] input', '2')
+    const frequency = required(
+      wrapper
+        .findAllComponents(VSelect)
+        .find((field) => field.attributes('data-test') === 'todo-recurrence-frequency'),
+      '重复频率',
+    )
+    frequency.vm.$emit('update:modelValue', 'MONTHLY')
+    await nextTick()
+    expect(document.querySelector('[data-test="todo-recurrence-interval"]')).toBeNull()
+    const monthDays = required(
+      wrapper
+        .findAllComponents(VSelect)
+        .find((field) => field.attributes('data-test') === 'todo-recurrence-month-days'),
+      '每月日期',
+    )
+    expect(monthDays.props('multiple')).toBe(true)
+    monthDays.vm.$emit('update:modelValue', [15, 1, 20, 31, 5])
+    await nextTick()
+    expect(
+      wrapper
+        .findAllComponents(VChip)
+        .filter((chip) => chip.attributes('data-test') === 'collapsed-chips-select-chip'),
+    ).toHaveLength(3)
+    expect(
+      document.querySelector('[data-test="collapsed-chips-select-overflow"]')?.textContent.trim(),
+    ).toBe('+2')
+    // 前 3 项已以 chip 形式展示，tooltip 只补充被折叠隐藏的尾部
+    expect(required(wrapper.findAllComponents(VTooltip)[0], '每月折叠提示').props('text')).toBe(
+      '20 号、31 号',
+    )
+    exposed.submit()
+
+    expect(wrapper.emitted('save')?.[0]?.[1]).toMatchObject({
+      starts_at: new Date(2026, 11, 1, 23, 0, 0).toISOString(),
+      due_at: new Date(2026, 11, 2, 1, 0, 0).toISOString(),
+      rrule: 'FREQ=MONTHLY;BYMONTHDAY=1,5,15,20,31',
+    })
+    wrapper.unmount()
+  })
+
+  it('回显已有 RRULE 的频率、时分秒和选中日期，忽略每月间隔且不提供手写规则输入', () => {
+    const todo = {
+      ...at(copyTodoFixtures(), 0),
+      starts_at: '2026-12-01T08:09:10Z',
+      due_at: '2026-12-01T09:10:11Z',
+      rrule: 'FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=15,1',
+    }
+    const wrapper = mount(TodoEditPanel, {
+      props: { modelValue: true, todo, tags: [], pendingIds: new Set<string>() },
+      attachTo: document.body,
+    })
+    const frequency = required(
+      wrapper
+        .findAllComponents(VSelect)
+        .find((field) => field.attributes('data-test') === 'todo-recurrence-frequency'),
+      '重复频率',
+    )
+    const monthDays = required(
+      wrapper
+        .findAllComponents(VSelect)
+        .find((field) => field.attributes('data-test') === 'todo-recurrence-month-days'),
+      '每月日期',
+    )
+    expect(frequency.props('modelValue')).toBe('MONTHLY')
+    expect(monthDays.props('modelValue')).toEqual([1, 15])
+    expect(document.querySelector('[data-test="todo-recurrence-interval"]')).toBeNull()
+    expect(document.querySelector('[name="rrule"], [data-test="todo-edit-rrule"]')).toBeNull()
+    expect(
+      [
+        ...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea'),
+      ].some((input) => input.value.includes('FREQ=')),
+    ).toBe(false)
+    const startInput = document.querySelector<HTMLInputElement>(
+      '[data-test="todo-edit-starts-at"] input',
+    )
+    const endInput = document.querySelector<HTMLInputElement>(
+      '[data-test="todo-edit-due-at"] input',
+    )
+    expect(startInput?.value).toBe(localTime(todo.starts_at))
+    expect(endInput?.value).toBe(localTime(todo.due_at))
+    expect(startInput?.type).toBe('time')
+    expect(endInput?.type).toBe('time')
+    expect(startInput?.step).toBe('1')
+    expect(endInput?.step).toBe('1')
+    expect(document.body.textContent).toContain('重复任务按时间段重复，日期由频率决定。')
+    wrapper.unmount()
+  })
+
+  it('重复任务缺少起止时间时回显空时间输入', () => {
+    const todo = {
+      ...at(copyTodoFixtures(), 0),
+      starts_at: null,
+      due_at: null,
+      rrule: 'FREQ=DAILY;INTERVAL=1',
+    }
+    const wrapper = mount(TodoEditPanel, {
+      props: { modelValue: true, todo, tags: [], pendingIds: new Set<string>() },
+      attachTo: document.body,
+    })
+    expect(
+      document.querySelector<HTMLInputElement>('[data-test="todo-edit-starts-at"] input')?.value,
+    ).toBe('')
+    expect(
+      document.querySelector<HTMLInputElement>('[data-test="todo-edit-due-at"] input')?.value,
+    ).toBe('')
+    expect(document.querySelector('[data-test="todo-recurrence-fields"]')).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('重复任务拦截缺失时间、非法每天间隔与空多选', async () => {
+    const wrapper = mount(TodoEditPanel, {
+      props: { modelValue: true, todo: null, tags: [], pendingIds: new Set<string>() },
+      attachTo: document.body,
+    })
+    const exposed = wrapper.vm as unknown as { submit: () => void }
+    setInput('[data-test="todo-edit-title"] input', '校验重复规则')
+    await click('[data-test="todo-task-kind-repeating"]')
+    expect(document.querySelector('[data-test="todo-recurrence-interval"]')).not.toBeNull()
+    exposed.submit()
+    await nextTick()
+    expect(document.body.textContent).toContain('请选择重复任务的开始和结束时间。')
+
+    setInput('[data-test="todo-edit-starts-at"] input', '10:00:00')
+    exposed.submit()
+    await nextTick()
+    expect(document.body.textContent).toContain('请选择重复任务的开始和结束时间。')
+    setInput('[data-test="todo-edit-due-at"] input', '09:00:00')
+    setInput('[data-test="todo-recurrence-interval"] input', '0')
+    exposed.submit()
+    await nextTick()
+    expect(document.body.textContent).toContain('重复间隔需为 1 至 999 的整数。')
+
+    setInput('[data-test="todo-recurrence-interval"] input', '1.5')
+    exposed.submit()
+    await nextTick()
+    expect(document.body.textContent).toContain('重复间隔需为 1 至 999 的整数。')
+    setInput('[data-test="todo-recurrence-interval"] input', '1000')
+    exposed.submit()
+    await nextTick()
+    expect(document.body.textContent).toContain('重复间隔需为 1 至 999 的整数。')
+
+    setInput('[data-test="todo-recurrence-interval"] input', '1')
+    const frequency = required(
+      wrapper
+        .findAllComponents(VSelect)
+        .find((field) => field.attributes('data-test') === 'todo-recurrence-frequency'),
+      '重复频率',
+    )
+    frequency.vm.$emit('update:modelValue', 'WEEKLY')
+    await nextTick()
+    required(
+      wrapper
+        .findAllComponents(VSelect)
+        .find((field) => field.attributes('data-test') === 'todo-recurrence-weekdays'),
+      '每周日期',
+    ).vm.$emit('update:modelValue', [])
+    exposed.submit()
+    await nextTick()
+    expect(document.body.textContent).toContain('请至少选择一个星期。')
+
+    frequency.vm.$emit('update:modelValue', 'MONTHLY')
+    await nextTick()
+    required(
+      wrapper
+        .findAllComponents(VSelect)
+        .find((field) => field.attributes('data-test') === 'todo-recurrence-month-days'),
+      '每月日期',
+    ).vm.$emit('update:modelValue', [])
+    exposed.submit()
+    await nextTick()
+    expect(document.body.textContent).toContain('请至少选择一个日期。')
+    expect(wrapper.emitted('save')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('快捷改期预设设置确定的本地日期并保留时分秒', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 10, 25, 9, 8, 7, 456))
+    const wrapper = mount(TodoEditPanel, {
+      props: {
+        modelValue: true,
+        todo: at(copyTodoFixtures(), 0),
+        tags: [],
+        pendingIds: new Set<string>(),
+      },
+      attachTo: document.body,
+    })
+    const exposed = wrapper.vm as unknown as {
+      setDuePreset: (preset: TodoReschedulePreset) => void
+    }
+    const presets: TodoReschedulePreset[] = [
+      'today',
+      'tomorrow',
+      'dayAfterTomorrow',
+      'nextMonday',
+      'nextMonth',
+    ]
+    presets.forEach((preset) => {
+      exposed.setDuePreset(preset)
+    })
+    const expectedDates = [
+      new Date(2026, 10, 25, 9, 8, 7, 456),
+      new Date(2026, 10, 26, 9, 8, 7, 456),
+      new Date(2026, 10, 27, 9, 8, 7, 456),
+      new Date(2026, 10, 30, 9, 8, 7, 456),
+      new Date(2026, 11, 1, 9, 8, 7, 456),
+    ]
+    expect(wrapper.emitted('reschedule')).toEqual(
+      expectedDates.map((date) => [1, date.toISOString()]),
+    )
+    await nextTick()
+    expect(
+      document.querySelector<HTMLInputElement>('[data-test="todo-edit-due-at"] input')?.value,
+    ).toBe('2026-12-01T09:08:07')
+    expect(document.querySelector('[data-test="todo-recurrence-preset-daily"]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('重复任务快捷预设保持时间段，清除规则后回到单次任务', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 10, 29, 12, 0, 0))
+    const todo = {
+      ...at(copyTodoFixtures(), 0),
+      starts_at: '2026-12-01T08:09:10Z',
+      due_at: '2026-12-01T09:10:11Z',
+      rrule: 'FREQ=WEEKLY;BYDAY=SA,SU',
+    }
+    const wrapper = mount(TodoEditPanel, {
+      props: {
+        modelValue: true,
+        todo,
+        tags: [],
+        pendingIds: new Set<string>(),
+        siblings: [todo],
+      },
+      attachTo: document.body,
+    })
+    const exposed = wrapper.vm as unknown as { submit: () => void }
+    const initialStart = document.querySelector<HTMLInputElement>(
+      '[data-test="todo-edit-starts-at"] input',
+    )?.value
+    const initialEnd = document.querySelector<HTMLInputElement>(
+      '[data-test="todo-edit-due-at"] input',
+    )?.value
+    expect(document.querySelector('[data-test="todo-reschedule-today"]')).toBeNull()
+    expect(document.body.textContent).toContain('重复规则快捷设置')
+
+    const presets = [
+      ['todo-recurrence-preset-daily', 'FREQ=DAILY;INTERVAL=1'],
+      ['todo-recurrence-preset-weekly-monday', 'FREQ=WEEKLY;BYDAY=MO'],
+      ['todo-recurrence-preset-weekly-friday', 'FREQ=WEEKLY;BYDAY=FR'],
+      ['todo-recurrence-preset-weekdays', 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR'],
+      ['todo-recurrence-preset-month-1', 'FREQ=MONTHLY;BYMONTHDAY=1'],
+    ] as const
+    for (const [testId, rrule] of presets) {
+      await click(`[data-test="${testId}"]`)
+      expect(
+        document.querySelector<HTMLInputElement>('[data-test="todo-edit-starts-at"] input')?.value,
+      ).toBe(initialStart)
+      expect(
+        document.querySelector<HTMLInputElement>('[data-test="todo-edit-due-at"] input')?.value,
+      ).toBe(initialEnd)
+      exposed.submit()
+      await nextTick()
+      expect(wrapper.emitted('save')?.at(-1)?.[1]).toMatchObject({ rrule })
+    }
+    const saves: [number | null, TodoInput][] = wrapper.emitted('save') ?? []
+    const expectedDates = [
+      [2026, 10, 29],
+      [2026, 10, 30],
+      [2026, 11, 4],
+      [2026, 10, 30],
+      [2026, 11, 1],
+    ]
+    expect(saves.map(([, input]) => localDateParts(input.starts_at))).toEqual(expectedDates)
+    expect(saves.map(([, input]) => localDateParts(input.due_at))).toEqual(expectedDates)
+    expect(
+      [...document.querySelectorAll('button')].some(
+        (button) => button.getAttribute('aria-label') === '上移当前待办',
+      ),
+    ).toBe(true)
+
+    await click('[data-test="todo-recurrence-clear"]')
+    expect(document.querySelector('[data-test="todo-reschedule-today"]')).not.toBeNull()
+    expect(document.querySelector('[data-test="todo-recurrence-preset-daily"]')).toBeNull()
+    exposed.submit()
+    expect(wrapper.emitted('save')?.at(-1)?.[1]).toMatchObject({
+      starts_at: null,
+      due_at: null,
+      rrule: '',
+    })
+    expect(wrapper.emitted('reschedule')).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -190,7 +624,7 @@ describe('TodoEditPanel', () => {
   })
 
   it('非法日期回退空值，提交时不带截止时间', () => {
-    const todo = { ...at(copyTodoFixtures(), 0), due_at: '无法解析' }
+    const todo = { ...at(copyTodoFixtures(), 0), due_at: '无法解析', rrule: '' }
     const wrapper = mount(TodoEditPanel, {
       props: { modelValue: true, todo, tags: [], pendingIds: new Set<string>() },
       attachTo: document.body,
@@ -199,11 +633,19 @@ describe('TodoEditPanel', () => {
       submit: () => void
       toIso: (value: string) => string | null
       toLocalInput: (value: string | null) => string
+      toLocalTimeInput: (value: string | null) => string
+      toLocalTimeIso: (value: string) => string | null
     }
     expect(exposed.toLocalInput('非法')).toBe('')
     expect(exposed.toLocalInput(null)).toBe('')
+    expect(exposed.toLocalTimeInput('非法')).toBe('')
+    expect(exposed.toLocalTimeInput(null)).toBe('')
     expect(exposed.toIso('非法')).toBeNull()
     expect(exposed.toIso('')).toBeNull()
+    expect(exposed.toLocalTimeIso('非法')).toBeNull()
+    expect(exposed.toLocalTimeIso('25:00:00')).toBeNull()
+    expect(exposed.toLocalTimeIso('12:60:00')).toBeNull()
+    expect(exposed.toLocalTimeIso('12:00:60')).toBeNull()
     exposed.submit()
     expect(wrapper.emitted('save')?.[0]?.[1]).toMatchObject({ due_at: null })
     wrapper.unmount()
@@ -263,12 +705,15 @@ describe('TodoEditPanel', () => {
       },
       attachTo: document.body,
     })
-    await clickByText('明天')
-    await clickByText('下周')
+    await click('[data-test="todo-reschedule-today"]')
+    await click('[data-test="todo-reschedule-tomorrow"]')
+    await click('[data-test="todo-reschedule-day-after-tomorrow"]')
+    await click('[data-test="todo-reschedule-next-monday"]')
+    await click('[data-test="todo-reschedule-next-month"]')
     await clickByText('清除截止时间')
     await clickByLabel('上移当前待办')
     await clickByLabel('下移当前待办')
-    expect(wrapper.emitted('reschedule')).toHaveLength(3)
+    expect(wrapper.emitted('reschedule')).toHaveLength(6)
     expect(wrapper.emitted('reorder')).toEqual([
       [{ todoId: 2, targetStatus: 'in_progress', orderedIds: [2, 1, 4] }],
       [{ todoId: 2, targetStatus: 'in_progress', orderedIds: [1, 4, 2] }],

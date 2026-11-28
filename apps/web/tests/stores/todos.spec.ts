@@ -170,13 +170,23 @@ describe('todos store', () => {
     const store = await loadedStore()
     const request = deferred<Todo>()
     mocks.create.mockReturnValue(request.promise)
-    const input = { title: '新待办', status: 'done' as const, tag_ids: [1] }
+    const input = {
+      title: '新待办',
+      status: 'done' as const,
+      starts_at: '2026-12-01T08:00:00Z',
+      due_at: '2026-12-01T09:00:00Z',
+      rrule: 'FREQ=DAILY;INTERVAL=1',
+      tag_ids: [1],
+    }
     const creating = store.create(input)
     expect(store.byId(-1)).toMatchObject({
       title: '新待办',
       status: 'done',
       priority: 'medium',
       description: '',
+      starts_at: '2026-12-01T08:00:00Z',
+      due_at: '2026-12-01T09:00:00Z',
+      rrule: 'FREQ=DAILY;INTERVAL=1',
       parent_id: null,
       tags: [{ id: 1, name: '家庭', color: '#C2410C' }],
     })
@@ -352,6 +362,25 @@ describe('todos store', () => {
     expect(mocks.move).toHaveBeenNthCalledWith(2, 4, {
       status: 'done',
       ordered_ids: [3, 4],
+    })
+  })
+
+  it('同列排序提交同状态组完整顺序，不混入其它状态或父任务的待办', async () => {
+    const store = await loadedStore()
+    mocks.move.mockResolvedValue(undefined)
+
+    // 顶级 pending 组为 1、4；子任务 12 也是 pending，但父任务不同，必须排除。
+    await expect(store.reorder(1, 'pending', [4, 1])).resolves.toBe(true)
+    expect(mocks.move).toHaveBeenNthCalledWith(1, 1, {
+      status: 'pending',
+      ordered_ids: [4, 1],
+    })
+
+    // 子任务混合状态传入时只保留被移动项所在状态组：12 为 pending，11 为 done。
+    await expect(store.reorder(12, 'pending', [12, 11])).resolves.toBe(true)
+    expect(mocks.move).toHaveBeenNthCalledWith(2, 12, {
+      status: 'pending',
+      ordered_ids: [12],
     })
   })
 })

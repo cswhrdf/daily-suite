@@ -242,12 +242,37 @@ function createSubtask(parentId: number, title: string): void {
   void runMutation(() => store.create({ title, parent_id: parentId }))
 }
 
-// 子任务重排只需首个子任务的状态，父任务 ID 仅用于对齐子组件事件签名。
-function reorderSubtasks(_parentId: number, orderedIds: number[]): void {
-  const first = store.byId(orderedIds[0] ?? -1)
-  if (first !== undefined) {
-    void runMutation(() => store.reorder(first.id, first.status, orderedIds))
+/**
+ * 子任务列表同时展示 pending/done，后端排序范围是「状态 + 父任务」分组。
+ *
+ * 若直接把混合状态的整表顺序交给一次移动请求，目标组的期望集合只包含
+ * 首个状态下的子任务，其余状态的主键会让集合校验失败。这里按每个子任务
+ * 自身的状态拆组，只提交出现过位置变化的组，并逐组串行执行，保证每次
+ * 请求的 ``ordered_ids`` 恰好是同一状态组的完整顺序。
+ */
+function reorderSubtasks(parentId: number, orderedIds: number[]): void {
+  const groups = new Map<TodoStatus, [number, ...number[]]>()
+  for (const id of orderedIds) {
+    const todo = store.byId(id)
+    if (todo?.parent_id !== parentId) {
+      continue
+    }
+    const group = groups.get(todo.status)
+    if (group === undefined) {
+      groups.set(todo.status, [id])
+    } else {
+      group.push(id)
+    }
   }
+  const moves = [...groups.entries()].filter(([, ids]) => ids.length > 1)
+  if (moves.length === 0) {
+    return
+  }
+  void (async (): Promise<void> => {
+    for (const [status, ids] of moves) {
+      await store.reorder(ids[0], status, ids)
+    }
+  })().catch(showFailure)
 }
 
 async function loadTags(): Promise<void> {

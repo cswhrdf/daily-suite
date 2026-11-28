@@ -7,6 +7,7 @@ import {
   isOverdue,
   matchesTimeView,
   subtaskProgress,
+  todoRescheduleDate,
   todoTimeGroup,
 } from '@/utils/todos'
 
@@ -67,5 +68,21 @@ describe('todo time and progress utils', () => {
   it('格式化有效日期，非法输入保留原文', () => {
     expect(formatTodoDate('invalid', 'zh-CN')).toBe('invalid')
     expect(formatTodoDate('2026-11-28T10:00:00Z', 'zh-CN')).toContain('28')
+  })
+
+  it('快捷改期覆盖相对日期、下周一与月末跨月', () => {
+    const now = new Date(2026, 10, 25, 9, 8, 7, 456)
+    expect(todoRescheduleDate('today', now)).toEqual(now)
+    expect(todoRescheduleDate('tomorrow', now)).toEqual(new Date(2026, 10, 26, 9, 8, 7, 456))
+    expect(todoRescheduleDate('dayAfterTomorrow', now)).toEqual(
+      new Date(2026, 10, 27, 9, 8, 7, 456),
+    )
+    expect(todoRescheduleDate('nextMonday', now)).toEqual(new Date(2026, 10, 30, 9, 8, 7, 456))
+    expect(todoRescheduleDate('nextMonth', new Date(2026, 0, 31, 9, 8, 7, 456))).toEqual(
+      new Date(2026, 1, 1, 9, 8, 7, 456),
+    )
+    expect(todoRescheduleDate('nextMonday', new Date(2026, 10, 30, 9, 8, 7, 456))).toEqual(
+      new Date(2026, 11, 7, 9, 8, 7, 456),
+    )
   })
 })

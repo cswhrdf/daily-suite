@@ -44,12 +44,8 @@ function updateColumn(status: TodoStatus, items: Todo[]): void {
   columns.value = { ...columns.value, [status]: items }
 }
 
-function onDragEnd(todoId: number, targetStatus: TodoStatus): void {
-  emit('move', {
-    todoId,
-    targetStatus,
-    orderedIds: columns.value[targetStatus].map((todo) => todo.id),
-  })
+function onDragEnd(payload: TodoMovePayload): void {
+  emit('move', payload)
 }
 
 function forwardStatus(id: number, status: TodoStatus): void {

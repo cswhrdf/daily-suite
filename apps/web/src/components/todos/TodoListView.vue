@@ -55,7 +55,12 @@ function forwardStatus(id: number, status: TodoStatus): void {
       <div v-if="loading" class="todo-list-group-items" data-test="todo-list-loading">
         <app-skeleton v-for="index in 2" :key="index" height="120" type="article" />
       </div>
-      <div v-else-if="group.todos.length > 0" class="todo-list-group-items">
+      <transition-group
+        v-else-if="group.todos.length > 0"
+        class="todo-list-group-items"
+        name="todo-list"
+        tag="div"
+      >
         <todo-list-item
           v-for="todo in group.todos"
           :key="todo.id"
@@ -65,7 +70,7 @@ function forwardStatus(id: number, status: TodoStatus): void {
           @edit="emit('edit', $event)"
           @status="forwardStatus"
         />
-      </div>
+      </transition-group>
       <p v-else class="text-body-2 text-medium-emphasis todo-list-group-empty">
         {{ t('todos.list.empty') }}
       </p>
@@ -95,8 +100,28 @@ function forwardStatus(id: number, status: TodoStatus): void {
 }
 
 .todo-list-group-items {
+  position: relative;
   display: grid;
   gap: 12px;
+}
+
+.todo-list-move,
+.todo-list-enter-active,
+.todo-list-leave-active {
+  transition:
+    transform 300ms ease,
+    opacity 300ms ease;
+}
+
+.todo-list-enter-from,
+.todo-list-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.todo-list-leave-active {
+  position: absolute;
+  width: 100%;
 }
 
 .todo-list-group-empty {
@@ -106,5 +131,13 @@ function forwardStatus(id: number, status: TodoStatus): void {
   background: rgb(var(--v-theme-surface-variant));
   border: 1px dashed rgb(var(--v-theme-outline));
   border-radius: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .todo-list-move,
+  .todo-list-enter-active,
+  .todo-list-leave-active {
+    transition-duration: 0.01ms;
+  }
 }
 </style>

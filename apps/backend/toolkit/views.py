@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from toolkit.filters import StickyNoteFilterSet, TodoFilterSet
 from toolkit.models.sticky_note import StickyNote
 from toolkit.models.tag import Tag
-from toolkit.models.todo import TODO_STATUS_PENDING, Todo
+from toolkit.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING, Todo
 from toolkit.serializers import (
     StickyNoteConvertToTodoResultSerializer,
     StickyNoteConvertToTodoSerializer,
@@ -29,9 +29,12 @@ from toolkit.serializers import (
     TodoSerializer,
     derive_completed_at,
     ensure_one_level_parent,
+    next_recurring_window,
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from django.contrib.auth.models import User
     from django.db.models import QuerySet
     from rest_framework.request import Request
@@ -57,16 +60,30 @@ def _lock_owner_row(owner: User) -> None:
     type(owner).objects.select_for_update().get(pk=owner.pk)
 
 
-def _next_position(model: type[StickyNote | Todo], owner: User, status: str | None = None) -> int:
-    """返回该用户在给定模型中追加一条记录时应使用的 ``position``，空集合从 0 开始。
+def _next_sticky_note_position(owner: User) -> int:
+    """返回该用户追加一条便签时应使用的 ``position``，空集合从 0 开始。
 
-    ``position`` 是「同一用户 + 同一状态」组内的手工顺序，因此待办按状态分组
-    各算各的最大值；便签没有状态维度，不传 ``status`` 即按用户全部便签计算。
+    便签的 ``position`` 只是「同一用户全部未归档便签」内的手工顺序，没有状态
+    与父任务维度；待办的分组语义见 ``_next_todo_position``。
     """
-    filters: dict[str, Any] = {} if status is None else {"status": status}
-    highest = model.objects.filter(owner=owner, **filters).aggregate(highest=Max("position"))[
-        "highest"
-    ]
+    highest = StickyNote.objects.filter(owner=owner).aggregate(highest=Max("position"))["highest"]
+    return 0 if highest is None else int(highest) + 1
+
+
+def _next_todo_position(owner: User, status: str, parent_id: int | None) -> int:
+    """返回该用户在给定状态与父任务分组内追加待办时应使用的 ``position``。
+
+    待办的 ``position`` 是「同一用户 + 同一状态 + 同一父任务」组内的手工顺序：
+    看板与列表只排顶级任务（``parent_id`` 为空），子任务由各自的父任务单独成组，
+    因此顶级任务与每个父任务下的子任务都各算各的最大值，空集合从 0 开始。
+    """
+    queryset = Todo.objects.filter(owner=owner, status=status)
+    queryset = (
+        queryset.filter(parent_id=parent_id)
+        if parent_id is not None
+        else queryset.filter(parent__isnull=True)
+    )
+    highest = queryset.aggregate(highest=Max("position"))["highest"]
     return 0 if highest is None else int(highest) + 1
 
 
@@ -133,7 +150,7 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
         owner = cast("User", self.request.user)
         with transaction.atomic():
             _lock_owner_row(owner)
-            serializer.save(owner=owner, position=_next_position(StickyNote, owner))
+            serializer.save(owner=owner, position=_next_sticky_note_position(owner))
 
     @extend_schema(
         request=StickyNoteReorderSerializer,
@@ -196,9 +213,10 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
 
         with transaction.atomic():
             _lock_owner_row(owner)
+            # 便签转出的待办始终是顶级任务，父任务为空，位置按顶级任务分组追加。
             todo = serializer.save(
                 owner=owner,
-                position=_next_position(Todo, owner, status_value),
+                position=_next_todo_position(owner, status_value, None),
                 source_sticky_note=note,
                 tags=list(note.tags.all()),
             )
@@ -210,7 +228,8 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
     """待办的增删改查视图集，附带跨状态列的移动动作。
 
     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
-    ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+    ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+    顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
     """
 
     serializer_class = TodoSerializer
@@ -229,17 +248,19 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
         return Todo.objects.filter(owner=owner)
 
     def perform_create(self, serializer: BaseSerializer[Todo]) -> None:
-        """落库时归属当前用户，并把新待办追加到对应状态组的末尾。"""
+        """落库时归属当前用户，并把新待办追加到对应「状态 + 父任务」组的末尾。"""
         owner = cast("User", self.request.user)
         status_value: str = cast(
             "str",
             serializer.validated_data.get("status", TODO_STATUS_PENDING),
         )
+        parent: Todo | None = cast("Todo | None", serializer.validated_data.get("parent"))
+        parent_id = None if parent is None else parent.pk
         with transaction.atomic():
             _lock_owner_row(owner)
             serializer.save(
                 owner=owner,
-                position=_next_position(Todo, owner, status_value),
+                position=_next_todo_position(owner, status_value, parent_id),
             )
 
     def perform_update(self, serializer: BaseSerializer[Todo]) -> None:
@@ -266,9 +287,10 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
     def move(self, request: Request, pk: str | None = None) -> Response:  # noqa: ARG002 - pk 由路由注入
         """把待办移动到目标状态列，并按 ``ordered_ids`` 重写目标列的组内顺序。
 
-        所有校验在事务内完成后才写入：``ordered_ids`` 不得重复、必须全部属于
-        当前用户，并且必须是目标状态列（含被移动的待办）的全部主键；任一条不满足
-        都返回 400，且数据库不留任何改动。
+        排序范围是「目标状态 + 被移动待办的父任务」这一组：顶级任务与子任务
+        各自成组，互不要求对方的主键。所有校验在事务内完成后才写入：
+        ``ordered_ids`` 不得重复、必须全部属于当前用户，并且必须恰好是目标组
+        （含被移动的待办）的全部主键；任一条不满足都返回 400，且数据库不留任何改动。
         """
         # 待办获取走 ``get_queryset``，他人待办在此即 404，后续不产生任何写入。
         moved = self.get_object()
@@ -289,9 +311,20 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
             if target.status != status_value:
                 target.status = status_value
                 target.completed_at = derive_completed_at(status_value)
+                # 重复任务被拖进已完成等同于「完成本次实例」：滚动到下一次并回到待处理；
+                # 规则已无下一次时保持已完成，与更新接口的语义保持一致。
+                if status_value == TODO_STATUS_DONE and target.rrule:
+                    window = next_recurring_window(
+                        target.rrule,
+                        cast("datetime", target.starts_at),
+                        cast("datetime", target.due_at),
+                    )
+                    if window is not None:
+                        target.status = TODO_STATUS_PENDING
+                        target.starts_at, target.due_at = window
             Todo.objects.bulk_update(
                 list(todos.values()),
-                ["position", "status", "completed_at"],
+                ["position", "status", "completed_at", "starts_at", "due_at"],
             )
 
         ordered = [todos[todo_id] for todo_id in ordered_ids]
@@ -321,10 +354,12 @@ def _ensure_movable(
     ordered_ids: list[int],
     todos: dict[int, Todo],
 ) -> None:
-    """校验移动入参：ID 不得重复、必须属于当前用户，且恰为目标状态列的全部待办。
+    """校验移动入参：ID 不得重复、必须属于当前用户，且恰为目标组的全部待办。
 
-    ``todos`` 是当前用户的全部待办（按主键索引），目标列集合由「已在该状态的待办」
-    加上「被移动的待办」构成，这样从别的列拖进目标列与列内重排共用同一套校验。
+    ``todos`` 是当前用户的全部待办（按主键索引）。目标组由「已处于目标状态、
+    且与被移动待办同父任务（顶级任务即 ``parent_id`` 为空）的待办」加上
+    「被移动的待办」构成，与前端看板/子任务列表的排序范围一致，这样从别的列
+    拖进目标组、列内重排、子任务重排共用同一套校验。
     """
     if len(set(ordered_ids)) != len(ordered_ids):
         msg = "ordered_ids 中不能包含重复的待办 ID。"
@@ -333,7 +368,10 @@ def _ensure_movable(
         msg = "ordered_ids 中存在不属于当前用户的待办 ID。"
         raise serializers.ValidationError(msg)
     expected = {
-        todo.pk for todo in todos.values() if todo.status == status_value or todo.pk == moved.pk
+        todo.pk
+        for todo in todos.values()
+        if todo.pk == moved.pk
+        or (todo.status == status_value and todo.parent_id == moved.parent_id)
     }
     if set(ordered_ids) != expected:
         msg = "ordered_ids 必须包含目标状态列下的全部待办。"
