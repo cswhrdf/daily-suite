@@ -4,21 +4,23 @@ import { useI18n } from 'vue-i18n'
 
 import type { Tag } from '@/api/tags'
 
+type TagChip = Pick<Tag, 'id' | 'name' | 'color'>
+
 withDefaults(
   defineProps<{
-    tags: readonly Tag[]
+    tags: readonly TagChip[]
     clickable?: boolean
   }>(),
   { clickable: false },
 )
 
 const emit = defineEmits<{
-  select: [tag: Tag]
+  select: [tag: TagChip]
 }>()
 
 const { t } = useI18n()
 
-function chipStyle(color: Tag['color']): CSSProperties {
+function chipStyle(color: TagChip['color']): CSSProperties {
   return { '--tag-color': color }
 }
 </script>

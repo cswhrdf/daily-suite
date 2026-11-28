@@ -4,15 +4,8 @@ import { nextTick } from 'vue'
 
 import TagToolbar from '@/components/tags/TagToolbar.vue'
 import CalendarView from '@/views/CalendarView.vue'
-import TodosView from '@/views/TodosView.vue'
 
 const cases = [
-  {
-    name: '待办',
-    component: TodosView,
-    title: '待办',
-    description: '待办功能将在后续阶段提供。',
-  },
   {
     name: '日历',
     component: CalendarView,

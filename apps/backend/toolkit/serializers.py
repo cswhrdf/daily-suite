@@ -40,11 +40,32 @@ def _ensure_own_tags(tags: list[Tag], owner: User) -> list[Tag]:
     return tags
 
 
-def _completed_at_for(status_value: str) -> datetime | None:
-    """按状态派生完成时间：进入已完成记录当前时间，其余状态清空。"""
+def derive_completed_at(status_value: str) -> datetime | None:
+    """按状态派生完成时间：进入已完成记录当前时间，其余状态清空。
+
+    序列化器的创建、更新与视图的移动动作共用本函数，保证「状态 → 完成时间」
+    只有一处派生规则：客户端传入的 ``completed_at`` 一律被忽略。
+    """
     if status_value == TODO_STATUS_DONE:
         return timezone.now()
     return None
+
+
+def ensure_one_level_parent(todo: Todo | None, parent: Todo | None) -> None:
+    """校验一层子任务约束，违反时抛出中文字段错误。
+
+    规则有两条：父任务本身不得再有父任务（只允许一层）；已有子任务的待办
+    不得再挂到其他待办下面。序列化器在字段校验阶段调用本函数，视图在更新与
+    移动时再兜底调用一次，避免绕过序列化器的写入路径破坏层级。
+    """
+    if parent is None:
+        return
+    if parent.parent_id is not None:
+        msg = "父任务本身不能再有父任务，仅支持一层子任务。"
+        raise serializers.ValidationError(msg)
+    if todo is not None and todo.subtasks.exists():
+        msg = "该待办已有子任务，不能再作为其他待办的任务。"
+        raise serializers.ValidationError(msg)
 
 
 class TagSummarySerializer(serializers.ModelSerializer[Tag]):
@@ -162,10 +183,11 @@ class StickyNoteSerializer(serializers.ModelSerializer[StickyNote]):
 
 
 class TodoSerializer(serializers.ModelSerializer[Todo]):
-    """轻量待办序列化器。
+    """待办读写序列化器。
 
-    本阶段只服务于便签转待办的创建与响应，待办自身的接口落地后会在本类上继续扩展；
-    ``completed_at`` 由 ``status`` 派生，属于服务端维护字段，故整体只读。
+    写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
+    ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
+    由服务端维护，客户端传入一律忽略。
     """
 
     status = serializers.ChoiceField(
@@ -188,6 +210,23 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
         error_messages={"does_not_exist": "标签不存在。"},
     )
     tags = TagSummarySerializer(many=True, read_only=True)
+    # 父任务对外统一用 ``parent_id`` 表达，既能写入也能读出，避免暴露嵌套模型字段名。
+    parent_id = serializers.PrimaryKeyRelatedField(
+        source="parent",
+        queryset=Todo.objects.all(),
+        required=False,
+        allow_null=True,
+        error_messages={"does_not_exist": "父任务不存在。"},
+    )
+    # 来源便签由服务端在便签转待办时写入，对外只读且只暴露主键。
+    # 模型为 ``SET_NULL``，来源便签删除后该字段为 null，故标注可空。
+    source_sticky_note_id: serializers.PrimaryKeyRelatedField[Todo] = (
+        serializers.PrimaryKeyRelatedField(
+            source="source_sticky_note",
+            read_only=True,
+            allow_null=True,
+        )
+    )
 
     class Meta:
         """序列化器配置：暴露字段与只读约束。"""
@@ -201,8 +240,8 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
             "priority",
             "due_at",
             "position",
-            "parent",
-            "source_sticky_note",
+            "parent_id",
+            "source_sticky_note_id",
             "completed_at",
             "tags",
             "tag_ids",
@@ -212,7 +251,6 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
         read_only_fields = (
             "id",
             "position",
-            "source_sticky_note",
             "completed_at",
             "created_at",
             "updated_at",
@@ -223,16 +261,27 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
         owner = self.context["request"].user
         return _ensure_own_tags(value, owner)
 
+    def validate_parent_id(self, value: Todo | None) -> Todo | None:
+        """只允许把待办挂到当前用户自己的一层父任务下面。"""
+        if value is None:
+            return None
+        owner: User = self.context["request"].user
+        if value.owner_id != owner.pk:
+            msg = "只能关联当前用户自己的待办。"
+            raise serializers.ValidationError(msg)
+        ensure_one_level_parent(self.instance, value)
+        return value
+
     def create(self, validated_data: dict[str, Any]) -> Todo:
         """创建待办，并按状态补齐完成时间。"""
         status_value = validated_data.get("status", TODO_STATUS_PENDING)
-        validated_data["completed_at"] = _completed_at_for(status_value)
+        validated_data["completed_at"] = derive_completed_at(status_value)
         return super().create(validated_data)
 
     def update(self, instance: Todo, validated_data: dict[str, Any]) -> Todo:
         """更新待办；本次请求改动了状态时同步完成时间，否则保持不变。"""
         if "status" in validated_data:
-            validated_data["completed_at"] = _completed_at_for(validated_data["status"])
+            validated_data["completed_at"] = derive_completed_at(validated_data["status"])
         return super().update(instance, validated_data)
 
 
@@ -274,6 +323,27 @@ class StickyNoteReorderSerializer(serializers.Serializer[Any]):
 
     ordered_ids = serializers.ListField(
         child=serializers.IntegerField(error_messages={"invalid": "便签 ID 必须是整数。"}),
+        allow_empty=False,
+        error_messages={
+            "required": "请提供 ordered_ids。",
+            "not_a_list": "ordered_ids 必须是整数列表。",
+            "empty": "ordered_ids 不能为空。",
+        },
+    )
+
+
+class TodoMoveSerializer(serializers.Serializer[Any]):
+    """待办移动的请求体：目标状态与该状态列下全部待办主键的有序列表。"""
+
+    status = serializers.ChoiceField(
+        choices=TODO_STATUS_CHOICES,
+        error_messages={
+            "invalid_choice": "状态不在允许范围内。",
+            "required": "请提供目标状态。",
+        },
+    )
+    ordered_ids = serializers.ListField(
+        child=serializers.IntegerField(error_messages={"invalid": "待办 ID 必须是整数。"}),
         allow_empty=False,
         error_messages={
             "required": "请提供 ordered_ids。",

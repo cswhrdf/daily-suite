@@ -1,21 +1,432 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import {
+  useRoute,
+  useRouter,
+  type LocationQuery,
+  type LocationQueryRaw,
+  type LocationQueryValue,
+} from 'vue-router'
 
+import type { ApiError } from '@/api/errors'
+import {
+  TODO_PRIORITIES,
+  TODO_STATUSES,
+  type Todo,
+  type TodoInput,
+  type TodoPriority,
+  type TodoStatus,
+} from '@/api/todos'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
-import TagToolbar from '@/components/tags/TagToolbar.vue'
+import AppErrorState from '@/components/shared/AppErrorState.vue'
+import TagManageDialog from '@/components/tags/TagManageDialog.vue'
+import TodoBoardView from '@/components/todos/TodoBoardView.vue'
+import TodoEditPanel from '@/components/todos/TodoEditPanel.vue'
+import TodoListView from '@/components/todos/TodoListView.vue'
+import TodoToolbar from '@/components/todos/TodoToolbar.vue'
+import { useSnackbar } from '@/composables/useSnackbar'
+import { DEFAULT_TODO_FILTERS, useTodosStore, type TodoFilters } from '@/stores/todos'
+import { useTagsStore } from '@/stores/tags'
+import type { TodoMovePayload, TodoTimeView, TodoViewMode } from '@/types/todo'
 
 const { t } = useI18n()
-const selectedTag = ref<number | null>(null)
+const route = useRoute()
+const router = useRouter()
+const store = useTodosStore()
+const tagsStore = useTagsStore()
+const snackbar = useSnackbar()
+const panelOpen = ref(false)
+const saving = ref(false)
+const deleting = ref(false)
+const manageTagsOpen = ref(false)
+const defaultStatus = ref<TodoStatus>('pending')
+const editingTodo = computed(() =>
+  store.editingId === null ? null : (store.byId(store.editingId) ?? null),
+)
+const panelSubtasks = computed(() =>
+  editingTodo.value === null ? [] : store.subtasksOf(editingTodo.value.id),
+)
+const panelSiblings = computed(() => {
+  const todo = editingTodo.value
+  if (todo === null) {
+    return []
+  }
+  return todo.parent_id === null
+    ? store.ordered.filter((item) => item.status === todo.status)
+    : store.subtasksOf(todo.parent_id)
+})
+const initialLoading = computed(
+  () => store.listRequest.status === 'loading' && store.allOrdered.length === 0,
+)
+const initialError = computed(() =>
+  store.listRequest.error !== null && store.allOrdered.length === 0
+    ? store.listRequest.error
+    : null,
+)
+const hasFilters = computed(
+  () =>
+    store.filters.view !== 'all' ||
+    store.filters.status !== null ||
+    store.filters.priority !== null ||
+    store.filters.tag !== null ||
+    store.filters.search !== '',
+)
+
+function firstQueryValue(
+  value: LocationQueryValue | LocationQueryValue[] | undefined,
+): LocationQueryValue {
+  return (Array.isArray(value) ? value[0] : value) ?? null
+}
+
+function filtersFromQuery(query: LocationQuery): TodoFilters {
+  const rawView = firstQueryValue(query['view'])
+  const rawStatus = firstQueryValue(query['status'])
+  const rawPriority = firstQueryValue(query['priority'])
+  const rawTag = firstQueryValue(query['tag'])
+  const parsedTag = rawTag === null ? Number.NaN : Number(rawTag)
+  const views: TodoTimeView[] = ['all', 'today', 'week', 'inbox']
+  return {
+    view: views.includes(rawView as TodoTimeView)
+      ? (rawView as TodoTimeView)
+      : DEFAULT_TODO_FILTERS.view,
+    status: TODO_STATUSES.includes(rawStatus as TodoStatus)
+      ? (rawStatus as TodoStatus)
+      : DEFAULT_TODO_FILTERS.status,
+    priority: TODO_PRIORITIES.includes(rawPriority as TodoPriority)
+      ? (rawPriority as TodoPriority)
+      : DEFAULT_TODO_FILTERS.priority,
+    tag: Number.isInteger(parsedTag) && parsedTag > 0 ? parsedTag : null,
+    search: firstQueryValue(query['search']) ?? '',
+    parent_id: null,
+    ordering: 'position',
+  }
+}
+
+function queryFromFilters(filters: TodoFilters): LocationQueryRaw {
+  return {
+    ...(filters.view === 'all' ? {} : { view: filters.view }),
+    ...(filters.status === null ? {} : { status: filters.status }),
+    ...(filters.priority === null ? {} : { priority: filters.priority }),
+    ...(filters.tag === null ? {} : { tag: String(filters.tag) }),
+    ...(filters.search === '' ? {} : { search: filters.search }),
+  }
+}
+
+function openFromQuery(): void {
+  const rawId = firstQueryValue(route.query['todo'])
+  const id = rawId === null ? Number.NaN : Number(rawId)
+  if (Number.isInteger(id) && id > 0 && store.byId(id) !== undefined) {
+    store.editingId = id
+    panelOpen.value = true
+  }
+}
+
+async function loadFromRoute(): Promise<void> {
+  try {
+    await store.fetchList(filtersFromQuery(route.query))
+    openFromQuery()
+  } catch {
+    // 请求错误由页面错误态和重试按钮呈现。
+  }
+}
+
+function updateFilters(patch: Partial<TodoFilters>): void {
+  const nextFilters = { ...store.filters, ...patch }
+  void router.replace({ query: queryFromFilters(nextFilters) })
+}
+
+function clearFilters(): void {
+  updateFilters({ ...DEFAULT_TODO_FILTERS })
+}
+
+function updateViewMode(mode: TodoViewMode): void {
+  store.setViewMode(mode)
+}
+
+function showFailure(error: unknown): void {
+  const apiError = error as ApiError
+  snackbar.rollback(t('todos.feedback.rollback', { message: apiError.message }))
+}
+
+async function runMutation(action: () => Promise<unknown>): Promise<void> {
+  try {
+    await action()
+  } catch (error: unknown) {
+    showFailure(error)
+  }
+}
+
+function openCreate(status: TodoStatus = 'pending'): void {
+  store.editingId = null
+  defaultStatus.value = status
+  panelOpen.value = true
+}
+
+function openEdit(todo: Todo): void {
+  store.editingId = todo.id
+  panelOpen.value = true
+}
+
+function closePanel(): void {
+  panelOpen.value = false
+  store.editingId = null
+  if (route.query['todo'] !== undefined) {
+    const query = { ...route.query }
+    delete query['todo']
+    void router.replace({ query })
+  }
+}
+
+function handlePanelVisibility(open: boolean): void {
+  if (!open) {
+    closePanel()
+  }
+}
+
+async function saveTodo(id: number | null, input: TodoInput): Promise<void> {
+  if (saving.value) {
+    return
+  }
+  saving.value = true
+  try {
+    const todo = id === null ? await store.create(input) : await store.update(id, input)
+    if (todo === undefined) {
+      return
+    }
+    closePanel()
+    snackbar.success(t(id === null ? 'todos.feedback.created' : 'todos.feedback.updated'))
+  } catch (error: unknown) {
+    showFailure(error)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function deleteTodo(id: number, closeAfter = true): Promise<void> {
+  if (deleting.value) {
+    return
+  }
+  deleting.value = true
+  try {
+    if (await store.remove(id)) {
+      if (closeAfter) {
+        closePanel()
+      }
+      snackbar.success(t('todos.feedback.removed'))
+    }
+  } catch (error: unknown) {
+    showFailure(error)
+  } finally {
+    deleting.value = false
+  }
+}
+
+function deleteSubtask(id: number): void {
+  void deleteTodo(id, false)
+}
+
+function changeStatus(id: number, status: TodoStatus): void {
+  void runMutation(() => store.setStatus(id, status))
+}
+
+function moveTodo(payload: TodoMovePayload): void {
+  void runMutation(() => store.reorder(payload.todoId, payload.targetStatus, payload.orderedIds))
+}
+
+function reschedule(id: number, dueAt: string | null): void {
+  void runMutation(() => store.reschedule(id, dueAt))
+}
+
+function createSubtask(parentId: number, title: string): void {
+  void runMutation(() => store.create({ title, parent_id: parentId }))
+}
+
+// 子任务重排只需首个子任务的状态，父任务 ID 仅用于对齐子组件事件签名。
+function reorderSubtasks(_parentId: number, orderedIds: number[]): void {
+  const first = store.byId(orderedIds[0] ?? -1)
+  if (first !== undefined) {
+    void runMutation(() => store.reorder(first.id, first.status, orderedIds))
+  }
+}
+
+async function loadTags(): Promise<void> {
+  try {
+    await tagsStore.fetchAll()
+  } catch {
+    // 标签请求失败不阻断待办主列表。
+  }
+}
+
+watch(
+  () => route.query,
+  () => {
+    void loadFromRoute()
+  },
+  { immediate: true },
+)
+onMounted(() => {
+  if (tagsStore.listRequest.status === 'idle') {
+    void loadTags()
+  }
+})
 </script>
 
 <template>
-  <section>
-    <tag-toolbar v-model="selectedTag" />
-    <app-empty-state
-      :description="t('todos.description')"
-      icon="mdi-checkbox-marked-circle-outline"
-      :title="t('nav.todos')"
+  <section class="todos-view">
+    <header class="todos-view-header">
+      <div>
+        <p class="todos-view-eyebrow">{{ t('todos.page.eyebrow') }}</p>
+        <h1 class="text-h4">{{ t('todos.page.title') }}</h1>
+        <p class="text-body-2 text-medium-emphasis">
+          {{
+            t('todos.page.subtitle', {
+              today: store.today.length,
+              week: store.thisWeek.length,
+              inbox: store.inbox.length,
+            })
+          }}
+        </p>
+      </div>
+      <div class="todos-view-actions">
+        <span class="text-caption text-medium-emphasis">{{ t('todos.page.preferences') }}</span>
+        <v-btn prepend-icon="mdi-tag-edit-outline" variant="text" @click="manageTagsOpen = true">
+          {{ t('tags.manage.action') }}
+        </v-btn>
+        <v-btn
+          color="primary"
+          data-test="todo-create"
+          prepend-icon="mdi-plus"
+          @click="openCreate()"
+        >
+          {{ t('todos.page.new') }}
+        </v-btn>
+      </div>
+    </header>
+
+    <todo-toolbar
+      :priority="store.filters.priority"
+      :search="store.filters.search"
+      :selected-tag="store.filters.tag"
+      :status="store.filters.status"
+      :tags="tagsStore.ordered"
+      :tags-loading="tagsStore.listRequest.status === 'loading'"
+      :view="store.filters.view"
+      :view-mode="store.viewMode"
+      @clear="clearFilters"
+      @update:priority="updateFilters({ priority: $event })"
+      @update:search="updateFilters({ search: $event })"
+      @update:selected-tag="updateFilters({ tag: $event })"
+      @update:status="updateFilters({ status: $event })"
+      @update:view="updateFilters({ view: $event })"
+      @update:view-mode="updateViewMode"
     />
+
+    <v-alert
+      v-if="store.listRequest.error !== null && !initialError"
+      class="mb-4"
+      closable
+      color="error"
+      :text="store.listRequest.error.message"
+      variant="tonal"
+    >
+      <template #append>
+        <v-btn color="error" size="small" variant="text" @click="loadFromRoute">
+          {{ t('state.retry') }}
+        </v-btn>
+      </template>
+    </v-alert>
+    <app-error-state v-if="initialError" :message="initialError.message" @retry="loadFromRoute" />
+    <template v-else-if="store.viewMode === 'board'">
+      <todo-board-view
+        :loading="initialLoading"
+        :pending-ids="store.mutationPendingIds"
+        :subtasks-of="store.subtasksOf"
+        :todos="store.visible"
+        @create="openCreate"
+        @edit="openEdit"
+        @move="moveTodo"
+        @status="changeStatus"
+      />
+    </template>
+    <app-empty-state
+      v-else-if="!initialLoading && store.visible.length === 0"
+      :description="t(hasFilters ? 'todos.empty.filtered' : 'todos.empty.description')"
+      icon="mdi-checkbox-marked-circle-outline"
+      :title="t(hasFilters ? 'todos.empty.filteredTitle' : 'todos.empty.title')"
+    >
+      <template #action>
+        <v-btn v-if="hasFilters" color="primary" variant="outlined" @click="clearFilters">
+          {{ t('todos.toolbar.clear') }}
+        </v-btn>
+        <v-btn v-else color="primary" prepend-icon="mdi-plus" @click="openCreate()">
+          {{ t('todos.page.new') }}
+        </v-btn>
+      </template>
+    </app-empty-state>
+    <todo-list-view
+      v-else
+      :loading="initialLoading"
+      :pending-ids="store.mutationPendingIds"
+      :subtasks-of="store.subtasksOf"
+      :todos="store.visible"
+      @edit="openEdit"
+      @status="changeStatus"
+    />
+
+    <todo-edit-panel
+      v-if="panelOpen"
+      :default-status="defaultStatus"
+      :deleting="deleting"
+      :model-value="panelOpen"
+      :pending-ids="store.mutationPendingIds"
+      :saving="saving"
+      :siblings="panelSiblings"
+      :subtasks="panelSubtasks"
+      :tags="tagsStore.ordered"
+      :todo="editingTodo"
+      @remove="deleteTodo"
+      @reorder="moveTodo"
+      @reschedule="reschedule"
+      @save="saveTodo"
+      @subtask-create="createSubtask"
+      @subtask-remove="deleteSubtask"
+      @subtask-reorder="reorderSubtasks"
+      @subtask-status="changeStatus"
+      @update:model-value="handlePanelVisibility"
+    />
+    <tag-manage-dialog v-model="manageTagsOpen" />
   </section>
 </template>
+
+<style scoped>
+.todos-view-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 24px;
+}
+
+.todos-view-header h1 {
+  font-weight: 750;
+}
+
+.todos-view-header p:last-child {
+  margin: 6px 0 0;
+}
+
+.todos-view-eyebrow {
+  color: rgb(var(--v-theme-on-surface-variant));
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+
+.todos-view-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+</style>

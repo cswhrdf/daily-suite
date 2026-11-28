@@ -252,6 +252,97 @@ export interface paths {
         patch: operations["tags_partial_update"];
         trace?: never;
     };
+    "/api/todos/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         */
+        get: operations["todos_list"];
+        put?: never;
+        /**
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         */
+        post: operations["todos_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/todos/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         */
+        get: operations["todos_retrieve"];
+        /**
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         */
+        put: operations["todos_update"];
+        post?: never;
+        /**
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         */
+        delete: operations["todos_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+         */
+        patch: operations["todos_partial_update"];
+        trace?: never;
+    };
+    "/api/todos/{id}/move/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description 把待办移动到目标状态列，并按 ``ordered_ids`` 重写目标列的组内顺序。
+         *
+         *     所有校验在事务内完成后才写入：``ordered_ids`` 不得重复、必须全部属于
+         *     当前用户，并且必须是目标状态列（含被移动的待办）的全部主键；任一条不满足
+         *     都返回 400，且数据库不留任何改动。
+         */
+        post: operations["todos_move_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -307,6 +398,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["Tag"][];
         };
+        PaginatedTodoList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["Todo"][];
+        };
         /**
          * @description 便签的读写序列化器。
          *
@@ -350,6 +456,48 @@ export interface components {
             readonly id?: number;
             name?: string;
             color?: components["schemas"]["TagColorEnum"];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at?: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at?: string;
+        };
+        /**
+         * @description 待办读写序列化器。
+         *
+         *     写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
+         *     ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
+         *     由服务端维护，客户端传入一律忽略。
+         */
+        PatchedTodo: {
+            readonly id?: number;
+            /** 标题 */
+            title?: string;
+            /** 描述 */
+            description?: string;
+            status?: components["schemas"]["StatusEnum"];
+            priority?: components["schemas"]["PriorityEnum"];
+            /**
+             * 截止时间
+             * Format: date-time
+             */
+            due_at?: string | null;
+            /** 排序位置 */
+            readonly position?: number;
+            parent_id?: number | null;
+            readonly source_sticky_note_id?: number | null;
+            /**
+             * 完成时间
+             * Format: date-time
+             */
+            readonly completed_at?: string | null;
+            readonly tags?: components["schemas"]["TagSummary"][];
+            tag_ids?: number[];
             /**
              * 创建时间
              * Format: date-time
@@ -488,10 +636,11 @@ export interface components {
             readonly color: string;
         };
         /**
-         * @description 轻量待办序列化器。
+         * @description 待办读写序列化器。
          *
-         *     本阶段只服务于便签转待办的创建与响应，待办自身的接口落地后会在本类上继续扩展；
-         *     ``completed_at`` 由 ``status`` 派生，属于服务端维护字段，故整体只读。
+         *     写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
+         *     ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
+         *     由服务端维护，客户端传入一律忽略。
          */
         Todo: {
             readonly id: number;
@@ -508,10 +657,8 @@ export interface components {
             due_at?: string | null;
             /** 排序位置 */
             readonly position: number;
-            /** 父任务 */
-            parent?: number | null;
-            /** 来源便签 */
-            readonly source_sticky_note: number | null;
+            parent_id?: number | null;
+            readonly source_sticky_note_id: number | null;
             /**
              * 完成时间
              * Format: date-time
@@ -529,6 +676,11 @@ export interface components {
              * Format: date-time
              */
             readonly updated_at: string;
+        };
+        /** @description 待办移动的请求体：目标状态与该状态列下全部待办主键的有序列表。 */
+        TodoMove: {
+            status: components["schemas"]["StatusEnum"];
+            ordered_ids: number[];
         };
     };
     responses: never;
@@ -986,6 +1138,205 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Tag"];
+                };
+            };
+        };
+    };
+    todos_list: {
+        parameters: {
+            query?: {
+                due_after?: string;
+                due_before?: string;
+                /** @description 用于排序结果的字段。 */
+                ordering?: string;
+                overdue?: boolean;
+                /** @description 分页结果集中的页码。 */
+                page?: number;
+                parent_id?: number;
+                priority?: string;
+                /** @description 搜索关键词。 */
+                search?: string;
+                status?: string;
+                tag?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedTodoList"];
+                };
+            };
+        };
+    };
+    todos_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Todo"];
+                "application/x-www-form-urlencoded": components["schemas"]["Todo"];
+                "multipart/form-data": components["schemas"]["Todo"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Todo"];
+                };
+            };
+        };
+    };
+    todos_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 待办 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Todo"];
+                };
+            };
+        };
+    };
+    todos_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 待办 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Todo"];
+                "application/x-www-form-urlencoded": components["schemas"]["Todo"];
+                "multipart/form-data": components["schemas"]["Todo"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Todo"];
+                };
+            };
+        };
+    };
+    todos_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 待办 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    todos_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 待办 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedTodo"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedTodo"];
+                "multipart/form-data": components["schemas"]["PatchedTodo"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Todo"];
+                };
+            };
+        };
+    };
+    todos_move_create: {
+        parameters: {
+            query?: {
+                due_after?: string;
+                due_before?: string;
+                /** @description 用于排序结果的字段。 */
+                ordering?: string;
+                overdue?: boolean;
+                /** @description 分页结果集中的页码。 */
+                page?: number;
+                parent_id?: number;
+                priority?: string;
+                /** @description 搜索关键词。 */
+                search?: string;
+                status?: string;
+                tag?: number;
+            };
+            header?: never;
+            path: {
+                /** @description 标识此 待办 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TodoMove"];
+                "application/x-www-form-urlencoded": components["schemas"]["TodoMove"];
+                "multipart/form-data": components["schemas"]["TodoMove"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedTodoList"];
                 };
             };
         };

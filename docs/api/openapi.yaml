@@ -595,6 +595,325 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/todos/:
+    get:
+      operationId: todos_list
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+      parameters:
+      - in: query
+        name: due_after
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: due_before
+        schema:
+          type: string
+          format: date-time
+      - name: ordering
+        required: false
+        in: query
+        description: 用于排序结果的字段。
+        schema:
+          type: string
+      - in: query
+        name: overdue
+        schema:
+          type: boolean
+      - name: page
+        required: false
+        in: query
+        description: 分页结果集中的页码。
+        schema:
+          type: integer
+      - in: query
+        name: parent_id
+        schema:
+          type: integer
+      - in: query
+        name: priority
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: 搜索关键词。
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+      - in: query
+        name: tag
+        schema:
+          type: integer
+      tags:
+      - todos
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTodoList'
+          description: ''
+    post:
+      operationId: todos_create
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+      tags:
+      - todos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Todo'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Todo'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Todo'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+          description: ''
+  /api/todos/{id}/:
+    get:
+      operationId: todos_retrieve
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 待办 的 唯一整数值。
+        required: true
+      tags:
+      - todos
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+          description: ''
+    put:
+      operationId: todos_update
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 待办 的 唯一整数值。
+        required: true
+      tags:
+      - todos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Todo'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Todo'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Todo'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+          description: ''
+    patch:
+      operationId: todos_partial_update
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 待办 的 唯一整数值。
+        required: true
+      tags:
+      - todos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTodo'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTodo'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTodo'
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+          description: ''
+    delete:
+      operationId: todos_destroy
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是同一状态组内的手工顺序，新建时追加到对应状态组的末尾。
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 待办 的 唯一整数值。
+        required: true
+      tags:
+      - todos
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - jwtAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/todos/{id}/move/:
+    post:
+      operationId: todos_move_create
+      description: |-
+        把待办移动到目标状态列，并按 ``ordered_ids`` 重写目标列的组内顺序。
+
+        所有校验在事务内完成后才写入：``ordered_ids`` 不得重复、必须全部属于
+        当前用户，并且必须是目标状态列（含被移动的待办）的全部主键；任一条不满足
+        都返回 400，且数据库不留任何改动。
+      parameters:
+      - in: query
+        name: due_after
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: due_before
+        schema:
+          type: string
+          format: date-time
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 待办 的 唯一整数值。
+        required: true
+      - name: ordering
+        required: false
+        in: query
+        description: 用于排序结果的字段。
+        schema:
+          type: string
+      - in: query
+        name: overdue
+        schema:
+          type: boolean
+      - name: page
+        required: false
+        in: query
+        description: 分页结果集中的页码。
+        schema:
+          type: integer
+      - in: query
+        name: parent_id
+        schema:
+          type: integer
+      - in: query
+        name: priority
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: 搜索关键词。
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+      - in: query
+        name: tag
+        schema:
+          type: integer
+      tags:
+      - todos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TodoMove'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TodoMove'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TodoMove'
+        required: true
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTodoList'
+          description: ''
 components:
   schemas:
     AccessToken:
@@ -678,6 +997,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Tag'
+    PaginatedTodoList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Todo'
     PatchedStickyNote:
       type: object
       description: |-
@@ -746,6 +1088,72 @@ components:
           maxLength: 50
         color:
           $ref: '#/components/schemas/TagColorEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+    PatchedTodo:
+      type: object
+      description: |-
+        待办读写序列化器。
+
+        写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
+        ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
+        由服务端维护，客户端传入一律忽略。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          title: 标题
+          maxLength: 200
+        description:
+          type: string
+          title: 描述
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+        priority:
+          $ref: '#/components/schemas/PriorityEnum'
+        due_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: 截止时间
+        position:
+          type: integer
+          readOnly: true
+          title: 排序位置
+        parent_id:
+          type: integer
+          nullable: true
+        source_sticky_note_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: 完成时间
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/TagSummary'
+          readOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
         created_at:
           type: string
           format: date-time
@@ -967,10 +1375,11 @@ components:
     Todo:
       type: object
       description: |-
-        轻量待办序列化器。
+        待办读写序列化器。
 
-        本阶段只服务于便签转待办的创建与响应，待办自身的接口落地后会在本类上继续扩展；
-        ``completed_at`` 由 ``status`` 派生，属于服务端维护字段，故整体只读。
+        写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
+        ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
+        由服务端维护，客户端传入一律忽略。
       properties:
         id:
           type: integer
@@ -995,15 +1404,13 @@ components:
           type: integer
           readOnly: true
           title: 排序位置
-        parent:
+        parent_id:
           type: integer
           nullable: true
-          title: 父任务
-        source_sticky_note:
+        source_sticky_note_id:
           type: integer
           readOnly: true
           nullable: true
-          title: 来源便签
         completed_at:
           type: string
           format: date-time
@@ -1036,10 +1443,23 @@ components:
       - created_at
       - id
       - position
-      - source_sticky_note
+      - source_sticky_note_id
       - tags
       - title
       - updated_at
+    TodoMove:
+      type: object
+      description: 待办移动的请求体：目标状态与该状态列下全部待办主键的有序列表。
+      properties:
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+        ordered_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - ordered_ids
+      - status
   securitySchemes:
     cookieAuth:
       type: apiKey

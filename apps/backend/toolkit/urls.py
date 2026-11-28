@@ -6,7 +6,7 @@
 
 from rest_framework.routers import DefaultRouter
 
-from toolkit.views import StickyNoteViewSet, TagViewSet
+from toolkit.views import StickyNoteViewSet, TagViewSet, TodoViewSet
 
 router = DefaultRouter()
 # 显式指定 basename，保证路由名固定为 tag-list / tag-detail，不随模型类名变化。
@@ -14,5 +14,7 @@ router.register("tags", TagViewSet, basename="tag")
 # 便签路由名固定为 stickynote-list / stickynote-detail，
 # 两个动作据此派生为 stickynote-reorder 与 stickynote-convert-to-todo。
 router.register("sticky-notes", StickyNoteViewSet, basename="stickynote")
+# 待办路由名固定为 todo-list / todo-detail，移动动作派生为 todo-move。
+router.register("todos", TodoViewSet, basename="todo")
 
 urlpatterns = router.urls
