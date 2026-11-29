@@ -1,9 +1,10 @@
 import type { RouteRecordRaw } from 'vue-router'
 
-/** 路由配置派生出的唯一导航项，桌面与移动导航共同使用。 */
+/** 路由项负责跳转，动作项由布局监听并打开对应全局界面。 */
 export interface NavItem {
   title: string
-  to: string
+  to?: string
+  action?: string
 }
 
 /** 按 Vue Router 规则拼接父路径与相对子路径。 */

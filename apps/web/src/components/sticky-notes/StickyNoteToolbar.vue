@@ -16,8 +16,9 @@ const props = withDefaults(
     selectedTag: number | null
     tags: readonly Tag[]
     tagsLoading?: boolean
+    compact?: boolean
   }>(),
-  { archivedCount: 0, tagsLoading: false },
+  { archivedCount: 0, compact: false, tagsLoading: false },
 )
 
 const emit = defineEmits<{
@@ -39,7 +40,10 @@ const hasFilters = computed(
   <section
     :aria-label="t('stickyNotes.toolbar.label')"
     class="sticky-note-toolbar"
-    :class="{ 'sticky-note-toolbar-mobile': smAndDown }"
+    :class="{
+      'sticky-note-toolbar-compact': compact,
+      'sticky-note-toolbar-mobile': smAndDown,
+    }"
   >
     <div class="sticky-note-toolbar-controls">
       <v-text-field
@@ -136,6 +140,25 @@ const hasFilters = computed(
 }
 
 .sticky-note-toolbar-mobile .sticky-note-toolbar-summary {
+  white-space: normal;
+}
+
+.sticky-note-toolbar-compact {
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.sticky-note-toolbar-compact .sticky-note-toolbar-controls {
+  flex-basis: 100%;
+  gap: 8px;
+}
+
+.sticky-note-toolbar-compact .sticky-note-toolbar-search {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.sticky-note-toolbar-compact .sticky-note-toolbar-summary {
   white-space: normal;
 }
 </style>

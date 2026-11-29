@@ -152,6 +152,23 @@ describe('StickyNoteQuickAdd', () => {
       'true',
     )
   })
+
+  it('暴露标题聚焦入口，并在紧凑模式下应用窄容器布局', async () => {
+    const wrapper = mount(StickyNoteQuickAdd, {
+      props: { compact: true, tags: [] },
+      attachTo: document.body,
+    })
+    const exposed = wrapper.vm as unknown as { focusTitle: () => void }
+
+    exposed.focusTitle()
+    await nextTick()
+
+    expect(wrapper.classes()).toContain('sticky-note-quick-add-compact')
+    expect(document.activeElement).toBe(
+      wrapper.find('[data-test="sticky-note-quick-title"] input').element,
+    )
+    wrapper.unmount()
+  })
 })
 
 describe('StickyNoteToolbar', () => {
@@ -208,5 +225,25 @@ describe('StickyNoteToolbar', () => {
     await wrapper.find('[data-test="sticky-note-clear-filters"]').trigger('click')
     expect(wrapper.emitted('clear')).toEqual([[]])
     expect(wrapper.findComponent(TagFilterMenu).props('disabled')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('抽屉紧凑模式在桌面断点也让搜索独占一行', () => {
+    const wrapper = mount(StickyNoteToolbar, {
+      props: {
+        archived: false,
+        compact: true,
+        count: 2,
+        pinnedFirst: true,
+        search: '',
+        selectedTag: null,
+        tags: [],
+      },
+    })
+
+    expect(wrapper.classes()).toContain('sticky-note-toolbar-compact')
+    expect(wrapper.classes()).not.toContain('sticky-note-toolbar-mobile')
+    expect(wrapper.text()).toContain('可用卡片按钮调整顺序')
+    wrapper.unmount()
   })
 })

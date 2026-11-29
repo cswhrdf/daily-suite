@@ -55,6 +55,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 首页聚合数据
+         * @description 返回基准日期的首页聚合数据。
+         *
+         *     时间区间统一用「时区内的半开区间」表达：
+         *     当天为 ``[当天 00:00, 次日 00:00)``，当月为 ``[当月 1 日 00:00, 次月 1 日 00:00)``，
+         *     相邻两天、相邻两月的边界值因此不会重复命中。
+         */
+        get: operations["dashboard_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/echo/": {
         parameters: {
             query?: never;
@@ -144,6 +168,29 @@ export interface paths {
          *     本期只提供 CRUD 与范围查询，不设自定义动作。
          */
         patch: operations["events_partial_update"];
+        trace?: never;
+    };
+    "/api/search/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 全局搜索
+         * @description 按关键字搜索当前用户的便签、待办与日程。
+         *
+         *     三个查询集在构造阶段都不访问数据库，只有被 ``types`` 选中的类型才会执行，
+         *     因此 ``types=todo`` 时其余两组的 ``items`` 与 ``total`` 恒为空值。
+         */
+        get: operations["search_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/sticky-notes/": {
@@ -432,6 +479,24 @@ export interface components {
         AccessToken: {
             readonly access: string;
         };
+        /**
+         * @description 首页聚合响应。
+         *
+         *     ``today_todos`` 是「当天到期」与「未完成且已逾期」的并集，按截止时间升序，
+         *     逾期项排在前面；``today_events`` 与 ``mini_calendar`` 的判定同样按时区的自然日
+         *     边界计算，因此客户端不必再做一次时区换算。
+         */
+        Dashboard: {
+            /**
+             * Format: date
+             * @description 本次统计实际使用的基准日期。
+             */
+            date: string;
+            today_todos: components["schemas"]["Todo"][];
+            today_events: components["schemas"]["Event"][];
+            recent_sticky_notes: components["schemas"]["StickyNote"][];
+            mini_calendar: components["schemas"]["MiniCalendarDay"][];
+        };
         /** @description 回显输入内容，用于验证 DRF 序列化器往返。 */
         Echo: {
             message: string;
@@ -440,11 +505,9 @@ export interface components {
          * @description 日程读写序列化器。
          *
          *     结束时刻必须晚于开始时刻，违反时错误定位到 ``ends_at``。
-         *     全天事件的边界规则在此固定：写入时按本地日历日规整为半开区间
-         *     ``[当天 00:00, 次日 00:00)``——``starts_at`` 取所在自然日的 00:00，
-         *     ``ends_at`` 取其所在自然日的 00:00 作为不含上界的边界，两者落在同一自然日时
-         *     顺延到开始日的次日 00:00；因此库中保存的始终是规整后的具体时刻，范围查询与
-         *     相交判断无需再按展示形态分支。``USE_TZ=True`` 下库中存 UTC 时刻，
+         *     全天事件的日历日边界由客户端按用户本地时区生成，并提交带偏移的 ISO 8601 时刻；
+         *     后端只原样保存时刻并校验起止先后，不按服务器时区二次规整，因此 ``all_day``
+         *     仅标记展示形态，不影响起止时刻。``USE_TZ=True`` 下库中存 UTC 时刻，
          *     读回为带偏移的 ISO 8601 字符串。
          *     写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组。
          */
@@ -485,6 +548,12 @@ export interface components {
          * @enum {string}
          */
         EventColorEnum: "#1867C0" | "#C2410C" | "#217A46" | "#8A5A00" | "#BA1A1A";
+        /** @description 日程搜索结果分组。 */
+        EventSearchGroup: {
+            items: components["schemas"]["Event"][];
+            /** @description 日程的完整匹配总数，不受 items 上限影响。 */
+            total: number;
+        };
         /** @description 登录请求体：用户名 + 密码。 */
         Login: {
             /**
@@ -497,6 +566,18 @@ export interface components {
              * @description 账号对应的密码。
              */
             password: string;
+        };
+        /** @description 月历中单日的标记：是否有日程、是否有未完成待办到期。 */
+        MiniCalendarDay: {
+            /**
+             * Format: date
+             * @description 该天的日期，格式 YYYY-MM-DD。
+             */
+            date: string;
+            /** @description 该天是否与任一日程相交。 */
+            has_events: boolean;
+            /** @description 该天是否有未完成待办到期。 */
+            has_due_todos: boolean;
         };
         PaginatedEventList: {
             /** @example 123 */
@@ -562,11 +643,9 @@ export interface components {
          * @description 日程读写序列化器。
          *
          *     结束时刻必须晚于开始时刻，违反时错误定位到 ``ends_at``。
-         *     全天事件的边界规则在此固定：写入时按本地日历日规整为半开区间
-         *     ``[当天 00:00, 次日 00:00)``——``starts_at`` 取所在自然日的 00:00，
-         *     ``ends_at`` 取其所在自然日的 00:00 作为不含上界的边界，两者落在同一自然日时
-         *     顺延到开始日的次日 00:00；因此库中保存的始终是规整后的具体时刻，范围查询与
-         *     相交判断无需再按展示形态分支。``USE_TZ=True`` 下库中存 UTC 时刻，
+         *     全天事件的日历日边界由客户端按用户本地时区生成，并提交带偏移的 ISO 8601 时刻；
+         *     后端只原样保存时刻并校验起止先后，不按服务器时区二次规整，因此 ``all_day``
+         *     仅标记展示形态，不影响起止时刻。``USE_TZ=True`` 下库中存 UTC 时刻，
          *     读回为带偏移的 ISO 8601 字符串。
          *     写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组。
          */
@@ -706,6 +785,17 @@ export interface components {
          */
         PriorityEnum: "low" | "medium" | "high";
         /**
+         * @description 全局搜索响应：便签、待办、日程各一个分组。
+         *
+         *     三个分组始终存在：未命中或未选中该类型时返回 ``items: []`` 与 ``total: 0``，
+         *     前端无需判断分组是否存在。
+         */
+        SearchResponse: {
+            sticky_notes: components["schemas"]["StickyNoteSearchGroup"];
+            todos: components["schemas"]["TodoSearchGroup"];
+            events: components["schemas"]["EventSearchGroup"];
+        };
+        /**
          * @description * `pending` - 待处理
          *     * `in_progress` - 进行中
          *     * `done` - 已完成
@@ -777,6 +867,12 @@ export interface components {
         /** @description 便签重排的请求体：``ordered_ids`` 为全量便签主键的有序列表。 */
         StickyNoteReorder: {
             ordered_ids: number[];
+        };
+        /** @description 便签搜索结果分组。 */
+        StickyNoteSearchGroup: {
+            items: components["schemas"]["StickyNote"][];
+            /** @description 便签的完整匹配总数，不受 items 上限影响。 */
+            total: number;
         };
         /**
          * @description 全局标签的读写序列化器。
@@ -875,6 +971,12 @@ export interface components {
             status: components["schemas"]["StatusEnum"];
             ordered_ids: number[];
         };
+        /** @description 待办搜索结果分组。 */
+        TodoSearchGroup: {
+            items: components["schemas"]["Todo"][];
+            /** @description 待办的完整匹配总数，不受 items 上限影响。 */
+            total: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -942,6 +1044,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessToken"];
+                };
+            };
+        };
+    };
+    dashboard_retrieve: {
+        parameters: {
+            query?: {
+                /** @description 统计基准日期，格式 YYYY-MM-DD，缺省为时区内的当天。 */
+                date?: string;
+                /** @description IANA 时区名（如 Asia/Shanghai），缺省为服务器配置的时区。 */
+                timezone?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
                 };
             };
         };
@@ -1120,6 +1246,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Event"];
+                };
+            };
+        };
+    };
+    search_retrieve: {
+        parameters: {
+            query: {
+                /** @description 搜索关键字，至少 2 个字符，在各类记录的主要文本字段上模糊匹配。 */
+                q: string;
+                /** @description 限定搜索类型，逗号分隔或重复传参均可，可选 sticky_note、todo、event；缺省时三类全部搜索。 */
+                types?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
                 };
             };
         };

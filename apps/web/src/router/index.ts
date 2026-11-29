@@ -15,12 +15,6 @@ const routes: RouteRecordRaw[] = [
         meta: { requiresAuth: true, title: 'nav.home', showInNav: true },
       },
       {
-        path: 'sticky-notes',
-        name: 'sticky-notes',
-        component: () => import('../views/StickyNotesView.vue'),
-        meta: { requiresAuth: true, title: 'nav.stickyNotes', showInNav: true },
-      },
-      {
         path: 'todos',
         name: 'todos',
         component: () => import('../views/TodosView.vue'),

@@ -4,8 +4,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import App from '@/App.vue'
 import { setAccessToken } from '@/api/token'
+import GlobalQuickAdd from '@/components/global/GlobalQuickAdd.vue'
 import vuetify from '@/plugins/vuetify'
 import router from '@/router'
+import { useUiStore } from '@/stores/ui'
 
 afterEach(() => {
   setAccessToken(null)
@@ -38,9 +40,26 @@ describe('App', () => {
       .findAll('.v-btn')
       .find((button) => button.classes().includes('bg-primary'))
     expect(primaryButton).toBeDefined()
-    expect(primaryButton?.text()).toContain('主按钮')
+    expect(primaryButton?.text()).toContain('新建')
 
-    expect(wrapper.html()).toContain('Daily Suite 前端脚手架')
+    expect(wrapper.find('[aria-label="全局搜索"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="app-header-sticky-notes"]').exists()).toBe(true)
+    const noteAction = wrapper.find(
+      '[data-test="nav-action-sticky-notes"], [data-test="bottom-nav-action-sticky-notes"]',
+    )
+    expect(noteAction.exists()).toBe(true)
+    const navigationLabels = wrapper
+      .findAll('.v-bottom-navigation .v-btn, .v-navigation-drawer .v-list-item')
+      .map((item) => item.text())
+    expect(navigationLabels.slice(0, 4)).toEqual(['首页', '便签', '待办', '日历'])
+    await noteAction.trigger('click')
+    expect(useUiStore().stickyNoteDrawerOpen).toBe(true)
+    useUiStore().closeStickyNotes()
+    wrapper.findAllComponents(GlobalQuickAdd).at(-1)?.vm.$emit('select', 'sticky-note')
+    await flushPromises()
+    expect(useUiStore().stickyNoteIntent).toEqual({ focusQuickAdd: true })
+    expect(useUiStore().stickyNoteDrawerOpen).toBe(true)
+    useUiStore().closeStickyNotes()
 
     // 自定义主题色来自 createVuetify 配置，而非 Vuetify 默认值。
     const theme = vuetify.theme.themes.value['light']

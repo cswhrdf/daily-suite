@@ -105,6 +105,9 @@ function syncFromRoute(): void {
   currentView.value = resolved.view
   currentDate.value = resolved.date
   eventsStore.viewMode = resolved.view
+  if (route.query['create'] === '1') {
+    openCreate(currentDate.value)
+  }
 }
 
 function updateRoute(view: CalendarView, date: string): void {
@@ -174,6 +177,11 @@ function openItem(item: CalendarItem): void {
 function closeEditor(): void {
   editorOpen.value = false
   eventsStore.editingId = null
+  if (route.query['create'] !== undefined) {
+    const query = { ...route.query }
+    delete query['create']
+    void router.replace({ query })
+  }
 }
 
 function showFailure(error: unknown): void {

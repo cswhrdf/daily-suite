@@ -144,6 +144,9 @@ function openFromQuery(): void {
     store.editingId = id
     panelOpen.value = true
   }
+  if (firstQueryValue(route.query['create']) === '1') {
+    openCreate()
+  }
 }
 
 async function loadFromRoute(): Promise<void> {
@@ -199,9 +202,10 @@ function openEdit(todo: Todo): void {
 function closePanel(): void {
   panelOpen.value = false
   store.editingId = null
-  if (route.query['todo'] !== undefined) {
+  if (route.query['todo'] !== undefined || route.query['create'] !== undefined) {
     const query = { ...route.query }
     delete query['todo']
+    delete query['create']
     void router.replace({ query })
   }
 }

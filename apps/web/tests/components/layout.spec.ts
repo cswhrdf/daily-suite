@@ -1,12 +1,16 @@
 import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, nextTick } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { VApp, VBottomNavigation } from 'vuetify/components'
 
+import GlobalQuickAdd from '@/components/global/GlobalQuickAdd.vue'
 import AppBottomNavigation from '@/components/layout/AppBottomNavigation.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
+import AppNavigationDrawer from '@/components/layout/AppNavigationDrawer.vue'
 import type { NavItem } from '@/router/nav'
+import { useUiStore } from '@/stores/ui'
 
 const display = vi.hoisted(() => ({ smAndDown: true, mdAndUp: false }))
 
@@ -24,6 +28,7 @@ vi.mock('vuetify', async (importOriginal) => {
 const page = defineComponent({ template: '<div />' })
 const items: NavItem[] = [
   { title: 'nav.home', to: '/' },
+  { title: 'nav.stickyNotes', action: 'sticky-notes' },
   { title: 'nav.todos', to: '/todos' },
 ]
 
@@ -44,6 +49,7 @@ async function testRouter(path: string, title?: string): Promise<Router> {
 beforeEach(() => {
   display.smAndDown = true
   display.mdAndUp = false
+  setActivePinia(createPinia())
 })
 
 afterEach(() => {
@@ -63,7 +69,11 @@ describe('AppBottomNavigation', () => {
     const navigation = wrapper.findComponent(VBottomNavigation)
     expect(navigation.exists()).toBe(true)
     expect(navigation.props('modelValue')).toBe('/todos')
-    expect(wrapper.findAll('.v-btn').map((button) => button.text())).toEqual(['首页', '待办'])
+    expect(wrapper.findAll('.v-btn').map((button) => button.text())).toEqual([
+      '首页',
+      '便签',
+      '待办',
+    ])
     wrapper.unmount()
   })
 
@@ -86,6 +96,49 @@ describe('AppBottomNavigation', () => {
     expect(desktop.findComponent(VBottomNavigation).exists()).toBe(false)
     desktop.unmount()
   })
+
+  it('便签动作项只发出动作且不改变路由或路由选中态', async () => {
+    const router = await testRouter('/todos')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppBottomNavigation, { items }) },
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+    const navigation = wrapper.findComponent(AppBottomNavigation)
+
+    await wrapper.find('[data-test="bottom-nav-action-sticky-notes"]').trigger('click')
+
+    expect(navigation.emitted('action')).toEqual([['sticky-notes']])
+    expect(router.currentRoute.value.path).toBe('/todos')
+    expect(navigation.findComponent(VBottomNavigation).props('modelValue')).toBe('/todos')
+    wrapper.unmount()
+  })
+})
+
+describe('AppNavigationDrawer', () => {
+  it('桌面侧栏在首页与待办之间渲染便签按钮并发出动作', async () => {
+    display.smAndDown = false
+    display.mdAndUp = true
+    const router = await testRouter('/')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppNavigationDrawer, { items }) },
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+    const action = wrapper.find('[data-test="nav-action-sticky-notes"]')
+
+    expect(action.element.tagName).toBe('BUTTON')
+    await action.trigger('click')
+
+    expect(wrapper.findComponent(AppNavigationDrawer).emitted('action')).toEqual([['sticky-notes']])
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(wrapper.findAll('.v-list-item').map((item) => item.text())).toEqual([
+      '首页',
+      '便签',
+      '待办',
+    ])
+    wrapper.unmount()
+  })
 })
 
 describe('AppHeader', () => {
@@ -105,5 +158,29 @@ describe('AppHeader', () => {
     })
     expect(fallback.text()).toContain('Daily Suite')
     fallback.unmount()
+  })
+
+  it('常驻便签图标打开抽屉，快捷新建便签携带聚焦意图', async () => {
+    display.smAndDown = false
+    display.mdAndUp = true
+    const router = await testRouter('/')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppHeader) },
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+    const uiStore = useUiStore()
+
+    await wrapper.find('[data-test="app-header-sticky-notes"]').trigger('click')
+    expect(uiStore.stickyNoteDrawerOpen).toBe(true)
+    expect(uiStore.stickyNoteIntent).toBeNull()
+
+    uiStore.closeStickyNotes()
+    wrapper.findComponent(GlobalQuickAdd).vm.$emit('select', 'sticky-note')
+    await nextTick()
+    expect(uiStore.stickyNoteDrawerOpen).toBe(true)
+    expect(uiStore.stickyNoteIntent).toEqual({ focusQuickAdd: true })
+    expect(router.currentRoute.value.path).toBe('/')
+    wrapper.unmount()
   })
 })

@@ -1,0 +1,214 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+
+import { ApiError } from '@/api/errors'
+import DashboardHeader from '@/components/dashboard/DashboardHeader.vue'
+import MiniCalendar from '@/components/dashboard/MiniCalendar.vue'
+import TodayEventTimeline from '@/components/dashboard/TodayEventTimeline.vue'
+import TodayTodoPanel from '@/components/dashboard/TodayTodoPanel.vue'
+import AppEmptyState from '@/components/shared/AppEmptyState.vue'
+import AppErrorState from '@/components/shared/AppErrorState.vue'
+import { useDashboardStore } from '@/stores/dashboard'
+import { useUiStore } from '@/stores/ui'
+import HomeView from '@/views/HomeView.vue'
+
+import { dashboardFixture } from '../fixtures/dashboard'
+import { at } from '../utils/data'
+
+const mocks = vi.hoisted(() => ({
+  fetchDashboard: vi.fn(),
+  updateTodo: vi.fn(),
+  smAndDown: false,
+}))
+
+vi.mock('@/api/dashboard', () => ({ fetchDashboard: mocks.fetchDashboard }))
+vi.mock('@/api/todos', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/todos')>()
+  return { ...actual, update: mocks.updateTodo }
+})
+vi.mock('vuetify', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vuetify')>()
+  return {
+    ...actual,
+    useDisplay: () => ({ smAndDown: mocks.smAndDown, mdAndUp: !mocks.smAndDown }),
+  }
+})
+
+const page = { template: '<div />' }
+
+async function testRouter(): Promise<Router> {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: HomeView },
+      { path: '/todos', component: page },
+      { path: '/calendar', component: page },
+    ],
+  })
+  await router.push('/')
+  await router.isReady()
+  return router
+}
+
+async function mountHome(pinia: Pinia): Promise<ReturnType<typeof mount>> {
+  const router = await testRouter()
+  const wrapper = mount(HomeView, {
+    global: {
+      plugins: [pinia, router],
+      stubs: { GlobalSearchDialog: true, GlobalQuickAdd: true },
+    },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-11-28T08:00:00Z'))
+  localStorage.clear()
+  mocks.smAndDown = false
+  mocks.fetchDashboard.mockReset().mockResolvedValue(dashboardFixture())
+  mocks.updateTodo.mockReset()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('HomeView', () => {
+  it('勾选今日待办只更新领域实体，不重新请求聚合接口', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const response = dashboardFixture()
+    const todo = at(response.today_todos, 0)
+    const completed = { ...todo, status: 'done' as const }
+    mocks.fetchDashboard.mockResolvedValue(response)
+    mocks.updateTodo.mockResolvedValue(completed)
+    const wrapper = await mountHome(pinia)
+
+    wrapper.findComponent(TodayTodoPanel).vm.$emit('toggle', todo, true)
+    await flushPromises()
+
+    expect(mocks.updateTodo).toHaveBeenCalledTimes(1)
+    expect(mocks.updateTodo).toHaveBeenCalledWith(todo.id, { status: 'done' })
+    expect(mocks.fetchDashboard).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+  })
+
+  it('迷你月历翻页仅切换显示月份，不改变首页聚焦日期与今日面板', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const initialResponse = dashboardFixture()
+    mocks.fetchDashboard.mockResolvedValue(initialResponse)
+    const wrapper = await mountHome(pinia)
+    const dashboard = useDashboardStore()
+    const focusedDate = dashboard.date
+    const todoIds = [...dashboard.todayTodoIds]
+    const eventIds = [...dashboard.todayEventIds]
+    const noteIds = [...dashboard.recentStickyNoteIds]
+    const response = {
+      ...dashboardFixture(),
+      date: '2026-12-01',
+      today_todos: [],
+      today_events: [],
+      recent_sticky_notes: [],
+      mini_calendar: [{ date: '2026-12-01', has_events: true, has_due_todos: false }],
+    }
+    mocks.fetchDashboard.mockResolvedValue(response)
+
+    wrapper.findComponent(MiniCalendar).vm.$emit('changeMonth', '2026-12')
+    await flushPromises()
+
+    expect(mocks.fetchDashboard).toHaveBeenNthCalledWith(2, {
+      date: '2026-12-01',
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    })
+    expect(dashboard.miniCalendarMonth).toBe('2026-12')
+    expect(dashboard.date).toBe(focusedDate)
+    expect(dashboard.todayTodoIds).toEqual(todoIds)
+    expect(dashboard.todayEventIds).toEqual(eventIds)
+    expect(dashboard.recentStickyNoteIds).toEqual(noteIds)
+    expect(wrapper.findComponent(TodayTodoPanel).props('todos')).toEqual(
+      initialResponse.today_todos,
+    )
+    expect(wrapper.findComponent(TodayEventTimeline).props('events')).toEqual(
+      initialResponse.today_events,
+    )
+    expect(wrapper.findComponent(MiniCalendar).props('month')).toBe('2026-12')
+    expect(wrapper.findComponent(MiniCalendar).props('selectedDate')).toBe(focusedDate)
+    wrapper.unmount()
+  })
+
+  it('点击迷你月历日期仍跳转日历日视图', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = await mountHome(pinia)
+
+    wrapper.findComponent(MiniCalendar).vm.$emit('selectDate', '2026-12-01')
+    await flushPromises()
+
+    expect(wrapper.vm.$route.path).toBe('/calendar')
+    expect(wrapper.vm.$route.query).toMatchObject({ date: '2026-12-01', view: 'day' })
+    wrapper.unmount()
+  })
+
+  it('聚合失败与面板空态并存时，页面仍保留统一重试入口', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    mocks.fetchDashboard.mockRejectedValue(
+      new ApiError('network', 'apiErrors.network', '首页加载失败，请重试。', null),
+    )
+    const wrapper = await mountHome(pinia)
+
+    expect(wrapper.findComponent(AppErrorState).text()).toContain('首页加载失败')
+    expect(wrapper.findAllComponents(AppEmptyState)).toHaveLength(2)
+    await wrapper.findComponent(AppErrorState).find('.v-btn').trigger('click')
+    await flushPromises()
+    expect(mocks.fetchDashboard).toHaveBeenCalledTimes(2)
+    expect(useDashboardStore().todayTodoIds).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('首页快捷新建便签打开抽屉，待办仍走原路由', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = await mountHome(pinia)
+    const uiStore = useUiStore()
+    const header = wrapper.findComponent(DashboardHeader)
+
+    header.vm.$emit('quickAdd', 'sticky-note')
+    await nextTick()
+    expect(uiStore.stickyNoteDrawerOpen).toBe(true)
+    expect(uiStore.stickyNoteIntent).toEqual({ focusQuickAdd: true })
+
+    header.vm.$emit('quickAdd', 'todo')
+    await flushPromises()
+    expect(wrapper.vm.$route.path).toBe('/todos')
+    expect(wrapper.vm.$route.query['create']).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('移除首页便签面板，移动单列顺序为待办、日程、月历、扩展坞', async () => {
+    mocks.smAndDown = true
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = await mountHome(pinia)
+    const panelOrder = wrapper
+      .find('.home-dashboard-grid')
+      .findAll('[data-test^="home-panel-"]')
+      .map((panel) => panel.attributes('data-test'))
+
+    expect(panelOrder).toEqual([
+      'home-panel-todos',
+      'home-panel-events',
+      'home-panel-calendar',
+      'home-panel-dock',
+    ])
+    expect(wrapper.text()).not.toContain('快捷便签墙')
+    expect(wrapper.findAllComponents(AppEmptyState)).toHaveLength(0)
+    wrapper.unmount()
+  })
+})

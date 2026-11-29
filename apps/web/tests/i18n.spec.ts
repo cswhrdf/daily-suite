@@ -67,6 +67,21 @@ describe('i18n locale 映射', () => {
     expect(en.state.backToTop).toBe('Back to top')
   })
 
+  it('便签抽屉与已移除页面文案在中英文中保持同步', () => {
+    expect(Object.keys(en.stickyNotes.drawer)).toEqual(Object.keys(zhCN.stickyNotes.drawer))
+    expect(zhCN.stickyNotes.drawer).toEqual({
+      title: '便签',
+      close: '关闭便签抽屉',
+      create: '新建便签',
+      listLabel: '便签卡片列表',
+    })
+    expect(en.stickyNotes.drawer.create).toBe('New note')
+    expect('page' in zhCN.stickyNotes).toBe(false)
+    expect('page' in en.stickyNotes).toBe(false)
+    expect('notes' in zhCN.home).toBe(false)
+    expect('notes' in en.home).toBe(false)
+  })
+
   it('重复任务文案在中英文中保持键名一致', () => {
     expect(Object.keys(en.todos.recurrence)).toEqual(Object.keys(zhCN.todos.recurrence))
     expect(Object.keys(en.todos.recurrence.weekday)).toEqual(

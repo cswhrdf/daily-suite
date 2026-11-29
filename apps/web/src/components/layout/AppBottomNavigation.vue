@@ -10,6 +10,10 @@ const props = defineProps<{
   items: NavItem[]
 }>()
 
+const emit = defineEmits<{
+  action: [action: string]
+}>()
+
 const route = useRoute()
 const { smAndDown } = useDisplay()
 const { t } = useI18n()
@@ -27,15 +31,20 @@ const selectedPath = computed(() => {
     grow
     :model-value="selectedPath"
   >
-    <v-btn
-      v-for="item in items"
-      :key="item.to"
-      :aria-label="t(item.title)"
-      :to="item.to"
-      :value="item.to"
-      variant="text"
-    >
-      <span class="text-caption">{{ t(item.title) }}</span>
-    </v-btn>
+    <template v-for="item in items" :key="item.to ?? item.action">
+      <v-btn
+        v-if="item.action !== undefined"
+        :aria-label="t(item.title)"
+        :data-test="`bottom-nav-action-${item.action}`"
+        :value="item.action"
+        variant="text"
+        @click="emit('action', item.action)"
+      >
+        <span class="text-caption">{{ t(item.title) }}</span>
+      </v-btn>
+      <v-btn v-else :aria-label="t(item.title)" :to="item.to" :value="item.to" variant="text">
+        <span class="text-caption">{{ t(item.title) }}</span>
+      </v-btn>
+    </template>
   </v-bottom-navigation>
 </template>

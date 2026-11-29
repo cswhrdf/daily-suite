@@ -207,7 +207,6 @@ describe('StickyNotesView', () => {
     expect(wrapper.findComponent(AppBackToTop).props('target')).toBeNull()
     expect(wrapper.findComponent(VVirtualScroll).exists()).toBe(false)
     expect(mocks.listTags).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).toContain('便签 · 快速捕捉工作台')
     wrapper.unmount()
   })
 
@@ -464,7 +463,7 @@ describe('StickyNotesView', () => {
     await flushPromises()
     expect(mocks.reorder).toHaveBeenCalledWith([2, 1])
 
-    masonry.vm.$emit('toggle-pin', required(first, '便签 1'))
+    masonry.vm.$emit('togglePin', required(first, '便签 1'))
     masonry.vm.$emit('archive', required(second, '便签 2'))
     masonry.vm.$emit('restore', required(third, '便签 3'))
     await flushPromises()
@@ -500,7 +499,7 @@ describe('StickyNotesView', () => {
     masonry.vm.$emit('reorder', [3])
     masonry.vm.$emit('restore', at(archivedNotes, 0))
     masonry.vm.$emit('archive', at(archivedNotes, 1))
-    masonry.vm.$emit('toggle-pin', at(archivedNotes, 2))
+    masonry.vm.$emit('togglePin', at(archivedNotes, 2))
     await flushPromises()
     expect(mocks.update).toHaveBeenCalledTimes(3)
     expect(mocks.reorder).not.toHaveBeenCalled()

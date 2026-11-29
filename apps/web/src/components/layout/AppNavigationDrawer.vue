@@ -8,6 +8,10 @@ defineProps<{
   items: NavItem[]
 }>()
 
+const emit = defineEmits<{
+  action: [action: string]
+}>()
+
 const { mdAndUp } = useDisplay()
 const { t } = useI18n()
 </script>
@@ -15,13 +19,18 @@ const { t } = useI18n()
 <template>
   <v-navigation-drawer v-if="mdAndUp" :aria-label="t('nav.label')" permanent width="280">
     <v-list nav>
-      <v-list-item
-        v-for="item in items"
-        :key="item.to"
-        color="primary"
-        :title="t(item.title)"
-        :to="item.to"
-      />
+      <template v-for="item in items" :key="item.to ?? item.action">
+        <v-list-item
+          v-if="item.action !== undefined"
+          color="primary"
+          :data-test="`nav-action-${item.action}`"
+          tag="button"
+          :title="t(item.title)"
+          type="button"
+          @click="emit('action', item.action)"
+        />
+        <v-list-item v-else color="primary" :title="t(item.title)" :to="item.to" />
+      </template>
     </v-list>
   </v-navigation-drawer>
 </template>

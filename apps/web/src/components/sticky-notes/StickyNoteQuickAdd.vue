@@ -16,8 +16,9 @@ const props = withDefaults(
   defineProps<{
     tags: readonly Tag[]
     saving?: boolean
+    compact?: boolean
   }>(),
-  { saving: false },
+  { compact: false, saving: false },
 )
 
 const emit = defineEmits<{
@@ -25,6 +26,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const titleInput = ref<{ focus: () => void } | null>(null)
 const title = ref('')
 const content = ref('')
 const color = ref<StickyNoteColor>(DEFAULT_STICKY_NOTE_COLOR)
@@ -65,20 +67,28 @@ function reset(): void {
   attempted.value = false
 }
 
-defineExpose({ reset, submit })
+function focusTitle(): void {
+  titleInput.value?.focus()
+}
+
+defineExpose({ focusTitle, reset, submit })
 </script>
 
 <template>
   <form
     aria-labelledby="sticky-note-quick-add-title"
     class="sticky-note-quick-add"
+    :class="{ 'sticky-note-quick-add-compact': compact }"
     novalidate
     @submit.prevent="submit"
   >
-    <h2 id="sticky-note-quick-add-title" class="text-h5">{{ t('stickyNotes.quickAdd.title') }}</h2>
+    <h2 id="sticky-note-quick-add-title" :class="compact ? 'text-subtitle-1' : 'text-h5'">
+      {{ t('stickyNotes.quickAdd.title') }}
+    </h2>
     <p class="text-body-2 text-medium-emphasis">{{ t('stickyNotes.quickAdd.subtitle') }}</p>
     <div class="sticky-note-quick-add-surface">
       <v-text-field
+        ref="titleInput"
         v-model="title"
         autocomplete="off"
         data-test="sticky-note-quick-title"
@@ -221,6 +231,23 @@ defineExpose({ reset, submit })
 
 .sticky-note-quick-add-shortcut {
   margin-inline-start: auto;
+}
+
+.sticky-note-quick-add-compact {
+  margin-bottom: 20px;
+}
+
+.sticky-note-quick-add-compact .sticky-note-quick-add-surface {
+  padding: 8px 16px 14px;
+}
+
+.sticky-note-quick-add-compact .sticky-note-quick-add-shortcut {
+  display: none;
+}
+
+.sticky-note-quick-add-compact .sticky-note-quick-add-tags {
+  flex-basis: 100%;
+  max-width: none;
 }
 
 .sr-only {

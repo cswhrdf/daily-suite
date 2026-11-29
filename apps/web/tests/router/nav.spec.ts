@@ -91,7 +91,7 @@ describe('collectNavItems', () => {
 })
 
 describe('应用路由 meta', () => {
-  it('真实路由注册四个导航子项，并保留登录页的公开边界', () => {
+  it('真实路由注册三个页面导航子项，并保留登录页的公开边界', () => {
     const layout = router.options.routes.find((route) => route.path === '/')
     const login = router.options.routes.find((route) => route.path === '/login')
 
@@ -119,14 +119,6 @@ describe('应用路由 meta', () => {
         dynamicImport: true,
       },
       {
-        name: 'sticky-notes',
-        path: 'sticky-notes',
-        title: 'nav.stickyNotes',
-        showInNav: true,
-        requiresAuth: true,
-        dynamicImport: true,
-      },
-      {
         name: 'todos',
         path: 'todos',
         title: 'nav.todos',
@@ -145,18 +137,18 @@ describe('应用路由 meta', () => {
     ])
   })
 
-  it('从真实路由生成唯一的四项主导航清单', () => {
+  it('真实路由只生成页面导航，不包含已移除的便签地址', () => {
     expect(collectNavItems(router.options.routes)).toEqual([
       { title: 'nav.home', to: '/' },
-      { title: 'nav.stickyNotes', to: '/sticky-notes' },
       { title: 'nav.todos', to: '/todos' },
       { title: 'nav.calendar', to: '/calendar' },
     ])
+    expect(router.hasRoute('sticky-notes')).toBe(false)
   })
 
-  it('执行业务空态页面的懒加载并解析出组件', async () => {
+  it('执行业务页面的懒加载并解析出组件', async () => {
     const layout = router.options.routes.find((route) => route.path === '/')
-    const lazyRoutes = ['sticky-notes', 'todos', 'calendar'].map((name) => {
+    const lazyRoutes = ['todos', 'calendar'].map((name) => {
       const route = layout?.children?.find((child) => child.name === name)
       expect(route?.component).toBeTypeOf('function')
       return route?.component as () => Promise<{ default: object }>
@@ -164,7 +156,7 @@ describe('应用路由 meta', () => {
 
     const modules = await Promise.all(lazyRoutes.map((load) => load()))
 
-    expect(modules).toHaveLength(3)
+    expect(modules).toHaveLength(2)
     for (const module of modules) {
       expect(module.default).toBeTypeOf('object')
     }

@@ -261,13 +261,13 @@ describe('TodosView', () => {
     mocks.move.mockResolvedValue(undefined)
     mocks.remove.mockResolvedValue(undefined)
 
-    panel.vm.$emit('subtask-create', 1, '新步骤')
+    panel.vm.$emit('subtaskCreate', 1, '新步骤')
     await flushPromises()
-    panel.vm.$emit('subtask-status', 12, 'done')
+    panel.vm.$emit('subtaskStatus', 12, 'done')
     await flushPromises()
-    panel.vm.$emit('subtask-reorder', 1, [12, 11])
+    panel.vm.$emit('subtaskReorder', 1, [12, 11])
     await flushPromises()
-    panel.vm.$emit('subtask-remove', 12)
+    panel.vm.$emit('subtaskRemove', 12)
     await flushPromises()
     expect(mocks.create).toHaveBeenCalledWith({ title: '新步骤', parent_id: 1 })
     expect(mocks.update).toHaveBeenCalledWith(12, { status: 'done' })
@@ -536,10 +536,10 @@ describe('TodosView', () => {
     const { wrapper } = await mountView('/todos?todo=1')
     const panel = wrapper.findComponent(TodoEditPanel)
     // 未知 ID、顶级任务（父任务不匹配）、单元素状态组、空列表都不产生请求。
-    panel.vm.$emit('subtask-reorder', 1, [999])
-    panel.vm.$emit('subtask-reorder', 1, [999, 1])
-    panel.vm.$emit('subtask-reorder', 1, [11])
-    panel.vm.$emit('subtask-reorder', 1, [])
+    panel.vm.$emit('subtaskReorder', 1, [999])
+    panel.vm.$emit('subtaskReorder', 1, [999, 1])
+    panel.vm.$emit('subtaskReorder', 1, [11])
+    panel.vm.$emit('subtaskReorder', 1, [])
     await flushPromises()
     expect(mocks.move).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -560,7 +560,7 @@ describe('TodosView', () => {
     mocks.move.mockResolvedValueOnce(undefined)
     const { wrapper } = await mountView('/todos?todo=1')
 
-    wrapper.findComponent(TodoEditPanel).vm.$emit('subtask-reorder', 1, [12])
+    wrapper.findComponent(TodoEditPanel).vm.$emit('subtaskReorder', 1, [12])
     await flushPromises()
     expect(mocks.move).toHaveBeenCalledWith(12, {
       status: 'pending',
@@ -577,7 +577,7 @@ describe('TodosView', () => {
     mocks.move.mockResolvedValueOnce(undefined)
     const { wrapper } = await mountView('/todos?todo=1')
 
-    wrapper.findComponent(TodoEditPanel).vm.$emit('subtask-reorder', 1, [12])
+    wrapper.findComponent(TodoEditPanel).vm.$emit('subtaskReorder', 1, [12])
     await flushPromises()
     expect(mocks.list).toHaveBeenCalledWith({ status: 'pending', ordering: 'position' })
     expect(mocks.move).toHaveBeenCalledWith(12, {
@@ -604,7 +604,7 @@ describe('TodosView', () => {
     mocks.move.mockResolvedValue(undefined)
 
     // 顺序 11(done)、14(done)、12(pending)、15(pending) 混合了两种状态。
-    wrapper.findComponent(TodoEditPanel).vm.$emit('subtask-reorder', 1, [11, 14, 12, 15])
+    wrapper.findComponent(TodoEditPanel).vm.$emit('subtaskReorder', 1, [11, 14, 12, 15])
     await flushPromises()
 
     expect(mocks.move.mock.calls).toEqual([
@@ -629,7 +629,7 @@ describe('TodosView', () => {
     const { wrapper } = await mountView('/todos?todo=1')
     mocks.move.mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '排序失败', null))
 
-    wrapper.findComponent(TodoEditPanel).vm.$emit('subtask-reorder', 1, [11, 14, 12, 15])
+    wrapper.findComponent(TodoEditPanel).vm.$emit('subtaskReorder', 1, [11, 14, 12, 15])
     await flushPromises()
 
     expect(mocks.move).toHaveBeenCalledTimes(1)

@@ -60,6 +60,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/AccessToken'
           description: ''
+  /api/dashboard/:
+    get:
+      operationId: dashboard_retrieve
+      description: |-
+        返回基准日期的首页聚合数据。
+
+        时间区间统一用「时区内的半开区间」表达：
+        当天为 ``[当天 00:00, 次日 00:00)``，当月为 ``[当月 1 日 00:00, 次月 1 日 00:00)``，
+        相邻两天、相邻两月的边界值因此不会重复命中。
+      summary: 首页聚合数据
+      parameters:
+      - in: query
+        name: date
+        schema:
+          type: string
+          format: date
+        description: 统计基准日期，格式 YYYY-MM-DD，缺省为时区内的当天。
+      - in: query
+        name: timezone
+        schema:
+          type: string
+          maxLength: 64
+          minLength: 1
+        description: IANA 时区名（如 Asia/Shanghai），缺省为服务器配置的时区。
+      tags:
+      - dashboard
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dashboard'
+          description: ''
   /api/echo/:
     post:
       operationId: echo_create
@@ -310,6 +347,42 @@ paths:
       responses:
         '204':
           description: No response body
+  /api/search/:
+    get:
+      operationId: search_retrieve
+      description: |-
+        按关键字搜索当前用户的便签、待办与日程。
+
+        三个查询集在构造阶段都不访问数据库，只有被 ``types`` 选中的类型才会执行，
+        因此 ``types=todo`` 时其余两组的 ``items`` 与 ``total`` 恒为空值。
+      summary: 全局搜索
+      parameters:
+      - in: query
+        name: q
+        schema:
+          type: string
+          maxLength: 100
+          minLength: 2
+        description: 搜索关键字，至少 2 个字符，在各类记录的主要文本字段上模糊匹配。
+        required: true
+      - in: query
+        name: types
+        schema:
+          type: string
+        description: 限定搜索类型，逗号分隔或重复传参均可，可选 sticky_note、todo、event；缺省时三类全部搜索。
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      - cookieAuth: []
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+          description: ''
   /api/sticky-notes/:
     get:
       operationId: sticky_notes_list
@@ -1180,6 +1253,41 @@ components:
           readOnly: true
       required:
       - access
+    Dashboard:
+      type: object
+      description: |-
+        首页聚合响应。
+
+        ``today_todos`` 是「当天到期」与「未完成且已逾期」的并集，按截止时间升序，
+        逾期项排在前面；``today_events`` 与 ``mini_calendar`` 的判定同样按时区的自然日
+        边界计算，因此客户端不必再做一次时区换算。
+      properties:
+        date:
+          type: string
+          format: date
+          description: 本次统计实际使用的基准日期。
+        today_todos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Todo'
+        today_events:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        recent_sticky_notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/StickyNote'
+        mini_calendar:
+          type: array
+          items:
+            $ref: '#/components/schemas/MiniCalendarDay'
+      required:
+      - date
+      - mini_calendar
+      - recent_sticky_notes
+      - today_events
+      - today_todos
     Echo:
       type: object
       description: 回显输入内容，用于验证 DRF 序列化器往返。
@@ -1267,6 +1375,20 @@ components:
         * `#217A46` - #217A46
         * `#8A5A00` - #8A5A00
         * `#BA1A1A` - #BA1A1A
+    EventSearchGroup:
+      type: object
+      description: 日程搜索结果分组。
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        total:
+          type: integer
+          description: 日程的完整匹配总数，不受 items 上限影响。
+      required:
+      - items
+      - total
     Login:
       type: object
       description: 登录请求体：用户名 + 密码。
@@ -1284,6 +1406,24 @@ components:
       required:
       - password
       - username
+    MiniCalendarDay:
+      type: object
+      description: 月历中单日的标记：是否有日程、是否有未完成待办到期。
+      properties:
+        date:
+          type: string
+          format: date
+          description: 该天的日期，格式 YYYY-MM-DD。
+        has_events:
+          type: boolean
+          description: 该天是否与任一日程相交。
+        has_due_todos:
+          type: boolean
+          description: 该天是否有未完成待办到期。
+      required:
+      - date
+      - has_due_todos
+      - has_events
     PaginatedEventList:
       type: object
       required:
@@ -1596,6 +1736,24 @@ components:
         * `low` - 低
         * `medium` - 中
         * `high` - 高
+    SearchResponse:
+      type: object
+      description: |-
+        全局搜索响应：便签、待办、日程各一个分组。
+
+        三个分组始终存在：未命中或未选中该类型时返回 ``items: []`` 与 ``total: 0``，
+        前端无需判断分组是否存在。
+      properties:
+        sticky_notes:
+          $ref: '#/components/schemas/StickyNoteSearchGroup'
+        todos:
+          $ref: '#/components/schemas/TodoSearchGroup'
+        events:
+          $ref: '#/components/schemas/EventSearchGroup'
+      required:
+      - events
+      - sticky_notes
+      - todos
     StatusEnum:
       enum:
       - pending
@@ -1719,6 +1877,20 @@ components:
             type: integer
       required:
       - ordered_ids
+    StickyNoteSearchGroup:
+      type: object
+      description: 便签搜索结果分组。
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StickyNote'
+        total:
+          type: integer
+          description: 便签的完整匹配总数，不受 items 上限影响。
+      required:
+      - items
+      - total
     Tag:
       type: object
       description: |-
@@ -1890,6 +2062,20 @@ components:
       required:
       - ordered_ids
       - status
+    TodoSearchGroup:
+      type: object
+      description: 待办搜索结果分组。
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Todo'
+        total:
+          type: integer
+          description: 待办的完整匹配总数，不受 items 上限影响。
+      required:
+      - items
+      - total
   securitySchemes:
     cookieAuth:
       type: apiKey
