@@ -96,7 +96,7 @@ const recentItems = computed(() => {
     if (item.kind === 'todo') {
       return item.overdue || new Date(item.start).getTime() >= now
     }
-    return new Date(item.end ?? item.start).getTime() >= now
+    return new Date(item.end).getTime() >= now
   })
 })
 const editingEvent = computed(() =>

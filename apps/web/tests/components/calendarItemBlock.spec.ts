@@ -75,4 +75,63 @@ describe('CalendarItemBlock', () => {
     await button.trigger('click')
     expect(wrapper.emitted('open')).toEqual([[item]])
   })
+
+  it('侧栏格式化定时日程与待办，空态和六项截断均可读', () => {
+    const event = toCalendarItems([eventAt(0)], [], null)[0]
+    const todo = todoItem()
+    if (event === undefined) {
+      throw new Error('缺少日程投影')
+    }
+    const wrapper = mount(CalendarSidebar, {
+      props: {
+        title: '近期事项',
+        items: [event, todo],
+        date: '2026-11-28',
+        showLegend: false,
+      },
+    })
+    expect(wrapper.find(`[data-test="calendar-sidebar-${event.key}"]`).text()).toContain('日程')
+    expect(wrapper.find(`[data-test="calendar-sidebar-${todo.key}"]`).text()).toContain('待办')
+    expect(wrapper.find('.calendar-legend').exists()).toBe(false)
+    wrapper.unmount()
+
+    const many = Array.from({ length: 7 }, (_, index) => ({
+      ...todo,
+      key: `todo-${String(index)}`,
+      sourceId: index,
+    }))
+    const truncated = mount(CalendarSidebar, {
+      props: { title: '近期事项', items: many, date: '2026-11-28' },
+    })
+    expect(truncated.findAll('.calendar-sidebar-item')).toHaveLength(6)
+    truncated.unmount()
+
+    const empty = mount(CalendarSidebar, {
+      props: { title: '近期事项', items: [], date: '2026-11-28' },
+    })
+    expect(empty.text()).toContain('当前时间范围暂无事项')
+    empty.unmount()
+  })
+
+  it('元信息模式为全天与待办提供回退时间，紧凑模式保留可访问名称', () => {
+    const allDay = toCalendarItems([eventAt(2)], [], null)[0]
+    if (allDay === undefined) {
+      throw new Error('缺少全天日程投影')
+    }
+    const eventWrapper = mount(CalendarItemBlock, {
+      props: { item: allDay, compact: true, showMeta: true },
+    })
+    expect(eventWrapper.classes()).toContain('calendar-item-block-compact')
+    expect(eventWrapper.classes()).toContain('calendar-item-block-meta')
+    expect(eventWrapper.get('.calendar-item-block-time').text()).toBe('全天')
+    expect(eventWrapper.attributes('aria-label')).toContain('全天')
+    eventWrapper.unmount()
+
+    const todoWrapper = mount(CalendarItemBlock, {
+      props: { item: todoItem(), showMeta: true },
+    })
+    expect(todoWrapper.get('.calendar-item-block-time').text()).toBe('到期')
+    expect(todoWrapper.find('.calendar-item-block-inline-time').exists()).toBe(false)
+    todoWrapper.unmount()
+  })
 })

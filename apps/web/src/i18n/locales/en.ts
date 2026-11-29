@@ -407,7 +407,7 @@ const en = {
       new: 'New event',
       preferences: 'View preference saved automatically',
     },
-    description: 'Local time zone · Weeks start Monday · To-dos are projected by due_at.',
+    description: 'Local time zone · Weeks start Monday · To-dos are projected by due time.',
     toolbar: {
       label: 'Calendar toolbar',
       today: 'Today',
@@ -442,7 +442,7 @@ const en = {
     timePolicy: {
       title: 'Time policy',
       description:
-        'Timed events use local time; to-dos are projected by due_at and multi-day events are split by local day.',
+        'Timed events use local time; to-dos are projected by due time and multi-day events are split by local day.',
     },
     editHint: {
       title: 'Edit and reschedule',

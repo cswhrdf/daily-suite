@@ -1,11 +1,16 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { VCheckboxBtn } from 'vuetify/components'
 
+import DashboardHeader from '@/components/dashboard/DashboardHeader.vue'
 import FutureDock from '@/components/dashboard/FutureDock.vue'
 import MiniCalendar from '@/components/dashboard/MiniCalendar.vue'
 import TodayEventTimeline from '@/components/dashboard/TodayEventTimeline.vue'
+import TodayTodoPanel from '@/components/dashboard/TodayTodoPanel.vue'
 
 import { eventAt } from '../fixtures/events'
+import { copyTodoFixtures } from '../fixtures/todos'
+import { at } from '../utils/data'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -83,6 +88,68 @@ describe('TodayEventTimeline', () => {
     expect(wrapper.find('[data-test="dashboard-event-conflict-1"]').text()).toContain('时间冲突')
     expect(wrapper.find('[data-test="dashboard-event-conflict-20"]').text()).toContain('时间冲突')
     expect(wrapper.find('[data-test="dashboard-all-day-30"]').text()).toContain('全天')
+    wrapper.unmount()
+  })
+
+  it('查看全部按钮向上转发打开日历事件', async () => {
+    const wrapper = mount(TodayEventTimeline, { props: { events: [eventAt(0)] } })
+    const viewAll = wrapper.findAll('button').find((button) => button.text().includes('打开日历'))
+    await viewAll?.trigger('click')
+    expect(wrapper.emitted('viewAll')).toEqual([[]])
+    wrapper.unmount()
+  })
+
+  it('相同开始时间按 ID 排序，空地点只显示时间范围', () => {
+    const startsAt = '2026-11-28T09:00:00.000Z'
+    const endsAt = '2026-11-28T10:00:00.000Z'
+    const later = { ...eventAt(0), id: 20, starts_at: startsAt, ends_at: endsAt, location: '' }
+    const earlier = {
+      ...eventAt(1),
+      id: 10,
+      starts_at: startsAt,
+      ends_at: endsAt,
+      location: '家里',
+    }
+    const wrapper = mount(TodayEventTimeline, { props: { events: [later, earlier] } })
+
+    expect(
+      wrapper.findAll('.today-event-entry').map((entry) => entry.attributes('data-test')),
+    ).toEqual(['dashboard-event-10', 'dashboard-event-20'])
+    expect(wrapper.find('[data-test="dashboard-event-20"] p').text()).not.toContain('·')
+    expect(wrapper.find('[data-test="dashboard-event-10"] p').text()).toContain('家里')
+    wrapper.unmount()
+  })
+})
+
+describe('TodayTodoPanel', () => {
+  it('无截止时间与查看全部、勾选均正确展示与转发', async () => {
+    const todo = { ...at(copyTodoFixtures(), 0), due_at: null }
+    const wrapper = mount(TodayTodoPanel, {
+      props: { date: '2026-11-28', pendingIds: new Set<string>(), todos: [todo] },
+    })
+    expect(wrapper.text()).toContain('未设截止时间')
+
+    const checkbox = wrapper.findComponent(VCheckboxBtn)
+    checkbox.vm.$emit('update:modelValue', true)
+    expect(wrapper.emitted('toggle')).toEqual([[todo, true]])
+
+    const viewAll = wrapper.findAll('button').find((button) => button.text().includes('查看全部'))
+    await viewAll?.trigger('click')
+    expect(wrapper.emitted('viewAll')).toEqual([[]])
+    wrapper.unmount()
+  })
+})
+
+describe('DashboardHeader', () => {
+  it('早上时段展示问候语，搜索按钮向上转发', async () => {
+    vi.setSystemTime(new Date(2026, 10, 28, 9, 0, 0))
+    const wrapper = mount(DashboardHeader, {
+      props: { date: '2026-11-28', eventCount: 1, todoCount: 2 },
+      global: { stubs: { GlobalQuickAdd: true } },
+    })
+    expect(wrapper.text()).toContain('早上好')
+    await wrapper.find('button[aria-label="全局搜索：便签 / 待办 / 日程"]').trigger('click')
+    expect(wrapper.emitted('search')).toEqual([[]])
     wrapper.unmount()
   })
 })

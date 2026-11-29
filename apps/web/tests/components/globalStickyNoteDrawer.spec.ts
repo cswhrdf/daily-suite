@@ -23,6 +23,7 @@ import { useUiStore, type StickyNoteIntent } from '@/stores/ui'
 
 import { copyStickyNoteFixtures, tagFixtures } from '../fixtures/entities'
 import { at, required } from '../utils/data'
+import { PlainVirtualScrollStub } from '../utils/stubs'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
@@ -38,6 +39,7 @@ const mocks = vi.hoisted(() => ({
   focusQuickAdd: vi.fn(),
   observe: vi.fn(),
   disconnect: vi.fn(),
+  captureResize: vi.fn(),
   smAndDown: false,
 }))
 
@@ -166,12 +168,17 @@ beforeEach(() => {
     mocks.focusQuickAdd,
     mocks.observe,
     mocks.disconnect,
+    mocks.captureResize,
   ]) {
     mock.mockReset()
   }
   vi.stubGlobal(
     'ResizeObserver',
     class {
+      constructor(callback: ResizeObserverCallback) {
+        mocks.captureResize(callback)
+      }
+
       observe(element: Element): void {
         mocks.observe(element)
       }
@@ -217,6 +224,60 @@ describe('GlobalStickyNoteDrawer', () => {
 
     await wrapper.find('[data-test="sticky-note-drawer-close"]').trigger('click')
     expect(uiStore.stickyNoteDrawerOpen).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('再次打开抽屉不重复加载，标签加载中跳过请求', async () => {
+    const { wrapper, uiStore, tagsStore } = await mountDrawer({ open: true })
+    await flushPromises()
+    mocks.listPage.mockClear()
+    mocks.listTags.mockClear()
+
+    uiStore.closeStickyNotes()
+    await nextTick()
+    uiStore.openStickyNotes()
+    await flushPromises()
+    expect(mocks.listPage).not.toHaveBeenCalled()
+    expect(mocks.listTags).not.toHaveBeenCalled()
+
+    tagsStore.itemsById = {}
+    tagsStore.ids = []
+    tagsStore.listRequest.status = 'loading'
+    uiStore.closeStickyNotes()
+    await nextTick()
+    uiStore.openStickyNotes()
+    await flushPromises()
+    expect(mocks.listTags).not.toHaveBeenCalled()
+
+    uiStore.closeStickyNotes()
+    await nextTick()
+    uiStore.openStickyNotes()
+    await flushPromises()
+    expect(mocks.listTags).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('创建返回空值不提示成功，工具栏置顶偏好转发到筛选', async () => {
+    const { wrapper, store } = await mountDrawer({ open: true })
+    await flushPromises()
+    store.mutationPendingIds.add('create')
+
+    wrapper.findComponent(QuickAddStub).vm.$emit('submit', {
+      title: '被拦截的便签',
+      content: '',
+      color: '#F3F0ED',
+      tag_ids: [],
+    })
+    await flushPromises()
+    expect(mocks.create).not.toHaveBeenCalled()
+    expect(useSnackbarState().state.message).not.toContain('便签已保存')
+    store.mutationPendingIds.delete('create')
+
+    wrapper.findComponent(StickyNoteToolbar).vm.$emit('update:pinned-first', true)
+    await flushPromises()
+    expect(mocks.listPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ordering: '-is_pinned,position' }),
+    )
     wrapper.unmount()
   })
 
@@ -508,6 +569,13 @@ describe('GlobalStickyNoteDrawer', () => {
     expect(mocks.observe).toHaveBeenCalledWith(
       wrapper.get('[data-test="sticky-note-drawer-list-region"]').element,
     )
+    const resize = mocks.captureResize.mock.calls[0]?.[0] as ResizeObserverCallback | undefined
+    expect(resize).toBeDefined()
+    resize?.([], {} as ResizeObserver)
+    expect(virtual.props('height')).toBe(400)
+    resize?.([{ contentRect: { height: 640 } } as ResizeObserverEntry], {} as ResizeObserver)
+    await nextTick()
+    expect(virtual.props('height')).toBe(640)
     wrapper.unmount()
     // Vuetify 内部组件与抽屉共用全局 ResizeObserver 桩，卸载时都会 disconnect，故只断言发生过清理。
     expect(mocks.disconnect).toHaveBeenCalled()
@@ -596,5 +664,171 @@ describe('GlobalStickyNoteDrawer', () => {
     const mobile = await mountDrawer({ open: true })
     expect(mobile.wrapper.findComponent(VNavigationDrawer).props('width')).toBe('100%')
     mobile.wrapper.unmount()
+  })
+
+  it('续页失败显示回滚提示，越界移动不发起排序', async () => {
+    const { wrapper, store } = await mountDrawer({ open: true })
+    const target = wrapper.get('[data-test="sticky-note-drawer-wall"]').element as HTMLElement
+    setScrollMetrics(target)
+    store.pagination.next = '/sticky-notes/?page=2'
+    mocks.listNext.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '续页失败', null),
+    )
+    target.scrollTop = 800
+    target.dispatchEvent(new Event('scroll'))
+    await flushPromises()
+    expect(useSnackbarState().state.message).toContain('续页失败')
+
+    const items = wrapper.findAllComponents(StickyNoteDrawerItem)
+    items[0]?.vm.$emit('move', 1, -1)
+    items[1]?.vm.$emit('move', 2, 1)
+    items[0]?.vm.$emit('move', 999, 1)
+    await flushPromises()
+    expect(mocks.reorder).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('保存与转换操作锁拦截重复提交，Store 空结果保持对话框', async () => {
+    const { wrapper, store } = await mountDrawer({ open: true })
+    const note = storedNote(store, 1)
+    const input = { title: note.title, content: note.content, color: note.color, tag_ids: [1] }
+    wrapper.findComponent(StickyNoteDrawerItem).vm.$emit('edit', note)
+    await nextTick()
+    const edit = wrapper.findComponent(StickyNoteEditDialog)
+    store.mutationPendingIds.add('1')
+    edit.vm.$emit('save', 1, input)
+    await flushPromises()
+    expect(edit.props('modelValue')).toBe(true)
+    store.mutationPendingIds.delete('1')
+
+    const saveRequest = deferred<StickyNote>()
+    mocks.update.mockReturnValueOnce(saveRequest.promise)
+    edit.vm.$emit('save', 1, input)
+    edit.vm.$emit('save', 1, input)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    saveRequest.resolve({ ...note, title: '保存成功' })
+    await flushPromises()
+    expect(wrapper.findComponent(StickyNoteEditDialog).exists()).toBe(false)
+
+    wrapper.findComponent(StickyNoteDrawerItem).vm.$emit('convert', note)
+    await nextTick()
+    const convert = wrapper.findComponent(ConvertStickyNoteDialog)
+    store.mutationPendingIds.add('1')
+    convert.vm.$emit('confirm', 1, {})
+    await flushPromises()
+    expect(convert.props('modelValue')).toBe(true)
+    store.mutationPendingIds.delete('1')
+
+    const convertRequest = deferred<{
+      sticky_note: StickyNote
+      todo: { id: number; title: string }
+    }>()
+    mocks.convertToTodo.mockReturnValueOnce(convertRequest.promise)
+    convert.vm.$emit('confirm', 1, {})
+    convert.vm.$emit('confirm', 1, {})
+    expect(mocks.convertToTodo).toHaveBeenCalledTimes(1)
+    convertRequest.resolve({
+      sticky_note: { ...note, is_archived: true },
+      todo: { id: 9, title: note.title },
+    })
+    await flushPromises()
+    expect(wrapper.findComponent(ConvertStickyNoteDialog).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('转换失败保持对话框并提示错误', async () => {
+    const { wrapper } = await mountDrawer({ open: true })
+    const note = copyStickyNoteFixtures()[0]
+    if (note === undefined) {
+      throw new Error('缺少便签夹具')
+    }
+    wrapper.findComponent(StickyNoteDrawerItem).vm.$emit('convert', note)
+    await nextTick()
+    const convert = wrapper.findComponent(ConvertStickyNoteDialog)
+    mocks.convertToTodo.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '转换失败', null),
+    )
+    convert.vm.$emit('confirm', note.id, {})
+    await flushPromises()
+
+    expect(useSnackbarState().state.message).toContain('转换失败')
+    expect(wrapper.findComponent(ConvertStickyNoteDialog).props('modelValue')).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('编辑、转换、标签管理与导航抽屉的 v-model 均能关闭对应界面', async () => {
+    const { wrapper, store, uiStore } = await mountDrawer({ open: true })
+    const drawer = wrapper.findComponent(VNavigationDrawer)
+    drawer.vm.$emit('update:modelValue', true)
+    expect(uiStore.stickyNoteDrawerOpen).toBe(true)
+    drawer.vm.$emit('update:modelValue', false)
+    expect(uiStore.stickyNoteDrawerOpen).toBe(false)
+    uiStore.openStickyNotes()
+    await flushPromises()
+
+    const note = storedNote(store, 1)
+    wrapper.findComponent(StickyNoteDrawerItem).vm.$emit('edit', note)
+    await nextTick()
+    wrapper.findComponent(StickyNoteEditDialog).vm.$emit('update:modelValue', false)
+    await nextTick()
+    expect(wrapper.findComponent(StickyNoteEditDialog).props('modelValue')).toBe(false)
+
+    wrapper.findComponent(StickyNoteDrawerItem).vm.$emit('convert', note)
+    await nextTick()
+    wrapper.findComponent(ConvertStickyNoteDialog).vm.$emit('update:modelValue', false)
+    await nextTick()
+    expect(wrapper.findComponent(ConvertStickyNoteDialog).props('modelValue')).toBe(false)
+
+    await wrapper.find('[aria-label="管理标签"]').trigger('click')
+    wrapper.findComponent(TagManageDialog).vm.$emit('update:modelValue', false)
+    await nextTick()
+    expect(wrapper.findComponent(TagManageDialog).props('modelValue')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('无抽屉内容时跳过观察器，非元素与无嵌套滚动节点均安全返回', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    useUiStore().openStickyNotes()
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/', component: { template: '<div />' } }],
+    })
+    await router.push('/')
+    await router.isReady()
+    const noContent = mount(GlobalStickyNoteDrawer, {
+      global: {
+        plugins: [pinia, router],
+        stubs: { VNavigationDrawer: { template: '<div />' } },
+      },
+    })
+    await flushPromises()
+    expect(mocks.observe).not.toHaveBeenCalled()
+    noContent.unmount()
+
+    const plain = await mountDrawer({ open: true })
+    plain.wrapper.unmount()
+    const plainPinia = createPinia()
+    setActivePinia(plainPinia)
+    useUiStore().openStickyNotes()
+    const plainWrapper = mount(GlobalStickyNoteDrawer, {
+      global: {
+        plugins: [plainPinia, router],
+        renderStubDefaultSlot: true,
+        stubs: {
+          VNavigationDrawer: true,
+          VVirtualScroll: PlainVirtualScrollStub,
+          StickyNoteQuickAdd: QuickAddStub,
+          StickyNoteToolbar: true,
+          StickyNoteEditDialog: true,
+          ConvertStickyNoteDialog: true,
+          TagManageDialog: true,
+        },
+      },
+    })
+    await flushPromises()
+    expect(plainWrapper.find('.plain-virtual-root').exists()).toBe(true)
+    expect(plainWrapper.find('.global-sticky-note-drawer-back-to-top').exists()).toBe(false)
+    plainWrapper.unmount()
   })
 })

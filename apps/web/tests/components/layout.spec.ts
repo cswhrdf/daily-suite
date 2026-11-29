@@ -6,9 +6,11 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { VApp, VBottomNavigation } from 'vuetify/components'
 
 import GlobalQuickAdd from '@/components/global/GlobalQuickAdd.vue'
+import GlobalSearchDialog from '@/components/global/GlobalSearchDialog.vue'
 import AppBottomNavigation from '@/components/layout/AppBottomNavigation.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppNavigationDrawer from '@/components/layout/AppNavigationDrawer.vue'
+import DefaultLayout from '@/layouts/DefaultLayout.vue'
 import type { NavItem } from '@/router/nav'
 import { useUiStore } from '@/stores/ui'
 
@@ -38,6 +40,7 @@ async function testRouter(path: string, title?: string): Promise<Router> {
     routes: [
       { path: '/', component: page, meta: title === undefined ? {} : { title } },
       { path: '/todos', component: page },
+      { path: '/calendar', component: page },
       { path: '/other', component: page },
     ],
   })
@@ -181,6 +184,133 @@ describe('AppHeader', () => {
     expect(uiStore.stickyNoteDrawerOpen).toBe(true)
     expect(uiStore.stickyNoteIntent).toEqual({ focusQuickAdd: true })
     expect(router.currentRoute.value.path).toBe('/')
+    wrapper.unmount()
+  })
+
+  it('搜索按钮打开对话框，日程快捷新建进入带日期的创建深链', async () => {
+    display.smAndDown = false
+    display.mdAndUp = true
+    const router = await testRouter('/')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppHeader) },
+      global: { plugins: [router] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+
+    await wrapper.find('[aria-label="全局搜索"]').trigger('click')
+    expect(wrapper.findComponent(GlobalSearchDialog).props('modelValue')).toBe(true)
+    wrapper.findComponent(GlobalSearchDialog).vm.$emit('update:modelValue', false)
+    await nextTick()
+    expect(wrapper.findComponent(GlobalSearchDialog).props('modelValue')).toBe(false)
+
+    wrapper.findComponent(GlobalQuickAdd).vm.$emit('select', 'event')
+    // 路由导航在 Vue Router 内部异步收尾，需等待目标路由稳定后再断言。
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/calendar')
+    })
+    expect(router.currentRoute.value.query['create']).toBe('1')
+    expect(router.currentRoute.value.query['date']).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    wrapper.unmount()
+  })
+
+  it('移动端头部只显示搜索图标', async () => {
+    const router = await testRouter('/')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppHeader) },
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+    const search = wrapper.find('[aria-label="全局搜索"]')
+    expect(search.text()).toBe('')
+    expect(wrapper.findComponent(GlobalQuickAdd).exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+describe('GlobalQuickAdd', () => {
+  it.each([
+    [false, 'global-quick-add'],
+    [true, 'global-quick-add-fab'],
+  ] as const)('桌面与移动激活器均可打开菜单并选择事项', async (mobile, testId) => {
+    display.smAndDown = mobile
+    display.mdAndUp = !mobile
+    for (const type of ['sticky-note', 'todo', 'event'] as const) {
+      const wrapper = mount(GlobalQuickAdd, { attachTo: document.body })
+      await flushPromises()
+      // get() 找不到元素会直接抛错，因此无需再断言 exists。
+      const activator = wrapper.get(`[data-test="${testId}"]`)
+      await activator.trigger('click')
+      await flushPromises()
+      const item = document.querySelector<HTMLElement>(`[data-test="quick-add-${type}"]`)
+      expect(item).not.toBeNull()
+      item?.click()
+      await nextTick()
+      expect(wrapper.emitted('select')).toEqual([[type]])
+      wrapper.unmount()
+      document.body.innerHTML = ''
+    }
+  })
+})
+
+describe('DefaultLayout', () => {
+  it('快捷新建与导航动作项接入便签抽屉和路由', async () => {
+    display.smAndDown = true
+    display.mdAndUp = false
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: page, meta: { showInNav: true, title: 'nav.home' } },
+        { path: '/todos', component: page, meta: { showInNav: true, title: 'nav.todos' } },
+        { path: '/calendar', component: page, meta: { showInNav: true, title: 'nav.calendar' } },
+      ],
+    })
+    await router.push('/')
+    await router.isReady()
+    const wrapper = mount(DefaultLayout, {
+      global: {
+        plugins: [pinia, router],
+        stubs: {
+          AppHeader: true,
+          AppNavigationDrawer: true,
+          AppBottomNavigation: true,
+          GlobalQuickAdd: true,
+          GlobalStickyNoteDrawer: true,
+          GlobalSnackbar: true,
+          // VMain 依赖 Vuetify 布局上下文，单测里替换为桩组件避免注入缺失。
+          VMain: true,
+        },
+      },
+    })
+    const uiStore = useUiStore()
+    const quickAdd = wrapper.findComponent(GlobalQuickAdd)
+    expect(wrapper.findComponent(AppNavigationDrawer).props('items')).toEqual([
+      { title: 'nav.home', to: '/' },
+      { title: 'nav.stickyNotes', action: 'sticky-notes' },
+      { title: 'nav.todos', to: '/todos' },
+      { title: 'nav.calendar', to: '/calendar' },
+    ])
+
+    quickAdd.vm.$emit('select', 'sticky-note')
+    expect(uiStore.stickyNoteIntent).toEqual({ focusQuickAdd: true })
+    quickAdd.vm.$emit('select', 'todo')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.fullPath).toBe('/todos?create=1')
+    })
+    quickAdd.vm.$emit('select', 'event')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/calendar')
+    })
+    expect(router.currentRoute.value.query['create']).toBe('1')
+
+    uiStore.closeStickyNotes()
+    wrapper.findComponent(AppNavigationDrawer).vm.$emit('action', 'sticky-notes')
+    expect(uiStore.stickyNoteDrawerOpen).toBe(true)
+    uiStore.closeStickyNotes()
+    wrapper.findComponent(AppBottomNavigation).vm.$emit('action', 'unknown')
+    expect(uiStore.stickyNoteDrawerOpen).toBe(false)
     wrapper.unmount()
   })
 })

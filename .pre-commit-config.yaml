@@ -33,7 +33,7 @@ repos:
 
       - id: backend-pytest
         name: 后端核心测试（pytest 子集）
-        entry: uv --directory apps/backend run pytest tests/test_auth.py tests/test_tags.py -q
+        entry: uv --directory apps/backend run pytest tests/config/test_auth.py tests/toolkit/test_tags.py -q
         language: system
         pass_filenames: false
         files: ^apps/backend/

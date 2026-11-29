@@ -45,6 +45,10 @@ const vuetify = createVuetify({
           info: '#1867C0',
           'on-info': '#FFFFFF',
         },
+        variables: {
+          /* 默认 0.6 会让次要文字对浅色底只有约 4.1:1，提高到 0.75 后稳定满足 4.5:1。 */
+          'medium-emphasis-opacity': 0.75,
+        },
       },
       dark: {
         dark: true,

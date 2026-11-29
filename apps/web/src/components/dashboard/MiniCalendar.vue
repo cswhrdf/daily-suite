@@ -32,8 +32,10 @@ interface CalendarCell {
 }
 
 const monthStart = computed(() => {
-  const [year, month] = props.month.split('-').map(Number)
-  return new Date(year ?? 1970, (month ?? 1) - 1, 1)
+  // 月份字符串固定为 YYYY-MM，直接切片避免索引可能为 undefined 的兜底分支。
+  const year = Number(props.month.slice(0, 4))
+  const month = Number(props.month.slice(5, 7))
+  return new Date(year, month - 1, 1)
 })
 const monthTitle = computed(() =>
   new Intl.DateTimeFormat(locale.value, { year: 'numeric', month: 'long' }).format(
@@ -221,8 +223,8 @@ function dateLabel(cell: CalendarCell): string {
 }
 
 .mini-calendar-day-outside {
+  /* 非本月日期仍用次要色，但不再叠加透明度，避免文字对比度低于 4.5:1。 */
   color: rgb(var(--v-theme-on-surface-variant));
-  opacity: 0.65;
 }
 
 .mini-calendar-day-today {

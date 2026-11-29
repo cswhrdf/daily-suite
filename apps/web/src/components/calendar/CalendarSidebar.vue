@@ -28,8 +28,7 @@ function itemTime(item: CalendarItem): string {
     return `${t('calendar.item.todo')} · ${formatCalendarDateTime(item.start, false, locale.value)}`
   }
   const start = formatCalendarDateTime(item.start, item.allDay, locale.value)
-  const end =
-    item.end === null ? '' : ` – ${formatCalendarDateTime(item.end, item.allDay, locale.value)}`
+  const end = ` – ${formatCalendarDateTime(item.end, item.allDay, locale.value)}`
   return `${t('calendar.item.event')} · ${start}${end}`
 }
 </script>

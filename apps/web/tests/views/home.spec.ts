@@ -10,6 +10,7 @@ import DashboardHeader from '@/components/dashboard/DashboardHeader.vue'
 import MiniCalendar from '@/components/dashboard/MiniCalendar.vue'
 import TodayEventTimeline from '@/components/dashboard/TodayEventTimeline.vue'
 import TodayTodoPanel from '@/components/dashboard/TodayTodoPanel.vue'
+import GlobalSearchDialog from '@/components/global/GlobalSearchDialog.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
@@ -112,6 +113,12 @@ describe('HomeView', () => {
     expect(mocks.updateTodo).toHaveBeenCalledTimes(1)
     expect(mocks.updateTodo).toHaveBeenCalledWith(todo.id, { status: 'done' })
     expect(mocks.fetchDashboard).toHaveBeenCalledTimes(1)
+
+    mocks.updateTodo.mockResolvedValue({ ...todo, status: 'pending' })
+    wrapper.findComponent(TodayTodoPanel).vm.$emit('toggle', todo, false)
+    await flushPromises()
+    expect(mocks.updateTodo).toHaveBeenLastCalledWith(todo.id, { status: 'pending' })
+    expect(mocks.fetchDashboard).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
@@ -169,6 +176,54 @@ describe('HomeView', () => {
 
     expect(wrapper.vm.$route.path).toBe('/calendar')
     expect(wrapper.vm.$route.query).toMatchObject({ date: '2026-12-01', view: 'day' })
+    wrapper.unmount()
+  })
+
+  it('今日面板的查看全部分别跳转待办与日历页面', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = await mountHome(pinia)
+
+    wrapper.findComponent(TodayTodoPanel).vm.$emit('viewAll')
+    await flushPromises()
+    expect(wrapper.vm.$route.path).toBe('/todos')
+
+    wrapper.findComponent(TodayEventTimeline).vm.$emit('viewAll')
+    await flushPromises()
+    expect(wrapper.vm.$route.path).toBe('/calendar')
+    wrapper.unmount()
+  })
+
+  it('头部搜索事件打开全局搜索对话框', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = await mountHome(pinia)
+    const dialog = wrapper.findComponent(GlobalSearchDialog)
+    expect(dialog.props('modelValue')).toBe(false)
+
+    wrapper.findComponent(DashboardHeader).vm.$emit('search')
+    await nextTick()
+    expect(dialog.props('modelValue')).toBe(true)
+
+    dialog.vm.$emit('update:modelValue', false)
+    await nextTick()
+    expect(dialog.props('modelValue')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('迷你月历翻页失败保留旧月份并提示错误', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const wrapper = await mountHome(pinia)
+    mocks.fetchDashboard.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '月历加载失败', null),
+    )
+
+    wrapper.findComponent(MiniCalendar).vm.$emit('changeMonth', '2026-12')
+    await flushPromises()
+
+    expect(useSnackbarState().state.message).toContain('月历加载失败')
+    expect(wrapper.findComponent(MiniCalendar).props('month')).toBe('2026-11')
     wrapper.unmount()
   })
 

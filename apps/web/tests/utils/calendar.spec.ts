@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import {
   calendarRange,
   eventOccursOnDay,
   eventReschedulePatch,
+  formatCalendarTitle,
   fromDateInputPlusDays,
   resolveCalendarQuery,
   shiftCalendarDate,
@@ -49,6 +50,13 @@ describe('calendar utils', () => {
     ).toEqual({ view: 'week', date: '2026-12-03' })
   })
 
+  it('缺失的 query 值按空值处理并回退默认视图与今天', () => {
+    expect(resolveCalendarQuery({}, 'week', new Date('2026-11-28T12:00:00'))).toEqual({
+      view: 'week',
+      date: '2026-11-28',
+    })
+  })
+
   it('周范围从周一开始，月范围覆盖完整周网格，导航按视图步进', () => {
     const week = calendarRange('2026-11-28', 'week')
     expect(new Date(week.start).getDay()).toBe(1)
@@ -64,6 +72,18 @@ describe('calendar utils', () => {
     expect(shiftCalendarDate('2026-11-28', 'month', 1)).toBe('2026-12-01')
     expect(shiftCalendarDate('2026-11-28', 'week', -1)).toBe('2026-11-21')
     expect(shiftCalendarDate('2026-11-28', 'day', 1)).toBe('2026-11-29')
+  })
+
+  it('非法日期回退到当天所在范围', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-11-28T12:00:00'))
+    try {
+      const range = calendarRange('2026-02-31', 'week')
+      expect(new Date(range.start).getTime()).toBeLessThanOrEqual(Date.now())
+      expect(new Date(range.end).getTime()).toBeGreaterThan(Date.now())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('全天日期按本地自然日平移并转换为零点 ISO', () => {
@@ -120,5 +140,36 @@ describe('calendar utils', () => {
       durationEditable: false,
     })
     expect(todoInput.classNames).toContain('calendar-item-todo')
+  })
+
+  it('待办投影按标签筛选，未命中标签时过滤掉待办', () => {
+    const matching = at(copyTodoFixtures(), 0)
+    const untagged = { ...at(copyTodoFixtures(), 1), id: 99, tags: [] }
+    expect(toCalendarItems([], [matching, untagged], null).map((item) => item.sourceId)).toEqual([
+      matching.id,
+      untagged.id,
+    ])
+    expect(toCalendarItems([], [matching, untagged], 1).map((item) => item.sourceId)).toEqual([
+      matching.id,
+    ])
+    expect(toCalendarItems([], [matching], 2)).toEqual([])
+  })
+
+  it('日历标题按视图给出月、日与周范围文案', () => {
+    expect(formatCalendarTitle('2026-11-28', 'month', 'zh-CN')).toBe('2026年11月')
+    expect(formatCalendarTitle('2026-11-28', 'day', 'zh-CN')).toContain('2026年11月28日')
+    const week = formatCalendarTitle('2026-11-28', 'week', 'zh-CN')
+    expect(week).toContain(' – ')
+    expect(week).toContain('11/23')
+    expect(week).toContain('2026/11/29')
+  })
+
+  it('已完成待办投影带完成标记', () => {
+    const done = { ...at(copyTodoFixtures(), 0), status: 'done' as const }
+    const item = toCalendarItems([], [done], null)[0]
+    if (item === undefined) {
+      throw new Error('缺少待办投影')
+    }
+    expect(toFullCalendarEvent(item).classNames).toContain('calendar-item-completed')
   })
 })

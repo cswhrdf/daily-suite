@@ -269,6 +269,15 @@ describe('TodosView', () => {
     wrapper.unmount()
   })
 
+  it('query 携带 create=1 时直接打开新建面板', async () => {
+    const { wrapper } = await mountView('/todos?create=1')
+    const panel = wrapper.findComponent(TodoEditPanel)
+    expect(panel.exists()).toBe(true)
+    expect(panel.props('defaultStatus')).toBe('pending')
+    expect(panel.props('todo')).toBeNull()
+    wrapper.unmount()
+  })
+
   it('子任务新增、状态、排序和删除事件均接入 Store', async () => {
     const { wrapper } = await mountView('/todos?todo=1')
     const panel = wrapper.findComponent(TodoEditPanel)

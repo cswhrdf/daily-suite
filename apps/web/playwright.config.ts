@@ -16,13 +16,21 @@ const isCI = process.env['CI'] === 'true'
  * - Prism 对 `/api/auth/refresh/` 只定义了 200 AccessToken 响应，守卫因此判定会话已恢复，
  *   访问 `/login` 会被重定向到首页，用例按此已登录初态断言。
  * - 本地复用已启动的 dev server，CI 中每次都全新启动。
+ * - dev server 是单实例 Vite，模块按需编译：并发 worker 过多会让首屏渲染超过默认
+ *   断言超时（尤其是 FullCalendar 周 / 日视图首次编译），因此限制并发并放宽断言等待。
  */
 export default defineConfig({
   testDir: './e2e',
-  fullyParallel: true,
+  // 单实例 Vite 按需编译，并发 worker 会让 FullCalendar 周/日视图的首次编译
+  // 互相抢占，导致首屏渲染超过断言超时而随机失败；串行运行保证结果确定。
+  workers: 1,
+  fullyParallel: false,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
   reporter: [['list'], ['allure-playwright', { outputFolder: 'allure-results' }]],
+  expect: {
+    timeout: 15_000,
+  },
   use: {
     baseURL: BASE_URL,
     trace: 'on-first-retry',

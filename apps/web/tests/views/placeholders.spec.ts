@@ -2,11 +2,16 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { VAlert } from 'vuetify/components'
 
 import { ApiError } from '@/api/errors'
+import type { Event } from '@/api/events'
 import CalendarDayView from '@/components/calendar/CalendarDayView.vue'
 import CalendarMonthView from '@/components/calendar/CalendarMonthView.vue'
+import CalendarSidebar from '@/components/calendar/CalendarSidebar.vue'
+import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
 import CalendarWeekView from '@/components/calendar/CalendarWeekView.vue'
+import EventEditDialog from '@/components/calendar/EventEditDialog.vue'
 import RescheduleConfirmDialog from '@/components/calendar/RescheduleConfirmDialog.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
@@ -23,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   fetchEvents: vi.fn(),
   fetchTodos: vi.fn(),
   updateEvent: vi.fn(),
+  createEvent: vi.fn(),
+  removeEvent: vi.fn(),
   listTags: vi.fn(),
   replace: vi.fn(),
   push: vi.fn(),
@@ -53,7 +60,13 @@ vi.mock('vuetify', async (importOriginal) => {
 
 vi.mock('@/api/events', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/events')>()
-  return { ...actual, fetchRange: mocks.fetchEvents, update: mocks.updateEvent }
+  return {
+    ...actual,
+    fetchRange: mocks.fetchEvents,
+    update: mocks.updateEvent,
+    create: mocks.createEvent,
+    remove: mocks.removeEvent,
+  }
 })
 
 vi.mock('@/api/todos', async (importOriginal) => {
@@ -83,9 +96,14 @@ const stubs = {
     emits: ['create', 'drop', 'open'],
     template: '<div data-test="day-view" />',
   },
-  CalendarSidebar: { template: '<div />' },
+  CalendarSidebar: {
+    props: ['date', 'items', 'title'],
+    emits: ['open'],
+    template: '<div data-test="calendar-sidebar" />',
+  },
   EventEditDialog: {
     props: ['event'],
+    emits: ['remove', 'save', 'update:modelValue'],
     template: '<div data-test="event-editor" />',
   },
   RescheduleConfirmDialog: {
@@ -93,6 +111,20 @@ const stubs = {
     emits: ['cancel', 'confirm', 'update:modelValue'],
     template: '<div data-test="reschedule-dialog" />',
   },
+}
+
+function deferred<T>(): {
+  promise: Promise<T>
+  resolve: (value: T | PromiseLike<T>) => void
+  reject: (reason?: unknown) => void
+} {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
 }
 
 async function mountCalendar(): Promise<ReturnType<typeof mount>> {
@@ -110,6 +142,8 @@ beforeEach(() => {
   mocks.fetchEvents.mockReset().mockResolvedValue([])
   mocks.fetchTodos.mockReset().mockResolvedValue([])
   mocks.updateEvent.mockReset()
+  mocks.createEvent.mockReset()
+  mocks.removeEvent.mockReset()
   mocks.listTags.mockReset().mockResolvedValue([])
   useSnackbarState().dismiss()
   mocks.replace.mockReset()
@@ -299,6 +333,375 @@ describe('日历视图', () => {
     await flushPromises()
     expect(mocks.push).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="event-editor"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('工具栏切换视图、导航与今天均写入路由，标签筛选落到 store', async () => {
+    const wrapper = await mountCalendar()
+    const toolbar = wrapper.findComponent(CalendarToolbar)
+
+    toolbar.vm.$emit('update:view', 'week')
+    await nextTick()
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { view: 'week', date: '2026-11-28' },
+    })
+
+    toolbar.vm.$emit('next')
+    await nextTick()
+    // mock 路由不会回写 query，changeView 仅写入目标路由，当前视图仍为月视图。
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { view: 'month', date: '2026-12-01' },
+    })
+
+    toolbar.vm.$emit('previous')
+    toolbar.vm.$emit('today')
+    await nextTick()
+    expect(mocks.replace).toHaveBeenCalledTimes(4)
+
+    toolbar.vm.$emit('update:selectedTag', 7)
+    expect(useEventsStore().filters.tag).toBe(7)
+    wrapper.unmount()
+  })
+
+  it('新建、编辑、删除日程成功时关闭编辑器并提示', async () => {
+    const event = eventAt(0)
+    mocks.fetchEvents.mockResolvedValue([event])
+    mocks.createEvent.mockResolvedValue({ ...event, id: 77, title: '新日程' })
+    const wrapper = await mountCalendar()
+
+    await wrapper.find('[data-test="calendar-create"]').trigger('click')
+    await nextTick()
+    const createEditor = wrapper.findComponent(EventEditDialog)
+    expect(createEditor.exists()).toBe(true)
+    createEditor.vm.$emit('save', null, {
+      title: '新日程',
+      starts_at: event.starts_at,
+      ends_at: event.ends_at,
+    })
+    await flushPromises()
+    expect(mocks.createEvent).toHaveBeenCalledTimes(1)
+    expect(useSnackbarState().state.message).toBe('日程已创建。')
+    expect(wrapper.findComponent(EventEditDialog).exists()).toBe(false)
+
+    const item = toCalendarItems([event], [], null)[0]
+    if (item === undefined) {
+      throw new Error('缺少日程投影')
+    }
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    mocks.updateEvent.mockResolvedValue({ ...event, title: '改名' })
+    wrapper.findComponent(EventEditDialog).vm.$emit('save', event.id, {
+      title: '改名',
+      starts_at: event.starts_at,
+      ends_at: event.ends_at,
+    })
+    await flushPromises()
+    expect(mocks.updateEvent).toHaveBeenCalledWith(
+      event.id,
+      expect.objectContaining({ title: '改名' }),
+    )
+    expect(useSnackbarState().state.message).toBe('日程修改已保存。')
+
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    mocks.removeEvent.mockResolvedValue(undefined)
+    wrapper.findComponent(EventEditDialog).vm.$emit('remove', event.id)
+    await flushPromises()
+    expect(mocks.removeEvent).toHaveBeenCalledWith(event.id)
+    expect(useSnackbarState().state.message).toBe('日程已删除。')
+    expect(wrapper.findComponent(EventEditDialog).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('保存与删除失败提示并保留编辑器，提交中忽略重复操作', async () => {
+    const event = eventAt(0)
+    mocks.fetchEvents.mockResolvedValue([event])
+    const wrapper = await mountCalendar()
+    const item = toCalendarItems([event], [], null)[0]
+    if (item === undefined) {
+      throw new Error('缺少日程投影')
+    }
+
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    mocks.updateEvent.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '保存失败', null),
+    )
+    const editor = wrapper.findComponent(EventEditDialog)
+    editor.vm.$emit('save', event.id, {
+      title: '失败',
+      starts_at: event.starts_at,
+      ends_at: event.ends_at,
+    })
+    await flushPromises()
+    expect(useSnackbarState().state.message).toContain('保存失败')
+    expect(wrapper.findComponent(EventEditDialog).exists()).toBe(true)
+
+    const pendingSave = deferred<Event>()
+    mocks.updateEvent.mockReturnValueOnce(pendingSave.promise)
+    editor.vm.$emit('save', event.id, {
+      title: '并发保存',
+      starts_at: event.starts_at,
+      ends_at: event.ends_at,
+    })
+    editor.vm.$emit('save', event.id, {
+      title: '重复保存',
+      starts_at: event.starts_at,
+      ends_at: event.ends_at,
+    })
+    expect(mocks.updateEvent).toHaveBeenCalledTimes(2)
+    pendingSave.resolve(event)
+    await flushPromises()
+
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    mocks.removeEvent.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '删除失败', null),
+    )
+    const deleteEditor = wrapper.findComponent(EventEditDialog)
+    deleteEditor.vm.$emit('remove', event.id)
+    await flushPromises()
+    expect(useSnackbarState().state.message).toContain('删除失败')
+    expect(wrapper.findComponent(EventEditDialog).exists()).toBe(true)
+
+    const pendingRemove = deferred<undefined>()
+    mocks.removeEvent.mockReturnValueOnce(pendingRemove.promise)
+    deleteEditor.vm.$emit('remove', event.id)
+    deleteEditor.vm.$emit('remove', event.id)
+    expect(mocks.removeEvent).toHaveBeenCalledTimes(2)
+    pendingRemove.resolve(undefined)
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('route 携带 create=1 时自动打开编辑器并在关闭时移除查询参数', async () => {
+    mocks.route.query = { view: 'month', date: '2026-11-28', create: '1' }
+    const wrapper = await mountCalendar()
+    const editor = wrapper.findComponent(EventEditDialog)
+    expect(editor.exists()).toBe(true)
+
+    editor.vm.$emit('update:modelValue', false)
+    await nextTick()
+    expect(wrapper.findComponent(EventEditDialog).exists()).toBe(false)
+    expect(mocks.replace).toHaveBeenLastCalledWith({
+      query: { view: 'month', date: '2026-11-28' },
+    })
+    wrapper.unmount()
+  })
+
+  it('范围内与逾期待办参与投影，日视图隐藏侧栏', async () => {
+    mocks.fetchTodos.mockResolvedValue(copyTodoFixtures().slice(0, 4))
+    const monthWrapper = await mountCalendar()
+    const sidebar = monthWrapper.findComponent(CalendarSidebar)
+    expect(sidebar.exists()).toBe(true)
+    expect(sidebar.props('items')).not.toEqual([])
+    monthWrapper.unmount()
+
+    mocks.route.query = { view: 'day', date: '2026-11-28' }
+    const dayWrapper = await mountCalendar()
+    expect(dayWrapper.findComponent(CalendarDayView).exists()).toBe(true)
+    expect(dayWrapper.findComponent(CalendarSidebar).exists()).toBe(false)
+    dayWrapper.unmount()
+  })
+
+  it('待办加载失败显示警告，可重试或关闭提示', async () => {
+    mocks.fetchTodos.mockReset()
+    mocks.fetchTodos
+      .mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '待办加载失败', null))
+      .mockResolvedValue([])
+    const retryWrapper = await mountCalendar()
+    expect(retryWrapper.text()).toContain('待办加载失败')
+
+    const retry = retryWrapper
+      .findAll('.v-alert button')
+      .find((button) => button.text().includes('重试'))
+    await retry?.trigger('click')
+    await flushPromises()
+    expect(retryWrapper.text()).not.toContain('待办加载失败')
+    retryWrapper.unmount()
+
+    mocks.fetchTodos.mockReset()
+    mocks.fetchTodos
+      .mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '待办再次失败', null))
+      .mockResolvedValue([])
+    const closeWrapper = await mountCalendar()
+    expect(closeWrapper.text()).toContain('待办再次失败')
+
+    closeWrapper.findAllComponents(VAlert)[0]?.vm.$emit('click:close')
+    await nextTick()
+    expect(closeWrapper.text()).not.toContain('待办再次失败')
+    closeWrapper.unmount()
+  })
+
+  it('过期的范围响应返回后不覆盖最新状态', async () => {
+    const wrapper = await mountCalendar()
+    const stale = deferred<Event[]>()
+    mocks.fetchEvents.mockReset()
+    mocks.fetchEvents.mockReturnValueOnce(stale.promise).mockResolvedValueOnce([])
+    const toolbar = wrapper.findComponent(CalendarToolbar)
+
+    toolbar.vm.$emit('update:view', 'week')
+    await nextTick()
+    toolbar.vm.$emit('update:view', 'day')
+    await flushPromises()
+
+    stale.resolve([eventAt(0)])
+    await flushPromises()
+    expect(useEventsStore().inRange).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('待办与已删除日程的拖拽被忽略，改期确认支持并发保护与取消', async () => {
+    const event = eventAt(0)
+    mocks.fetchEvents.mockResolvedValue([event])
+    const wrapper = await mountCalendar()
+    const month = wrapper.findComponent(CalendarMonthView)
+    const eventItem = toCalendarItems([event], [], null)[0]
+    const todoItem = toCalendarItems([], [at(copyTodoFixtures(), 0)], null)[0]
+    if (eventItem === undefined || todoItem === undefined) {
+      throw new Error('缺少投影')
+    }
+
+    month.vm.$emit('drop', {
+      item: todoItem,
+      startsAt: '2026-11-29T09:00:00.000Z',
+      allDay: false,
+    })
+    await nextTick()
+    expect(wrapper.findComponent(RescheduleConfirmDialog).props('modelValue')).toBe(false)
+
+    month.vm.$emit('drop', {
+      item: { ...eventItem, sourceId: 999 },
+      startsAt: '2026-11-29T09:00:00.000Z',
+      allDay: false,
+    })
+    await nextTick()
+    expect(wrapper.findComponent(RescheduleConfirmDialog).props('modelValue')).toBe(false)
+
+    month.vm.$emit('drop', {
+      item: eventItem,
+      startsAt: '2026-11-29T09:00:00.000Z',
+      allDay: false,
+    })
+    await nextTick()
+    const dialog = wrapper.findComponent(RescheduleConfirmDialog)
+    const payload = dialog.props('payload') as EventReschedulePayload
+    expect(dialog.props('modelValue')).toBe(true)
+
+    const pending = deferred<Event>()
+    mocks.updateEvent.mockReturnValueOnce(pending.promise)
+    dialog.vm.$emit('confirm', payload)
+    dialog.vm.$emit('confirm', payload)
+    expect(mocks.updateEvent).toHaveBeenCalledTimes(1)
+    pending.resolve({ ...event, starts_at: payload.startsAt })
+    await flushPromises()
+
+    const store = useEventsStore()
+    store.mutationPendingIds.add(String(event.id))
+    useSnackbarState().runAction()
+    await flushPromises()
+    expect(useSnackbarState().state.message).toBe('日程已改期。')
+    store.mutationPendingIds.delete(String(event.id))
+
+    dialog.vm.$emit('confirm', { ...payload, id: 999 })
+    await flushPromises()
+    expect(mocks.updateEvent).toHaveBeenCalledTimes(1)
+
+    dialog.vm.$emit('cancel')
+    await nextTick()
+    expect(dialog.props('modelValue')).toBe(false)
+    dialog.vm.$emit('update:modelValue', false)
+    await nextTick()
+    wrapper.unmount()
+  })
+
+  it('范围请求尚未建立时页面仍可渲染', async () => {
+    const wrapper = await mountCalendar()
+    useEventsStore().rangeRequests = {}
+    await nextTick()
+    expect(wrapper.find('.calendar-view-stage').exists()).toBe(true)
+    expect(wrapper.findComponent(AppEmptyState).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('本地视图偏好作为非法 query 的回退来源', async () => {
+    localStorage.setItem('daily-suite.calendar.view-mode', 'week')
+    const wrapper = await mountCalendar()
+    expect(wrapper.findComponent(CalendarWeekView).exists()).toBe(true)
+    expect(useEventsStore().hasViewPreference).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('范围内待办成功但逾期请求失败时仍提示错误', async () => {
+    mocks.fetchTodos.mockReset()
+    mocks.fetchTodos
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '逾期加载失败', null))
+    const wrapper = await mountCalendar()
+    expect(wrapper.text()).toContain('逾期加载失败')
+    wrapper.unmount()
+  })
+
+  it('首次范围加载失败显示错误态并可重试', async () => {
+    mocks.fetchEvents.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '范围加载失败', null),
+    )
+    const wrapper = await mountCalendar()
+    expect(wrapper.text()).toContain('范围加载失败')
+
+    await wrapper.find('.app-error-state button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('范围加载失败')
+    wrapper.unmount()
+  })
+
+  it('实体处于提交状态时保存被忽略', async () => {
+    const event = eventAt(0)
+    mocks.fetchEvents.mockResolvedValue([event])
+    const wrapper = await mountCalendar()
+    const item = toCalendarItems([event], [], null)[0]
+    if (item === undefined) {
+      throw new Error('缺少日程投影')
+    }
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    useEventsStore().mutationPendingIds.add(String(event.id))
+
+    wrapper.findComponent(EventEditDialog).vm.$emit('save', event.id, {
+      title: '被拦截',
+      starts_at: event.starts_at,
+      ends_at: event.ends_at,
+    })
+    await flushPromises()
+    expect(mocks.updateEvent).not.toHaveBeenCalled()
+    expect(wrapper.findComponent(EventEditDialog).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('同一时间多次重试时旧的范围请求被丢弃', async () => {
+    mocks.fetchTodos.mockReset()
+    mocks.fetchTodos
+      .mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '待办加载失败', null))
+      .mockResolvedValue([])
+    const wrapper = await mountCalendar()
+    const retry = wrapper
+      .findAll('.v-alert button')
+      .find((button) => button.text().includes('重试'))
+    if (retry === undefined) {
+      throw new Error('缺少重试按钮')
+    }
+
+    const stale = deferred<Event[]>()
+    mocks.fetchEvents.mockReset()
+    mocks.fetchEvents.mockReturnValueOnce(stale.promise).mockResolvedValue([])
+    const first = retry.trigger('click')
+    const second = retry.trigger('click')
+    await flushPromises()
+
+    stale.resolve([eventAt(0)])
+    await flushPromises()
+    await Promise.all([first, second])
+    expect(useEventsStore().inRange).toEqual([])
     wrapper.unmount()
   })
 })

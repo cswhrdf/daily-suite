@@ -4,8 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/errors'
 import type { Event, EventPatch } from '@/api/events'
 import { useEventsStore } from '@/stores/events'
+import { useTagsStore } from '@/stores/tags'
 import { eventReschedulePatch, localDayKey } from '@/utils/calendar'
 
+import { tagFixtures } from '../fixtures/entities'
 import { eventAt } from '../fixtures/events'
 
 const mocks = vi.hoisted(() => ({
@@ -199,6 +201,74 @@ describe('events store', () => {
     expect(store.byId(original.id)).toEqual(original)
   })
 
+  it('创建成功用服务端实体替换临时 ID，并按已知标签汇总标签', async () => {
+    const tagsStore = useTagsStore()
+    tagsStore.itemsById = Object.fromEntries(tagFixtures.map((tag) => [String(tag.id), { ...tag }]))
+    tagsStore.ids = tagFixtures.map((tag) => String(tag.id))
+    const store = useEventsStore()
+    const created = { ...eventAt(0), id: 42, title: '新建日程' }
+    mocks.create.mockResolvedValue(created)
+
+    const pending = store.create({
+      title: '新建日程',
+      starts_at: created.starts_at,
+      ends_at: created.ends_at,
+      tag_ids: [1, 1, 999],
+    })
+    // 乐观临时实体先以负 ID 入队，并按已知标签汇总；未知标签被忽略。
+    expect(store.ids).toEqual(['-1'])
+    expect(store.byId(-1)?.tags).toEqual([
+      { id: 1, name: '家庭', color: '#C2410C' },
+      { id: 1, name: '家庭', color: '#C2410C' },
+    ])
+    await expect(pending).resolves.toEqual(created)
+    expect(store.ids).toEqual(['42'])
+    expect(store.byId(42)?.tags).toEqual([{ id: 1, name: '家庭', color: '#C2410C' }])
+  })
+
+  it('创建提交期间阻止重复创建', async () => {
+    const request = deferred<Event>()
+    mocks.create.mockReturnValue(request.promise)
+    const store = useEventsStore()
+    const input = {
+      title: '并发日程',
+      starts_at: eventAt(0).starts_at,
+      ends_at: eventAt(0).ends_at,
+    }
+
+    const first = store.create(input)
+    await expect(store.create(input)).resolves.toBeUndefined()
+    request.resolve(eventAt(0))
+    await first
+    expect(mocks.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('改期缺失实体直接返回 undefined，删除缺失实体返回 false', async () => {
+    const store = useEventsStore()
+    await expect(store.reschedule(999, '2026-11-29T09:00:00.000Z')).resolves.toBeUndefined()
+    await expect(store.remove(999)).resolves.toBe(false)
+
+    const original = eventAt(1)
+    store.upsertMany([original])
+    mocks.remove.mockResolvedValue(undefined)
+    await expect(store.remove(original.id)).resolves.toBe(true)
+    expect(store.ids).toEqual([])
+  })
+
+  it('本地存储不可读时视图偏好回退月视图', () => {
+    const getItem = vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
+      throw new Error('存储不可用')
+    })
+    setActivePinia(createPinia())
+    expect(useEventsStore().viewMode).toBe('month')
+    getItem.mockRestore()
+
+    vi.stubGlobal('localStorage', undefined)
+    setActivePinia(createPinia())
+    expect(useEventsStore().viewMode).toBe('month')
+    vi.unstubAllGlobals()
+  })
+
   it('手动视图选择持久化，非法存储值回退月视图', () => {
     const store = useEventsStore()
     expect(store.viewMode).toBe('month')
@@ -225,5 +295,38 @@ describe('events store', () => {
     vi.setSystemTime(new Date(localIso('2026-11-28', '12:00:00')))
     expect(store.today.map((item) => item.id)).toEqual([event.id])
     expect(localDayKey(new Date())).toBe('2026-11-28')
+  })
+
+  it('未加载范围时 inRange 回退可见集合，悬空 ID 被忽略', () => {
+    const store = useEventsStore()
+    store.upsertMany([eventAt(0)])
+    expect(store.inRange.map((event) => event.id)).toEqual([eventAt(0).id])
+
+    store.ids = ['1', '999']
+    expect(store.ordered.map((event) => event.id)).toEqual([eventAt(0).id])
+  })
+
+  it('更新 patch 携带 tag_ids 时立即汇总标签摘要', async () => {
+    const tagsStore = useTagsStore()
+    tagsStore.itemsById = {
+      '1': {
+        id: 1,
+        name: '家庭',
+        color: '#C2410C',
+        created_at: '2026-11-01T08:00:00Z',
+        updated_at: '2026-11-01T08:00:00Z',
+      },
+    }
+    tagsStore.ids = ['1']
+    const original = eventAt(0)
+    const store = useEventsStore()
+    store.upsertMany([{ ...original, tags: [] }])
+    const request = deferred<Event>()
+    mocks.update.mockReturnValue(request.promise)
+
+    const updating = store.update(original.id, { tag_ids: [1] })
+    expect(store.byId(original.id)?.tags).toEqual([{ id: 1, name: '家庭', color: '#C2410C' }])
+    request.resolve({ ...original, tags: [{ id: 1, name: '家庭', color: '#C2410C' }] })
+    await updating
   })
 })

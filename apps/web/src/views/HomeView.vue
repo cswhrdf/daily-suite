@@ -33,10 +33,9 @@ const initialLoading = computed(
 )
 const initialError = computed(() => (!dashboard.hasCachedContent ? dashboard.request.error : null))
 
-async function loadDashboard(date?: string): Promise<void> {
+async function loadDashboard(): Promise<void> {
   try {
     await dashboard.fetchDashboard({
-      ...(date === undefined ? {} : { date }),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     })
   } catch {

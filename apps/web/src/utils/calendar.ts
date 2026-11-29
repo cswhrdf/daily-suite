@@ -32,12 +32,13 @@ export function isCalendarDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false
   }
-  const [year, month, day] = value.split('-').map(Number)
-  const parsed = new Date(year ?? 0, (month ?? 1) - 1, day ?? 1)
+  // 正则已保证固定长度，直接切片解析可避开索引可能为 undefined 的防御分支。
+  const year = Number(value.slice(0, 4))
+  const month = Number(value.slice(5, 7))
+  const day = Number(value.slice(8, 10))
+  const parsed = new Date(year, month - 1, day)
   return (
-    parsed.getFullYear() === year &&
-    parsed.getMonth() === (month ?? 1) - 1 &&
-    parsed.getDate() === day
+    parsed.getFullYear() === year && parsed.getMonth() === month - 1 && parsed.getDate() === day
   )
 }
 
@@ -131,7 +132,7 @@ export function toCalendarItems(
   }))
   const todoItems: CalendarItem[] = todos
     .filter(
-      (todo) =>
+      (todo): todo is Todo & { due_at: string } =>
         todo.due_at !== null &&
         (selectedTag === null || todo.tags.some((tag) => tag.id === selectedTag)),
     )
@@ -140,11 +141,11 @@ export function toCalendarItems(
       kind: 'todo',
       sourceId: todo.id,
       title: todo.title,
-      start: todo.due_at ?? '',
+      start: todo.due_at,
       end: null,
       allDay: false,
       status: todo.status,
-      overdue: todo.status !== 'done' && new Date(todo.due_at ?? '').getTime() < now.getTime(),
+      overdue: todo.status !== 'done' && new Date(todo.due_at).getTime() < now.getTime(),
       todo,
     }))
   return [...eventItems, ...todoItems].sort(

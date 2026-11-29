@@ -539,6 +539,15 @@ describe('sticky notes store', () => {
     expect(store.mutationPendingIds.has('reorder')).toBe(false)
   })
 
+  it('无可重排的未归档便签时不上送空顺序', async () => {
+    const store = useStickyNotesStore()
+    mocks.reorder.mockResolvedValue(undefined)
+
+    await expect(store.reorder([1])).resolves.toBe(false)
+    expect(mocks.reorder).not.toHaveBeenCalled()
+    expect(store.mutationPendingIds.has('reorder')).toBe(false)
+  })
+
   it('转换成功同时写入便签与待办并拦截重复提交', async () => {
     const store = await loadedStore()
     const request = deferred<{ sticky_note: StickyNote; todo: { id: number; title: string } }>()

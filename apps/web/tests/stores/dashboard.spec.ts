@@ -1,6 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { DashboardResponse } from '@/api/dashboard'
 import { ApiError } from '@/api/errors'
 import { useDashboardStore } from '@/stores/dashboard'
 import { useEventsStore } from '@/stores/events'
@@ -12,6 +13,20 @@ import { dashboardFixture } from '../fixtures/dashboard'
 const mocks = vi.hoisted(() => ({ fetchDashboard: vi.fn() }))
 
 vi.mock('@/api/dashboard', () => ({ fetchDashboard: mocks.fetchDashboard }))
+
+function deferred<T>(): {
+  promise: Promise<T>
+  resolve: (value: T | PromiseLike<T>) => void
+  reject: (reason?: unknown) => void
+} {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -129,5 +144,77 @@ describe('dashboard store', () => {
     await expect(dashboard.fetchDashboard()).rejects.toMatchObject({ message: '网络失败' })
     expect(dashboard.todayTodoIds).toEqual(ids)
     expect(dashboard.request.status).toBe('error')
+  })
+
+  it('过期的聚合响应与月历成功/失败都不覆盖最新状态', async () => {
+    const dashboard = useDashboardStore()
+
+    const staleSuccess = deferred<DashboardResponse>()
+    const latestSuccess = deferred<DashboardResponse>()
+    mocks.fetchDashboard
+      .mockReturnValueOnce(staleSuccess.promise)
+      .mockReturnValueOnce(latestSuccess.promise)
+    const oldFetch = dashboard.fetchDashboard()
+    const newFetch = dashboard.fetchDashboard()
+    latestSuccess.resolve({ ...dashboardFixture(), date: '2026-12-02' })
+    await newFetch
+    staleSuccess.resolve({ ...dashboardFixture(), date: '2026-01-01' })
+    await expect(oldFetch).resolves.toBeUndefined()
+    expect(dashboard.date).toBe('2026-12-02')
+
+    const staleFailure = deferred<DashboardResponse>()
+    const newestSuccess = deferred<DashboardResponse>()
+    mocks.fetchDashboard
+      .mockReturnValueOnce(staleFailure.promise)
+      .mockReturnValueOnce(newestSuccess.promise)
+    const failedFetch = dashboard.fetchDashboard()
+    const refreshedFetch = dashboard.fetchDashboard()
+    newestSuccess.resolve({ ...dashboardFixture(), date: '2026-12-03' })
+    await refreshedFetch
+    staleFailure.reject(new ApiError('network', 'apiErrors.network', '过期失败', null))
+    await expect(failedFetch).resolves.toBeUndefined()
+    expect(dashboard.request.status).toBe('success')
+
+    const staleMini = deferred<DashboardResponse>()
+    const latestMini = deferred<DashboardResponse>()
+    mocks.fetchDashboard
+      .mockReturnValueOnce(staleMini.promise)
+      .mockReturnValueOnce(latestMini.promise)
+    const oldMini = dashboard.fetchMiniCalendar('2026-12')
+    const newMini = dashboard.fetchMiniCalendar('2027-01')
+    latestMini.resolve({
+      ...dashboardFixture(),
+      mini_calendar: [{ date: '2027-01-05', has_events: false, has_due_todos: true }],
+    })
+    await newMini
+    staleMini.resolve(dashboardFixture())
+    await expect(oldMini).resolves.toBeUndefined()
+    expect(dashboard.miniCalendarMonth).toBe('2027-01')
+
+    const staleMiniError = deferred<DashboardResponse>()
+    const newestMini = deferred<DashboardResponse>()
+    mocks.fetchDashboard
+      .mockReturnValueOnce(staleMiniError.promise)
+      .mockReturnValueOnce(newestMini.promise)
+    const failedMini = dashboard.fetchMiniCalendar('2027-02')
+    const refreshedMini = dashboard.fetchMiniCalendar('2027-03')
+    newestMini.resolve({ ...dashboardFixture(), mini_calendar: [] })
+    await refreshedMini
+    staleMiniError.reject(new ApiError('network', 'apiErrors.network', '过期月历失败', null))
+    await expect(failedMini).resolves.toBeUndefined()
+    expect(dashboard.miniCalendarMonth).toBe('2027-03')
+    expect(dashboard.miniCalendarRequest.status).toBe('success')
+  })
+
+  it('成员 ID 对应实体缺失时按空集合处理', () => {
+    const dashboard = useDashboardStore()
+    dashboard.todayTodoIds = [999]
+    dashboard.todayEventIds = [999]
+    dashboard.recentStickyNoteIds = [999]
+
+    expect(dashboard.todayTodos).toEqual([])
+    expect(dashboard.todayEvents).toEqual([])
+    expect(dashboard.recentStickyNotes).toEqual([])
+    expect(dashboard.hasCachedContent).toBe(true)
   })
 })

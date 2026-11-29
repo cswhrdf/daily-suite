@@ -19,11 +19,13 @@ interface CalendarItemBase {
 
 export interface EventCalendarItem extends CalendarItemBase {
   kind: 'event'
+  end: string
   event: Event
 }
 
 export interface TodoCalendarItem extends CalendarItemBase {
   kind: 'todo'
+  end: null
   status: TodoStatus
   overdue: boolean
   todo: Todo

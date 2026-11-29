@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CalendarDayView from '@/components/calendar/CalendarDayView.vue'
 import CalendarMonthView from '@/components/calendar/CalendarMonthView.vue'
+import CalendarSidebar from '@/components/calendar/CalendarSidebar.vue'
 import CalendarWeekView from '@/components/calendar/CalendarWeekView.vue'
 import { toCalendarItems } from '@/utils/calendar'
 
@@ -12,6 +13,7 @@ import { copyTodoFixtures } from '../fixtures/todos'
 import { at } from '../utils/data'
 
 const display = vi.hoisted(() => ({ smAndDown: false }))
+const fullCalendar = vi.hoisted(() => ({ gotoDate: vi.fn() }))
 
 vi.mock('vuetify', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vuetify')>()
@@ -31,8 +33,18 @@ vi.mock('@fullcalendar/vue3', async () => {
     default: defineComponent({
       name: 'FullCalendar',
       props: { options: { type: Object, required: true } },
-      render() {
-        return h('div', { 'data-test': 'full-calendar' })
+      setup(props, { expose, slots }) {
+        expose({ getApi: () => ({ gotoDate: fullCalendar.gotoDate }) })
+        return () => {
+          const options = props.options as CalendarOptions
+          const events = Array.isArray(options.events) ? options.events : []
+          const first = events[0] as { extendedProps?: unknown } | undefined
+          const content = slots['event-content']
+          return h('div', { 'data-test': 'full-calendar' }, [
+            content?.({ event: { extendedProps: first?.extendedProps ?? {} }, timeText: '09:00' }),
+            content?.({ event: { extendedProps: {} }, timeText: '' }),
+          ])
+        }
       },
     }),
   }
@@ -211,6 +223,99 @@ describe('FullCalendar 视图接入', () => {
     } as never)
     expect(revert).toHaveBeenCalledTimes(1)
     expect(wrapper.emitted('drop')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['month', CalendarMonthView],
+    ['week', CalendarWeekView],
+    ['day', CalendarDayView],
+  ] as const)('%s 视图打开事项、点击日期并忽略无效改期载荷', (_name, component) => {
+    const item = toCalendarItems([eventAt(0)], [], null)[0]
+    if (item === undefined) {
+      throw new Error('缺少日程投影')
+    }
+    const wrapper = mount(component, { props: { date: '2026-11-28', items: [item] } })
+    const options = calendarOptions(wrapper)
+    const preventDefault = vi.fn()
+    if (typeof options.eventClick !== 'function' || typeof options.dateClick !== 'function') {
+      throw new Error('缺少点击处理器')
+    }
+    options.eventClick({
+      event: { extendedProps: { calendarItem: item } },
+      jsEvent: { preventDefault },
+    } as never)
+    options.eventClick({
+      event: { extendedProps: {} },
+      jsEvent: { preventDefault },
+    } as never)
+    options.dateClick({ dateStr: '2026-11-28T10:00' } as never)
+    expect(preventDefault).toHaveBeenCalledTimes(2)
+    expect(wrapper.emitted('open')).toEqual([[item]])
+    expect(wrapper.emitted('create')).toEqual([['2026-11-28T10:00']])
+    expect(wrapper.text()).toContain(item.title)
+
+    if (typeof options.eventDrop !== 'function') {
+      throw new Error('缺少拖拽处理器')
+    }
+    const missingStartRevert = vi.fn()
+    options.eventDrop({
+      event: { extendedProps: { calendarItem: item }, start: null, allDay: false },
+      revert: missingStartRevert,
+    } as never)
+    const invalidItemRevert = vi.fn()
+    options.eventDrop({
+      event: { extendedProps: {}, start: new Date(), allDay: false },
+      revert: invalidItemRevert,
+    } as never)
+    expect(missingStartRevert).toHaveBeenCalledTimes(1)
+    expect(invalidItemRevert).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('drop')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('月视图更多链接使用实际数量，日期变化同步 FullCalendar', async () => {
+    const wrapper = mount(CalendarMonthView, {
+      props: { date: '2026-11-28', items: toCalendarItems([eventAt(0)], [], null) },
+    })
+    const moreLinkContent = calendarOptions(wrapper).moreLinkContent
+    if (typeof moreLinkContent !== 'function') {
+      throw new Error('缺少更多链接内容处理器')
+    }
+    // FullCalendar 的签名是 (renderProps, createElement)，桩实现只用第一个参数。
+    expect(moreLinkContent({ num: 2 } as never, undefined)).toContain('2')
+
+    await wrapper.setProps({ date: '2026-12-01' })
+    expect(fullCalendar.gotoDate).toHaveBeenCalledWith('2026-12-01')
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['week', CalendarWeekView],
+    ['day', CalendarDayView],
+  ] as const)('%s 视图移动端降低时间轴高度并同步日期', async (_name, component) => {
+    display.smAndDown = true
+    const wrapper = mount(component, {
+      props: { date: '2026-11-28', items: toCalendarItems([eventAt(0)], [], null) },
+    })
+    expect(calendarOptions(wrapper).height).toBe(640)
+    await wrapper.setProps({ date: '2026-11-29' })
+    expect(fullCalendar.gotoDate).toHaveBeenCalledWith('2026-11-29')
+    wrapper.unmount()
+  })
+
+  it('日视图侧栏只投影当天待办并向上转发打开事件', () => {
+    const todo = at(copyTodoFixtures(), 0)
+    const otherDay = { ...at(copyTodoFixtures(), 1), id: 20, due_at: '2026-12-01T10:00:00Z' }
+    const items = toCalendarItems([], [todo, otherDay], null)
+    const wrapper = mount(CalendarDayView, { props: { date: '2026-11-28', items } })
+    const sidebar = wrapper.findComponent(CalendarSidebar)
+    expect(sidebar.props('items')).toEqual(items.filter((item) => item.sourceId === todo.id))
+    expect(sidebar.props('showLegend')).toBe(false)
+
+    const item = items[0]
+    sidebar.vm.$emit('open', item)
+    expect(wrapper.emitted('open')).toEqual([[item]])
     wrapper.unmount()
   })
 })

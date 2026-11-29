@@ -23,16 +23,10 @@ const timedEvents = computed(() =>
 const conflictIds = computed<ReadonlySet<number>>(() => {
   const conflicts = new Set<number>()
   const events = timedEvents.value
-  for (let leftIndex = 0; leftIndex < events.length; leftIndex += 1) {
-    const left = events[leftIndex]
-    if (left === undefined) {
-      continue
-    }
-    for (let rightIndex = leftIndex + 1; rightIndex < events.length; rightIndex += 1) {
-      const right = events[rightIndex]
-      if (right === undefined) {
-        continue
-      }
+  // 用 entries 与 slice 遍历下标范围内的元素，避免 noUncheckedIndexedAccess
+  // 引出的永远不可达的 undefined 防御分支。
+  for (const [leftIndex, left] of events.entries()) {
+    for (const right of events.slice(leftIndex + 1)) {
       const overlaps =
         new Date(left.starts_at).getTime() < new Date(right.ends_at).getTime() &&
         new Date(right.starts_at).getTime() < new Date(left.ends_at).getTime()

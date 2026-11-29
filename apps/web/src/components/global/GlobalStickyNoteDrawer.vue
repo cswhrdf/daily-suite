@@ -382,9 +382,9 @@ onBeforeUnmount(() => {
             <app-skeleton v-for="index in 3" :key="index" height="112" type="article" />
           </div>
           <app-error-state
-            v-else-if="initialError"
+            v-else-if="store.listRequest.error !== null && store.ordered.length === 0"
             class="global-sticky-note-drawer-list-state"
-            :message="store.listRequest.error?.message ?? t('apiErrors.unknown')"
+            :message="store.listRequest.error.message"
             @retry="loadNotes()"
           />
           <app-empty-state
@@ -416,6 +416,7 @@ onBeforeUnmount(() => {
               </v-btn>
             </template>
           </app-empty-state>
+          <!-- 虚拟滚动根节点是普通 div，必须补上 role 才能合法携带 aria-label。 -->
           <v-virtual-scroll
             v-else
             ref="virtualScroll"
@@ -426,6 +427,7 @@ onBeforeUnmount(() => {
             :item-height="112"
             item-key="id"
             :items="store.visible"
+            role="group"
           >
             <template #default="{ item: note, index }">
               <sticky-note-drawer-item

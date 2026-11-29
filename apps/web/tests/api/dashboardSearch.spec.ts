@@ -45,4 +45,18 @@ describe('首页聚合与全局搜索 API', () => {
     })
     expect(mocks.get).not.toHaveBeenCalled()
   })
+
+  it('聚合与搜索的底层异常统一转换为业务错误', async () => {
+    mocks.get.mockRejectedValueOnce(new Error('后端异常'))
+    await expect(fetchDashboard()).rejects.toMatchObject({
+      kind: 'unknown',
+      i18nKey: 'apiErrors.unknown',
+    })
+
+    mocks.get.mockRejectedValueOnce(new Error('后端异常'))
+    await expect(search({ q: '采购' })).rejects.toMatchObject({
+      kind: 'unknown',
+      i18nKey: 'apiErrors.unknown',
+    })
+  })
 })

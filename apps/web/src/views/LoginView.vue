@@ -42,7 +42,8 @@ async function submit(): Promise<void> {
     <v-row align="center" justify="center">
       <v-col cols="12">
         <v-card elevation="4" :loading="isLoading" rounded="lg">
-          <v-card-title class="text-h5">{{ t('login.title') }}</v-card-title>
+          <!-- 用 h1 承载页面主标题，保证屏幕阅读器与无障碍检查能定位页面级标题。 -->
+          <v-card-title class="text-h5" tag="h1">{{ t('login.title') }}</v-card-title>
           <v-card-text>
             <v-alert
               v-if="errorMessage !== ''"

@@ -405,7 +405,7 @@ const zhCN = {
       new: '新建日程',
       preferences: '界面偏好自动保存',
     },
-    description: '本地时区 · 周一为每周起始日 · 待办按 due_at 自动投影。',
+    description: '本地时区 · 周一为每周起始日 · 待办按截止时间自动投影。',
     toolbar: {
       label: '日历工具栏',
       today: '今天',
@@ -445,7 +445,7 @@ const zhCN = {
     },
     timePolicy: {
       title: '时间口径',
-      description: '定时日程显示本地时间；待办按 due_at 自动投影，跨日事件按本地日正确分段。',
+      description: '定时日程显示本地时间；待办按截止时间自动投影，跨日事件按本地日正确分段。',
     },
     editHint: {
       title: '编辑与改期',

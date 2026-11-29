@@ -649,6 +649,11 @@ describe('TodoEditPanel', () => {
     exposed.cancelDiscard()
     await nextTick()
     expect(wrapper.findAllComponents(VDialog)[2]?.props('modelValue')).toBe(false)
+    const discard = wrapper.findAllComponents(VDialog)[2]
+    discard?.vm.$emit('update:modelValue', true)
+    await nextTick()
+    expect(discard?.props('modelValue')).toBe(true)
+    discard?.vm.$emit('update:modelValue', false)
     expect(
       document.querySelector<HTMLInputElement>('[data-test="todo-edit-title"] input')?.value,
     ).toBe('未保存标题')
