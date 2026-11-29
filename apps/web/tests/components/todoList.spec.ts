@@ -1,13 +1,14 @@
-import { mount } from '@vue/test-utils'
-import { TransitionGroup } from 'vue'
-import { VSelect, VTextField } from 'vuetify/components'
+import { flushPromises, mount } from '@vue/test-utils'
+import { VInfiniteScroll, VSelect, VTextField, VVirtualScroll } from 'vuetify/components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import AppSkeleton from '@/components/shared/AppSkeleton.vue'
 import TagFilterMenu from '@/components/tags/TagFilterMenu.vue'
 import TodoListItem from '@/components/todos/TodoListItem.vue'
 import TodoListView from '@/components/todos/TodoListView.vue'
 import TodoToolbar from '@/components/todos/TodoToolbar.vue'
-import { formatTodoDate } from '@/utils/todos'
+import type { TodoTimeGroup } from '@/types/todo'
+import { formatTodoDate, TODO_TIME_GROUPS } from '@/utils/todos'
 
 import { tagFixtures } from '../fixtures/entities'
 import { copyTodoFixtures } from '../fixtures/todos'
@@ -146,54 +147,229 @@ describe('TodoListItem', () => {
 })
 
 describe('TodoListView', () => {
-  it('按今天、本周、收集箱、稍后分组并转发状态参数', () => {
-    const todos = copyTodoFixtures().filter((todo) => todo.parent_id === null)
-    const later = { ...at(todos, 0), id: 30, due_at: '2027-01-01T00:00:00Z' }
+  function emptyGroups(): Record<TodoTimeGroup, ReturnType<typeof copyTodoFixtures>> {
+    return { today: [], week: [], inbox: [], later: [] }
+  }
+
+  const baseProps = (
+    todos: Record<TodoTimeGroup, ReturnType<typeof copyTodoFixtures>>,
+  ): InstanceType<typeof TodoListView>['$props'] => ({
+    counts: { today: 0, week: 0, inbox: 0, later: 0 },
+    groups: TODO_TIME_GROUPS,
+    hasMore: () => false,
+    loadingMore: { today: false, week: false, inbox: false, later: false },
+    loadMore: vi.fn(() => Promise.resolve()),
+    pendingIds: new Set<string>(),
+    subtasksOf: () => [],
+    todos,
+  })
+
+  it('直接渲染服务端分组与总数，并转发状态和编辑事件', () => {
+    const fixtures = copyTodoFixtures()
+    const todos = emptyGroups()
+    // 此日期属于本地 later，但服务端把它放在 today；组件不得再次按日期换桶。
+    todos.today = [{ ...at(fixtures, 0), due_at: '2027-01-01T00:00:00Z' }, at(fixtures, 3)]
+    todos.week = [at(fixtures, 1)]
+    todos.inbox = [at(fixtures, 2)]
+    todos.later = [{ ...at(fixtures, 0), id: 30 }]
     const wrapper = mount(TodoListView, {
       props: {
-        todos: [...todos, later],
-        pendingIds: new Set<string>(),
-        subtasksOf: () => [],
+        ...baseProps(todos),
+        counts: { today: 20, week: 1, inbox: 1, later: 1 },
       },
     })
 
-    expect(wrapper.find('[data-test="todo-group-today"]').text()).toContain('2 项')
-    expect(wrapper.find('[data-test="todo-group-week"]').text()).toContain('1 项')
-    expect(wrapper.find('[data-test="todo-group-inbox"]').text()).toContain('1 项')
-    expect(wrapper.find('[data-test="todo-group-later"]').text()).toContain('1 项')
-    const transitions = wrapper.findAllComponents(TransitionGroup)
-    expect(transitions).toHaveLength(4)
-    expect(
-      transitions.every(
-        (transition) =>
-          transition.props('name') === 'todo-list' && transition.props('tag') === 'div',
-      ),
-    ).toBe(true)
+    expect(wrapper.findAll('[data-test^="todo-group-"]')).toHaveLength(4)
+    expect(wrapper.find('[data-test="todo-group-today"]').text()).toContain('20 项')
+    expect(wrapper.find('[data-test="todo-group-inbox"]').text()).toContain('待定')
+    expect(wrapper.find('[data-test="todo-group-inbox"]').text()).toContain('未设置截止时间的待办')
+    expect(wrapper.findAll('.todo-list-group-hint')).toHaveLength(1)
+    const virtuals = wrapper.findAllComponents(VVirtualScroll)
+    expect(virtuals).toHaveLength(4)
+    expect(virtuals[0]?.props('renderless')).toBe(true)
+    expect(virtuals[0]?.props('itemKey')).toBe('id')
+    expect(virtuals[0]?.props('items')).toEqual(todos.today)
 
     wrapper.findAllComponents(TodoListItem)[0]?.vm.$emit('status', 1, 'done')
-    wrapper.findAllComponents(TodoListItem)[0]?.vm.$emit('edit', at(todos, 0))
+    wrapper.findAllComponents(TodoListItem)[0]?.vm.$emit('edit', at(todos.today, 0))
     expect(wrapper.emitted('status')).toEqual([[1, 'done']])
-    expect(wrapper.emitted('edit')).toEqual([[at(todos, 0)]])
+    expect(wrapper.emitted('edit')).toEqual([[at(todos.today, 0)]])
     wrapper.unmount()
   })
 
-  it('加载时保留全部分组标题并展示骨架屏', () => {
+  it('加载时保留可见分组标题并分别展示骨架屏', () => {
     const wrapper = mount(TodoListView, {
-      props: { todos: [], pendingIds: new Set<string>(), subtasksOf: () => [], loading: true },
+      props: { ...baseProps(emptyGroups()), loading: true },
     })
-    expect(wrapper.findAll('.todo-list-group-header')).toHaveLength(4)
+    expect(wrapper.findAll('[data-test^="todo-group-"]')).toHaveLength(4)
     expect(wrapper.findAll('[data-test="todo-list-loading"]')).toHaveLength(4)
+    expect(wrapper.findAllComponents(AppSkeleton)).toHaveLength(8)
     wrapper.unmount()
   })
 
-  it('无待办且非加载态时分组展示空态文案', () => {
+  it('只有非空分组在游标耗尽时显示加载完成，空分组保留自身空态', () => {
+    const todos = emptyGroups()
+    todos.today = [at(copyTodoFixtures(), 0)]
     const wrapper = mount(TodoListView, {
-      props: { todos: [], pendingIds: new Set<string>(), subtasksOf: () => [] },
-      global: { stubs: { TodoListItem: true } },
+      props: baseProps(todos),
+      global: {
+        stubs: {
+          VInfiniteScroll: { template: '<div><slot /><slot name="empty" /></div>' },
+        },
+      },
     })
-    expect(wrapper.findAll('.todo-list-group-empty')).toHaveLength(4)
+    expect(wrapper.findAll('.todo-list-group-empty')).toHaveLength(3)
+    expect(wrapper.findAll('.todo-list-group-complete')).toHaveLength(1)
+    expect(wrapper.text().match(/已加载全部待办/g)).toHaveLength(1)
     expect(wrapper.text()).toContain('此分组暂无待办')
-    expect(wrapper.findAll('[data-test="todo-list-loading"]')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  it('加载指示只出现在有内容且可续页的分组，已耗尽和空分组不显示加载动画', () => {
+    const todos = emptyGroups()
+    todos.today = [at(copyTodoFixtures(), 0)]
+    todos.inbox = [at(copyTodoFixtures(), 1)]
+    const wrapper = mount(TodoListView, {
+      props: {
+        ...baseProps(todos),
+        groups: ['today', 'week', 'inbox'],
+        hasMore: (group) => group === 'today',
+      },
+      global: {
+        stubs: {
+          VInfiniteScroll: {
+            template: '<div><slot /><slot name="loading" /><slot name="empty" /></div>',
+          },
+        },
+      },
+    })
+
+    const today = wrapper.get('[data-test="todo-group-today"]')
+    const emptyWeek = wrapper.get('[data-test="todo-group-week"]')
+    const completeInbox = wrapper.get('[data-test="todo-group-inbox"]')
+    expect(today.get('[data-test="todo-list-loading-more-today"]').text()).toBe('加载更多')
+    expect(today.find('.v-progress-circular').exists()).toBe(true)
+    expect(today.find('.todo-list-group-complete').exists()).toBe(true)
+    expect(completeInbox.find('[data-test="todo-list-loading-more-inbox"]').exists()).toBe(false)
+    expect(completeInbox.find('.v-progress-circular').exists()).toBe(false)
+    expect(completeInbox.get('.todo-list-group-complete').text()).toBe('已加载全部待办')
+    expect(emptyWeek.find('[data-test="todo-list-loading-more-week"]').exists()).toBe(false)
+    expect(emptyWeek.find('.v-progress-circular').exists()).toBe(false)
+    expect(emptyWeek.text()).toContain('此分组暂无待办')
+    expect(emptyWeek.text()).not.toContain('加载更多')
+    expect(emptyWeek.text()).not.toContain('已加载全部待办')
+    wrapper.unmount()
+  })
+
+  it('空分组连续拉取空页，非空分组每次只取一页并处理完成、失败和加载中', async () => {
+    const todos = emptyGroups()
+    let hasMore = true
+    const pages = [[], [at(copyTodoFixtures(), 0)]]
+    const loadMore = vi.fn(async () => {
+      todos.today = pages.shift() ?? []
+      hasMore = pages.length > 0
+      await wrapper.setProps({ todos: { ...todos } })
+    })
+    const wrapper = mount(TodoListView, {
+      props: {
+        ...baseProps(todos),
+        groups: ['today'],
+        hasMore: () => hasMore,
+        loadMore,
+      },
+      global: { stubs: { VInfiniteScroll: true } },
+    })
+    const exposed = wrapper.vm as unknown as {
+      loadNext: (group: TodoTimeGroup, event: { done: (status: string) => void }) => Promise<void>
+      scrollTarget: (group: TodoTimeGroup) => HTMLElement | null
+    }
+    const done = vi.fn()
+    await exposed.loadNext('today', { done })
+    expect(loadMore).toHaveBeenCalledTimes(2)
+    expect(done).toHaveBeenCalledWith('empty')
+
+    hasMore = true
+    const singleLoad = vi.fn(() => Promise.resolve())
+    await wrapper.setProps({ loadMore: singleLoad })
+    const ok = vi.fn()
+    await exposed.loadNext('today', { done: ok })
+    expect(singleLoad).toHaveBeenCalledTimes(1)
+    expect(ok).toHaveBeenCalledWith('ok')
+
+    hasMore = false
+    const empty = vi.fn()
+    await exposed.loadNext('today', { done: empty })
+    expect(empty).toHaveBeenCalledWith('empty')
+    expect(singleLoad).toHaveBeenCalledTimes(1)
+
+    hasMore = true
+    singleLoad.mockRejectedValueOnce(new Error('续页失败'))
+    const failed = vi.fn()
+    await exposed.loadNext('today', { done: failed })
+    expect(failed).toHaveBeenCalledWith('error')
+
+    await wrapper.setProps({
+      loadingMore: { today: true, week: false, inbox: false, later: false },
+    })
+    const loading = vi.fn()
+    await exposed.loadNext('today', { done: loading })
+    expect(loading).toHaveBeenCalledWith('ok')
+    expect(singleLoad).toHaveBeenCalledTimes(2)
+    expect(exposed.scrollTarget('today')).toBe(
+      wrapper.find('[data-test="todo-list-scroll-today"]').element,
+    )
+    expect(exposed.scrollTarget('week')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('续页失败时各分组渲染自己的重试按钮', () => {
+    const wrapper = mount(TodoListView, {
+      props: { ...baseProps(emptyGroups()), groups: ['today'] },
+      global: {
+        stubs: {
+          VInfiniteScroll: {
+            template: '<div><slot /><slot name="error" :props="{ onClick: () => {} }" /></div>',
+          },
+        },
+      },
+    })
+    expect(wrapper.find('[data-test="todo-load-more-retry-today"]').text()).toBe('重试')
+    wrapper.unmount()
+  })
+
+  it('滚动容器触发的 load 事件复用同一套 loadNext 逻辑', async () => {
+    const todos = emptyGroups()
+    todos.today = [at(copyTodoFixtures(), 0)]
+    const loadMore = vi.fn(() => Promise.resolve())
+    const wrapper = mount(TodoListView, {
+      props: { ...baseProps(todos), groups: ['today'], hasMore: () => true, loadMore },
+      global: { stubs: { TodoListItem: true, VInfiniteScroll: true } },
+    })
+    const done = vi.fn()
+    wrapper.findComponent(VInfiniteScroll).vm.$emit('load', { done })
+    await flushPromises()
+    expect(loadMore).toHaveBeenCalledWith('today')
+    expect(done).toHaveBeenCalledWith('ok')
+    wrapper.unmount()
+  })
+
+  it('60 条待办在组内只挂载可视窗口，DOM 不随总量线性增长', () => {
+    const todos = emptyGroups()
+    todos.today = Array.from({ length: 60 }, (_, index) => ({
+      ...at(copyTodoFixtures(), 2),
+      id: index + 1,
+      title: `虚拟列表待办 ${String(index + 1)}`,
+      position: index,
+    }))
+    const wrapper = mount(TodoListView, {
+      props: { ...baseProps(todos), groups: ['today'] },
+      global: { stubs: { TodoListItem: true, VInfiniteScroll: true } },
+    })
+
+    expect(wrapper.findComponent(VVirtualScroll).props('items')).toHaveLength(60)
+    const rendered = wrapper.findAllComponents(TodoListItem)
+    expect(rendered.length).toBeGreaterThan(0)
+    expect(rendered.length).toBeLessThan(todos.today.length)
     wrapper.unmount()
   })
 })
@@ -223,6 +399,7 @@ describe('TodoToolbar', () => {
     expect(wrapper.emitted('update:viewMode')).toEqual([['list']])
     expect(wrapper.emitted('update:search')?.at(-1)).toEqual(['采购'])
     expect(wrapper.emitted('update:selectedTag')).toEqual([[2]])
+    expect(wrapper.find('[data-test="todo-clear-filters"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -239,7 +416,14 @@ describe('TodoToolbar', () => {
       },
       global: { stubs: { TagFilterMenu: true } },
     })
-    await wrapper.find('[data-test="todo-clear-filters"]').trigger('click')
+    expect(wrapper.find('.todo-toolbar-main > [data-test="todo-clear-filters"]').exists()).toBe(
+      false,
+    )
+    const clearButton = wrapper.find(
+      '.todo-toolbar-bottom .todo-toolbar-controls > [data-test="todo-clear-filters"]',
+    )
+    expect(clearButton.exists()).toBe(true)
+    await clearButton.trigger('click')
     expect(wrapper.emitted('clear')).toEqual([[]])
     wrapper.unmount()
   })

@@ -7,6 +7,7 @@ import {
   isOverdue,
   matchesTimeView,
   subtaskProgress,
+  todoGroupsForView,
   todoRescheduleDate,
   todoTimeGroup,
 } from '@/utils/todos'
@@ -24,6 +25,13 @@ afterEach(() => {
 })
 
 describe('todo time and progress utils', () => {
+  it('时间视图只显示语义覆盖所需的服务端分组', () => {
+    expect(todoGroupsForView('all')).toEqual(['today', 'week', 'inbox', 'later'])
+    expect(todoGroupsForView('today')).toEqual(['today'])
+    expect(todoGroupsForView('week')).toEqual(['today', 'week'])
+    expect(todoGroupsForView('inbox')).toEqual(['inbox'])
+  })
+
   it('今天包含未完成逾期，完成逾期不重复计入', () => {
     const todos = copyTodoFixtures()
     const overdue = required(

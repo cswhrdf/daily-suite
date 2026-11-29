@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
-import type { Todo } from '@/api/todos'
+import type { Todo, TodoPage, TodoQuery } from '@/api/todos'
 import TagManageDialog from '@/components/tags/TagManageDialog.vue'
 import TodoBoardView from '@/components/todos/TodoBoardView.vue'
 import TodoEditPanel from '@/components/todos/TodoEditPanel.vue'
@@ -14,6 +14,8 @@ import TodoToolbar from '@/components/todos/TodoToolbar.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import { useTagsStore } from '@/stores/tags'
 import { useTodosStore } from '@/stores/todos'
+import type { TodoTimeGroup } from '@/types/todo'
+import { todoTimeGroup } from '@/utils/todos'
 import TodosView from '@/views/TodosView.vue'
 
 import { tagFixtures } from '../fixtures/entities'
@@ -22,6 +24,8 @@ import { at } from '../utils/data'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  listPage: vi.fn(),
+  listNext: vi.fn(),
   fetchRange: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
@@ -35,6 +39,8 @@ vi.mock('@/api/todos', async (importOriginal) => {
   return {
     ...actual,
     list: mocks.list,
+    listPage: mocks.listPage,
+    listNext: mocks.listNext,
     fetchRange: mocks.fetchRange,
     create: mocks.create,
     update: mocks.update,
@@ -81,6 +87,10 @@ interface MountedView {
   router: Router
 }
 
+function todoPage(results: Todo[], next: string | null = null): TodoPage {
+  return { count: results.length, next, previous: null, results }
+}
+
 async function mountView(initialPath?: string): Promise<MountedView> {
   const pinia: Pinia = createPinia()
   setActivePinia(pinia)
@@ -106,7 +116,14 @@ async function mountView(initialPath?: string): Promise<MountedView> {
 beforeEach(() => {
   localStorage.clear()
   Object.values(mocks).forEach((mock) => mock.mockReset())
-  mocks.list.mockResolvedValue(copyTodoFixtures())
+  mocks.listPage.mockImplementation((query?: TodoQuery) => {
+    const todos = copyTodoFixtures().filter(
+      (todo) =>
+        (query?.status === undefined || todo.status === query.status) &&
+        (query?.group === undefined || todoTimeGroup(todo) === query.group),
+    )
+    return Promise.resolve(todoPage(todos))
+  })
   mocks.listTags.mockResolvedValue(tagFixtures.map((tag) => ({ ...tag })))
   useSnackbarState().dismiss()
 })
@@ -122,7 +139,7 @@ describe('TodosView', () => {
     })
     invalid.wrapper.unmount()
 
-    mocks.list.mockClear()
+    mocks.listPage.mockClear()
     const valid = await mountView(
       '/todos?view=today&view=inbox&status=pending&status=done&priority=high&tag=1&tag=2&search=采购',
     )
@@ -133,13 +150,25 @@ describe('TodosView', () => {
       tag: 1,
       search: '采购',
     })
-    expect(mocks.list).toHaveBeenCalledWith({ ordering: 'position' })
+    expect(mocks.listPage).toHaveBeenCalledTimes(3)
+    for (const status of ['pending', 'in_progress', 'done'] as const) {
+      expect(mocks.listPage).toHaveBeenCalledWith({
+        ordering: 'position',
+        search: '采购',
+        priority: 'high',
+        tag: 1,
+        status,
+      })
+    }
     valid.wrapper.unmount()
   })
 
   it('工具条写回 query，视图模式只写 localStorage，清除恢复默认', async () => {
     const { wrapper, router } = await mountView()
     const toolbar = wrapper.findComponent(TodoToolbar)
+    toolbar.vm.$emit('update:viewMode', 'board')
+    await flushPromises()
+    expect(mocks.listPage).toHaveBeenCalledTimes(3)
     toolbar.vm.$emit('update:view', 'inbox')
     await flushPromises()
     expect(router.currentRoute.value.query['view']).toBe('inbox')
@@ -252,22 +281,49 @@ describe('TodosView', () => {
     wrapper.unmount()
   })
 
-  it('列表模式呈现分组组件，空态提供清除或新建入口', async () => {
+  it('列表模式呈现当前 view 的服务端分组，空态提供清除入口', async () => {
     localStorage.setItem('daily-suite.todos.view-mode', 'list')
     const populated = await mountView()
-    expect(populated.wrapper.findComponent(TodoListView).exists()).toBe(true)
+    expect(populated.wrapper.findComponent(TodoListView).props('groups')).toEqual([
+      'today',
+      'week',
+      'inbox',
+      'later',
+    ])
     populated.wrapper.unmount()
 
-    mocks.list.mockResolvedValue([])
+    for (const [view, groups] of [
+      ['today', ['today']],
+      ['week', ['today', 'week']],
+      ['inbox', ['inbox']],
+    ] as const) {
+      localStorage.setItem('daily-suite.todos.view-mode', 'list')
+      const filtered = await mountView(`/todos?view=${view}`)
+      expect(filtered.wrapper.findComponent(TodoListView).props('groups')).toEqual(groups)
+      filtered.wrapper.unmount()
+    }
+
+    mocks.listPage.mockResolvedValue(todoPage([]))
     localStorage.setItem('daily-suite.todos.view-mode', 'list')
     const empty = await mountView('/todos?view=today')
     expect(empty.wrapper.text()).toContain('没有匹配的待办')
     empty.wrapper.unmount()
   })
 
+  it('分组首页为空但仍有续页时保留滚动组件继续探测', async () => {
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    mocks.listPage.mockImplementation((query?: TodoQuery) =>
+      Promise.resolve(todoPage([], query?.group === 'today' ? '/todos/?group=today&page=2' : null)),
+    )
+    const { wrapper } = await mountView()
+    expect(wrapper.findComponent(TodoListView).exists()).toBe(true)
+    expect(wrapper.find('.app-empty-state').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('首次加载保留看板列骨架，首次失败可重试', async () => {
-    const request = deferred<Todo[]>()
-    mocks.list.mockReturnValueOnce(request.promise)
+    const request = deferred<TodoPage>()
+    mocks.listPage.mockReturnValueOnce(request.promise)
     const pinia = createPinia()
     setActivePinia(pinia)
     const router = await makeRouter()
@@ -278,18 +334,61 @@ describe('TodosView', () => {
       },
     })
     expect(loading.findComponent(TodoBoardView).props('loading')).toBe(true)
-    request.resolve(copyTodoFixtures())
+    request.resolve(todoPage(copyTodoFixtures()))
     await flushPromises()
     expect(loading.findComponent(TodoBoardView).props('loading')).toBe(false)
     loading.unmount()
 
-    mocks.list.mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '加载失败', null))
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    const listRequest = deferred<TodoPage>()
+    mocks.listPage.mockReturnValueOnce(listRequest.promise)
+    const listPinia = createPinia()
+    setActivePinia(listPinia)
+    const listRouter = await makeRouter()
+    const listLoading = mount(TodosView, {
+      global: {
+        plugins: [listPinia, listRouter],
+        stubs: { TodoToolbar: true, TodoListView: true, TagManageDialog: true },
+      },
+    })
+    expect(listLoading.findComponent(TodoListView).props('loading')).toBe(true)
+    listRequest.resolve(todoPage(copyTodoFixtures()))
+    await flushPromises()
+    expect(listLoading.findComponent(TodoListView).props('loading')).toBe(false)
+    listLoading.unmount()
+
+    localStorage.setItem('daily-suite.todos.view-mode', 'board')
+    mocks.listPage.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '加载失败', null),
+    )
     const failed = await mountView()
     expect(failed.wrapper.text()).toContain('加载失败')
     await failed.wrapper.find('.app-error-state .v-btn').trigger('click')
     await flushPromises()
     expect(failed.wrapper.findComponent(TodoBoardView).exists()).toBe(true)
     failed.wrapper.unmount()
+  })
+
+  it('列表分组加载直连对应游标，副标题使用服务端分组总数', async () => {
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    const { wrapper, store } = await mountView()
+    store.listPagination.today.next = '/todos/?group=today&page=2'
+    mocks.listNext.mockResolvedValueOnce(
+      todoPage([{ ...at(copyTodoFixtures(), 0), id: 20 }], '/todos/?group=today&page=3'),
+    )
+    const list = wrapper.findComponent(TodoListView)
+    const loadMore = list.props('loadMore') as (group: TodoTimeGroup) => Promise<void>
+    await loadMore('today')
+    expect(mocks.listNext).toHaveBeenCalledWith('/todos/?group=today&page=2')
+    expect(store.byListGroup.today.map((todo) => todo.id)).toContain(20)
+    expect(store.listPagination.week.next).toBeNull()
+
+    store.listPagination.today.count = 42
+    store.listPagination.week.count = 23
+    store.listPagination.inbox.count = 12
+    await nextTick()
+    expect(wrapper.text()).toContain('今天 42 · 本周 23 · 待定 12')
+    wrapper.unmount()
   })
 
   it('管理标签开关同步，已加载标签不重复请求', async () => {
@@ -340,7 +439,7 @@ describe('TodosView', () => {
   })
 
   it('空结果按筛选状态给出清除或新建入口', async () => {
-    mocks.list.mockResolvedValue([])
+    mocks.listPage.mockResolvedValue(todoPage([]))
     localStorage.setItem('daily-suite.todos.view-mode', 'list')
     const plain = await mountView()
     expect(plain.wrapper.text()).toContain('还没有待办')
@@ -349,7 +448,7 @@ describe('TodosView', () => {
     expect(plain.wrapper.findComponent(TodoEditPanel).props('todo')).toBeNull()
     plain.wrapper.unmount()
 
-    mocks.list.mockResolvedValue([])
+    mocks.listPage.mockResolvedValue(todoPage([]))
     localStorage.setItem('daily-suite.todos.view-mode', 'list')
     const filtered = await mountView('/todos?status=done')
     expect(filtered.wrapper.text()).toContain('没有匹配的待办')
@@ -361,7 +460,7 @@ describe('TodosView', () => {
 
   it('任一筛选条件都视作已筛选', async () => {
     for (const query of ['priority=high', 'tag=1', 'search=家庭']) {
-      mocks.list.mockResolvedValue([])
+      mocks.listPage.mockResolvedValue(todoPage([]))
       localStorage.setItem('daily-suite.todos.view-mode', 'list')
       const { wrapper } = await mountView(`/todos?${query}`)
       expect(wrapper.text()).toContain('没有匹配的待办')
@@ -446,12 +545,61 @@ describe('TodosView', () => {
     wrapper.unmount()
   })
 
+  it('懒加载下可见单项子任务组也会补齐后提交完整顺序', async () => {
+    const todos = copyTodoFixtures()
+    const hiddenChild = { ...at(todos, 5), id: 13, position: 2 }
+    mocks.listPage.mockImplementationOnce((query?: TodoQuery) =>
+      Promise.resolve(
+        todoPage(
+          todos.filter((todo) => todo.status === query?.status),
+          '/todos/?page=2',
+        ),
+      ),
+    )
+    mocks.list.mockResolvedValueOnce([...todos, hiddenChild])
+    mocks.move.mockResolvedValueOnce(undefined)
+    const { wrapper } = await mountView('/todos?todo=1')
+
+    wrapper.findComponent(TodoEditPanel).vm.$emit('subtask-reorder', 1, [12])
+    await flushPromises()
+    expect(mocks.move).toHaveBeenCalledWith(12, {
+      status: 'pending',
+      ordered_ids: [12, 13],
+    })
+    wrapper.unmount()
+  })
+
+  it('列表模式单项子任务组也先补齐再提交，避免隐藏时间桶缺项', async () => {
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    const todos = copyTodoFixtures()
+    const hiddenChild = { ...at(todos, 5), id: 13, position: 2 }
+    mocks.list.mockResolvedValueOnce([...todos, hiddenChild])
+    mocks.move.mockResolvedValueOnce(undefined)
+    const { wrapper } = await mountView('/todos?todo=1')
+
+    wrapper.findComponent(TodoEditPanel).vm.$emit('subtask-reorder', 1, [12])
+    await flushPromises()
+    expect(mocks.list).toHaveBeenCalledWith({ status: 'pending', ordering: 'position' })
+    expect(mocks.move).toHaveBeenCalledWith(12, {
+      status: 'pending',
+      ordered_ids: [12, 13],
+    })
+    wrapper.unmount()
+  })
+
   it('混合状态子任务按状态分组串行提交同组完整顺序', async () => {
     const todos = copyTodoFixtures()
     // 额外补一条 done 与一条 pending，让两个状态组都出现位置变化。
     const doneExtra: Todo = { ...at(todos, 4), id: 14, title: '额外完成子任务', position: 1 }
     const pendingExtra: Todo = { ...at(todos, 5), id: 15, title: '额外待处理子任务', position: 2 }
-    mocks.list.mockResolvedValueOnce([...todos, doneExtra, pendingExtra])
+    const allTodos = [...todos, doneExtra, pendingExtra]
+    mocks.listPage.mockImplementation((query?: TodoQuery) =>
+      Promise.resolve(
+        todoPage(
+          allTodos.filter((todo) => query?.status === undefined || todo.status === query.status),
+        ),
+      ),
+    )
     const { wrapper } = await mountView('/todos?todo=1')
     mocks.move.mockResolvedValue(undefined)
 
@@ -470,7 +618,14 @@ describe('TodosView', () => {
     const todos = copyTodoFixtures()
     const doneExtra: Todo = { ...at(todos, 4), id: 14, title: '额外完成子任务', position: 1 }
     const pendingExtra: Todo = { ...at(todos, 5), id: 15, title: '额外待处理子任务', position: 2 }
-    mocks.list.mockResolvedValueOnce([...todos, doneExtra, pendingExtra])
+    const allTodos = [...todos, doneExtra, pendingExtra]
+    mocks.listPage.mockImplementation((query?: TodoQuery) =>
+      Promise.resolve(
+        todoPage(
+          allTodos.filter((todo) => query?.status === undefined || todo.status === query.status),
+        ),
+      ),
+    )
     const { wrapper } = await mountView('/todos?todo=1')
     mocks.move.mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '排序失败', null))
 
@@ -529,7 +684,9 @@ describe('TodosView', () => {
 
   it('已有数据时刷新失败显示内联错误并可重试', async () => {
     const { wrapper, store } = await mountView()
-    mocks.list.mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '刷新失败', null))
+    mocks.listPage.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '刷新失败', null),
+    )
     await store.fetchList().catch(() => undefined)
     await flushPromises()
     expect(wrapper.text()).toContain('刷新失败')

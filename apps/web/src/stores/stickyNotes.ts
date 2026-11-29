@@ -6,6 +6,8 @@ import {
   convertToTodo as convertStickyNote,
   create as createStickyNote,
   list as listStickyNotes,
+  listNext as listNextStickyNotes,
+  listPage as listStickyNotePage,
   remove as removeStickyNote,
   reorder as reorderStickyNotes,
   update as updateStickyNote,
@@ -49,12 +51,15 @@ export const useStickyNotesStore = defineStore('sticky-notes', () => {
   const filters = ref<StickyNoteFilters>({ ...DEFAULT_STICKY_NOTE_FILTERS })
   const pagination = ref({ count: 0, next: null as string | null, previous: null as string | null })
   const listRequest = ref<RequestState<ApiError>>(createRequestState<ApiError>())
+  const loadingMore = ref(false)
   const editingId = ref<number | null>(null)
   const mutationPendingIds = ref(createMutationPendingIds())
   const todosById = ref<Record<string, ConvertedTodo>>({})
   let listSequence = 0
+  let loadedListSequence = 0
   let nextTemporaryId = 0
 
+  const hasMore = computed(() => pagination.value.next !== null)
   const ordered = computed<StickyNote[]>(() =>
     ids.value.flatMap((id) => {
       const note = itemsById.value[id]
@@ -113,19 +118,26 @@ export const useStickyNotesStore = defineStore('sticky-notes', () => {
 
   async function fetchList(nextFilters: StickyNoteFilters = filters.value): Promise<void> {
     const sequence = ++listSequence
+    loadingMore.value = false
     filters.value = { ...nextFilters }
     listRequest.value.status = listRequest.value.lastLoadedAt === null ? 'loading' : 'refreshing'
     listRequest.value.error = null
     try {
-      // 后端重排只接受「该用户全部未归档便签」的完整顺序，因此标签与搜索仅在本地过滤，
-      // 服务端请求始终取回当前归档范围内的全部便签，保证 Store 持有可安全重排的全集。
-      const notes = await listStickyNotes({ ...nextFilters, tag: null, search: '' })
+      // 后端重排只接受「该用户全部未归档便签」的完整顺序，因此标签与搜索仅在本地过滤。
+      // 首屏只取当前归档范围的首页；重排前再通过全量列表接口补齐尚未加载的便签。
+      const page = await listStickyNotePage({ ...nextFilters, tag: null, search: '' })
       if (sequence !== listSequence) {
         return
       }
+      const notes = page.results
       itemsById.value = indexById(notes, (note) => entityKey(note.id))
       ids.value = entityIds(notes, (note) => entityKey(note.id))
-      pagination.value = { count: notes.length, next: null, previous: null }
+      pagination.value = {
+        count: page.count,
+        next: page.next ?? null,
+        previous: page.previous ?? null,
+      }
+      loadedListSequence = sequence
       listRequest.value.status = 'success'
       listRequest.value.lastLoadedAt = Date.now()
     } catch (error: unknown) {
@@ -136,6 +148,32 @@ export const useStickyNotesStore = defineStore('sticky-notes', () => {
       listRequest.value.status = 'error'
       listRequest.value.error = apiError
       throw apiError
+    }
+  }
+
+  /** 追加下一页并保留服务端游标；重复触发共享同一把加载锁。 */
+  async function loadMore(): Promise<void> {
+    const next = pagination.value.next
+    const sequence = loadedListSequence
+    if (next === null || loadingMore.value) {
+      return
+    }
+    loadingMore.value = true
+    try {
+      const page = await listNextStickyNotes(next)
+      if (sequence !== listSequence) {
+        return
+      }
+      upsertMany(page.results)
+      pagination.value = {
+        count: page.count,
+        next: page.next ?? null,
+        previous: page.previous ?? null,
+      }
+    } finally {
+      if (sequence === listSequence) {
+        loadingMore.value = false
+      }
     }
   }
 
@@ -274,34 +312,48 @@ export const useStickyNotesStore = defineStore('sticky-notes', () => {
   }
 
   async function reorder(requestedIds: number[]): Promise<boolean> {
-    if (mutationPendingIds.value.has(REORDER_PENDING_KEY)) {
+    if (requestedIds.length === 0 || mutationPendingIds.value.has(REORDER_PENDING_KEY)) {
       return false
     }
 
-    const orderedIds = mergeIntoUnarchived(requestedIds)
-    if (requestedIds.length === 0 || orderedIds.length === 0) {
-      return false
-    }
-
-    const previousIds = [...ids.value]
-    const previousItems = { ...itemsById.value }
-    const positions = new Map(orderedIds.map((id, index) => [id, index]))
     mutationPendingIds.value.add(REORDER_PENDING_KEY)
-    const orderedKeys = orderedIds.map(entityKey)
-    ids.value = [...orderedKeys, ...ids.value.filter((id) => !positions.has(Number(id)))]
-    itemsById.value = Object.fromEntries(
-      Object.entries(itemsById.value).map(([key, note]) => {
-        const position = positions.get(note.id)
-        return [key, position === undefined ? note : { ...note, position }]
-      }),
-    )
     try {
-      await reorderStickyNotes(orderedIds)
-      return true
-    } catch (error: unknown) {
-      ids.value = previousIds
-      itemsById.value = previousItems
-      throw error
+      if (pagination.value.next !== null) {
+        // 懒加载只持有首页时不能直接重排；先取回全部未归档便签，再执行完整顺序合并。
+        const notes = await listStickyNotes({
+          ...filters.value,
+          tag: null,
+          search: '',
+          is_archived: false,
+        })
+        upsertMany(notes)
+        pagination.value = { count: notes.length, next: null, previous: null }
+      }
+
+      const orderedIds = mergeIntoUnarchived(requestedIds)
+      if (orderedIds.length === 0) {
+        return false
+      }
+
+      const previousIds = [...ids.value]
+      const previousItems = { ...itemsById.value }
+      const positions = new Map(orderedIds.map((id, index) => [id, index]))
+      const orderedKeys = orderedIds.map(entityKey)
+      ids.value = [...orderedKeys, ...ids.value.filter((id) => !positions.has(Number(id)))]
+      itemsById.value = Object.fromEntries(
+        Object.entries(itemsById.value).map(([key, note]) => {
+          const position = positions.get(note.id)
+          return [key, position === undefined ? note : { ...note, position }]
+        }),
+      )
+      try {
+        await reorderStickyNotes(orderedIds)
+        return true
+      } catch (error: unknown) {
+        ids.value = previousIds
+        itemsById.value = previousItems
+        throw error
+      }
     } finally {
       mutationPendingIds.value.delete(REORDER_PENDING_KEY)
     }
@@ -333,9 +385,11 @@ export const useStickyNotesStore = defineStore('sticky-notes', () => {
     filters,
     pagination,
     listRequest,
+    loadingMore,
     editingId,
     mutationPendingIds,
     todosById,
+    hasMore,
     ordered,
     visible,
     pinned,
@@ -343,6 +397,7 @@ export const useStickyNotesStore = defineStore('sticky-notes', () => {
     recent,
     byId,
     fetchList,
+    loadMore,
     create,
     update,
     togglePin,

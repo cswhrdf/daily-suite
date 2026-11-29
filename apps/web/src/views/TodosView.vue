@@ -28,7 +28,8 @@ import TodoToolbar from '@/components/todos/TodoToolbar.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { DEFAULT_TODO_FILTERS, useTodosStore, type TodoFilters } from '@/stores/todos'
 import { useTagsStore } from '@/stores/tags'
-import type { TodoMovePayload, TodoTimeView, TodoViewMode } from '@/types/todo'
+import type { TodoMovePayload, TodoTimeGroup, TodoTimeView, TodoViewMode } from '@/types/todo'
+import { todoGroupsForView } from '@/utils/todos'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -63,6 +64,29 @@ const initialError = computed(() =>
   store.listRequest.error !== null && store.allOrdered.length === 0
     ? store.listRequest.error
     : null,
+)
+const visibleListGroups = computed(() => todoGroupsForView(store.filters.view))
+const listCounts = computed<Record<TodoTimeGroup, number>>(() => ({
+  today: store.listPagination.today.count,
+  week: store.listPagination.week.count,
+  inbox: store.listPagination.inbox.count,
+  later: store.listPagination.later.count,
+}))
+const listEmpty = computed(() =>
+  visibleListGroups.value.every(
+    (group) => store.byListGroup[group].length === 0 && !store.hasListMore(group),
+  ),
+)
+// 列表显示当前筛选下各桶的服务端总数；看板只能统计已加载部分。
+const subtitleCounts = computed(() =>
+  store.viewMode === 'list'
+    ? listCounts.value
+    : {
+        today: store.today.length,
+        week: store.thisWeek.length,
+        inbox: store.inbox.length,
+        later: 0,
+      },
 )
 const hasFilters = computed(
   () =>
@@ -141,7 +165,11 @@ function clearFilters(): void {
 }
 
 function updateViewMode(mode: TodoViewMode): void {
+  if (store.viewMode === mode) {
+    return
+  }
   store.setViewMode(mode)
+  void loadFromRoute()
 }
 
 function showFailure(error: unknown): void {
@@ -264,7 +292,10 @@ function reorderSubtasks(parentId: number, orderedIds: number[]): void {
       group.push(id)
     }
   }
-  const moves = [...groups.entries()].filter(([, ids]) => ids.length > 1)
+  // 列表可能只加载部分时间桶，单项组也交给 Store 补齐；看板仅在有续页时补齐。
+  const moves = [...groups.entries()].filter(
+    ([status, ids]) => store.viewMode === 'list' || ids.length > 1 || store.hasMore(status),
+  )
   if (moves.length === 0) {
     return
   }
@@ -306,9 +337,9 @@ onMounted(() => {
         <p class="text-body-2 text-medium-emphasis">
           {{
             t('todos.page.subtitle', {
-              today: store.today.length,
-              week: store.thisWeek.length,
-              inbox: store.inbox.length,
+              today: subtitleCounts.today,
+              week: subtitleCounts.week,
+              inbox: subtitleCounts.inbox,
             })
           }}
         </p>
@@ -362,9 +393,13 @@ onMounted(() => {
       </template>
     </v-alert>
     <app-error-state v-if="initialError" :message="initialError.message" @retry="loadFromRoute" />
-    <template v-else-if="store.viewMode === 'board'">
+    <template v-else-if="initialLoading">
       <todo-board-view
-        :loading="initialLoading"
+        v-if="store.viewMode === 'board'"
+        :has-more="store.hasMore"
+        :load-more="store.loadMore"
+        loading
+        :loading-more="store.boardLoadingMore"
         :pending-ids="store.mutationPendingIds"
         :subtasks-of="store.subtasksOf"
         :todos="store.visible"
@@ -373,31 +408,66 @@ onMounted(() => {
         @move="moveTodo"
         @status="changeStatus"
       />
+      <todo-list-view
+        v-else
+        :counts="listCounts"
+        :groups="visibleListGroups"
+        :has-more="store.hasListMore"
+        :load-more="store.loadListGroup"
+        loading
+        :loading-more="store.listLoadingMore"
+        :pending-ids="store.mutationPendingIds"
+        :subtasks-of="store.subtasksOf"
+        :todos="store.byListGroup"
+        @edit="openEdit"
+        @status="changeStatus"
+      />
     </template>
-    <app-empty-state
-      v-else-if="!initialLoading && store.visible.length === 0"
-      :description="t(hasFilters ? 'todos.empty.filtered' : 'todos.empty.description')"
-      icon="mdi-checkbox-marked-circle-outline"
-      :title="t(hasFilters ? 'todos.empty.filteredTitle' : 'todos.empty.title')"
-    >
-      <template #action>
-        <v-btn v-if="hasFilters" color="primary" variant="outlined" @click="clearFilters">
-          {{ t('todos.toolbar.clear') }}
-        </v-btn>
-        <v-btn v-else color="primary" prepend-icon="mdi-plus" @click="openCreate()">
-          {{ t('todos.page.new') }}
-        </v-btn>
-      </template>
-    </app-empty-state>
-    <todo-list-view
-      v-else
-      :loading="initialLoading"
+    <todo-board-view
+      v-else-if="store.viewMode === 'board'"
+      :key="store.listRevision"
+      :has-more="store.hasMore"
+      :load-more="store.loadMore"
+      :loading-more="store.boardLoadingMore"
       :pending-ids="store.mutationPendingIds"
       :subtasks-of="store.subtasksOf"
       :todos="store.visible"
+      @create="openCreate"
       @edit="openEdit"
+      @move="moveTodo"
       @status="changeStatus"
     />
+    <template v-else>
+      <app-empty-state
+        v-if="listEmpty"
+        :description="t(hasFilters ? 'todos.empty.filtered' : 'todos.empty.description')"
+        icon="mdi-checkbox-marked-circle-outline"
+        :title="t(hasFilters ? 'todos.empty.filteredTitle' : 'todos.empty.title')"
+      >
+        <template #action>
+          <v-btn v-if="hasFilters" color="primary" variant="outlined" @click="clearFilters">
+            {{ t('todos.toolbar.clear') }}
+          </v-btn>
+          <v-btn v-else color="primary" prepend-icon="mdi-plus" @click="openCreate()">
+            {{ t('todos.page.new') }}
+          </v-btn>
+        </template>
+      </app-empty-state>
+      <todo-list-view
+        v-else
+        :key="store.listRevision"
+        :counts="listCounts"
+        :groups="visibleListGroups"
+        :has-more="store.hasListMore"
+        :load-more="store.loadListGroup"
+        :loading-more="store.listLoadingMore"
+        :pending-ids="store.mutationPendingIds"
+        :subtasks-of="store.subtasksOf"
+        :todos="store.byListGroup"
+        @edit="openEdit"
+        @status="changeStatus"
+      />
+    </template>
 
     <todo-edit-panel
       v-if="panelOpen"

@@ -137,6 +137,10 @@ const en = {
     archiveRegion: {
       title: 'Archived notes · {count}',
     },
+    load: {
+      more: 'Load more',
+      complete: 'All notes loaded',
+    },
     feedback: {
       created: 'Note saved.',
       updated: 'Note changes saved.',
@@ -149,7 +153,7 @@ const en = {
     page: {
       eyebrow: 'DAILY-SUITE · TODOS',
       title: 'To-dos · Task flow matrix',
-      subtitle: 'Today {today} · This week {week} · Inbox {inbox}',
+      subtitle: 'Today {today} · This week {week} · Unscheduled {inbox}',
       new: 'New to-do',
       preferences: 'View preference saved automatically',
     },
@@ -158,7 +162,7 @@ const en = {
       all: 'All',
       today: 'Today',
       week: 'This week',
-      inbox: 'Inbox',
+      inbox: 'Unscheduled',
       statusAll: 'All statuses',
       priorityAll: 'All priorities',
       search: 'Search title and description',
@@ -166,7 +170,7 @@ const en = {
       list: 'List',
       board: 'Board',
       clear: 'Clear filters',
-      alternative: 'Instead of dragging, use the editor to change status and order',
+      alternative: 'Drag to reorder, or use the editor to change status and order',
     },
     status: {
       pending: 'Not started',
@@ -182,7 +186,8 @@ const en = {
       label: 'To-do list',
       today: 'Today and overdue',
       week: 'This week',
-      inbox: 'Inbox',
+      inbox: 'Unscheduled',
+      inboxHint: 'To-dos without a due date',
       later: 'Later',
       empty: 'No to-dos in this group',
       count: '{count} items',
@@ -236,7 +241,6 @@ const en = {
       dayAfterTomorrow: 'Day after tomorrow',
       nextMonday: 'Next Monday',
       nextMonth: '1st of next month',
-      nextWeek: 'Next week',
       clearDue: 'Clear due date',
     },
     recurrence: {
@@ -297,6 +301,10 @@ const en = {
       removed: 'To-do deleted.',
       rollback: 'The operation failed and the previous state was restored: {message}',
     },
+    load: {
+      complete: 'All to-dos loaded',
+      more: 'Load more',
+    },
   },
   calendar: {
     description: 'Calendar will be available in a later stage.',
@@ -355,6 +363,7 @@ const en = {
   state: {
     errorTitle: 'Unable to load',
     retry: 'Retry',
+    backToTop: 'Back to top',
   },
   snackbar: {
     undo: 'Undo',

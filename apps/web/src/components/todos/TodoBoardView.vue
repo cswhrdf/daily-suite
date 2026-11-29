@@ -9,7 +9,10 @@ import type { TodoMovePayload } from '@/types/todo'
 
 const props = withDefaults(
   defineProps<{
+    hasMore: (status: TodoStatus) => boolean
     loading?: boolean
+    loadingMore: Readonly<Record<TodoStatus, boolean>>
+    loadMore: (status: TodoStatus) => Promise<void>
     pendingIds: ReadonlySet<string>
     subtasksOf: (parentId: number) => readonly Todo[]
     todos: readonly Todo[]
@@ -67,8 +70,11 @@ defineExpose({ columns, distribute, onDragEnd, updateColumn })
       v-for="status in TODO_STATUSES"
       :key="status"
       :disabled="pendingIds.has('move')"
+      :has-more="hasMore(status)"
       :items="columns[status]"
+      :load-more="loadMore"
       :loading="loading"
+      :loading-more="loadingMore[status]"
       :pending-ids="pendingIds"
       :status="status"
       :subtasks-of="subtasksOf"
@@ -86,7 +92,9 @@ defineExpose({ columns, distribute, onDragEnd, updateColumn })
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
-  align-items: start;
+  align-items: stretch;
+  height: max(420px, calc(100dvh - 424px));
+  min-height: 420px;
 }
 
 .todo-board-view-mobile {

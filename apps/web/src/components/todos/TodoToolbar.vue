@@ -127,37 +127,39 @@ function selectPriority(value: unknown): void {
         variant="outlined"
         @update:model-value="emit('update:search', String($event ?? ''))"
       />
-      <v-btn
-        v-if="hasFilters"
-        data-test="todo-clear-filters"
-        icon="mdi-filter-off-outline"
-        :title="t('todos.toolbar.clear')"
-        variant="text"
-        @click="emit('clear')"
-      />
     </div>
     <div class="todo-toolbar-bottom">
-      <div :aria-label="t('todos.toolbar.viewMode')" class="todo-toolbar-view-mode" role="group">
+      <div class="todo-toolbar-controls">
         <v-btn
-          :aria-pressed="viewMode === 'list'"
-          :color="viewMode === 'list' ? 'primary' : undefined"
-          data-test="todo-mode-list"
-          prepend-icon="mdi-format-list-checkbox"
-          :variant="viewMode === 'list' ? 'flat' : 'text'"
-          @click="emit('update:viewMode', 'list')"
-        >
-          {{ t('todos.toolbar.list') }}
-        </v-btn>
-        <v-btn
-          :aria-pressed="viewMode === 'board'"
-          :color="viewMode === 'board' ? 'primary' : undefined"
-          data-test="todo-mode-board"
-          prepend-icon="mdi-view-column-outline"
-          :variant="viewMode === 'board' ? 'flat' : 'text'"
-          @click="emit('update:viewMode', 'board')"
-        >
-          {{ t('todos.toolbar.board') }}
-        </v-btn>
+          v-if="hasFilters"
+          data-test="todo-clear-filters"
+          icon="mdi-filter-off-outline"
+          :title="t('todos.toolbar.clear')"
+          variant="text"
+          @click="emit('clear')"
+        />
+        <div :aria-label="t('todos.toolbar.viewMode')" class="todo-toolbar-view-mode" role="group">
+          <v-btn
+            :aria-pressed="viewMode === 'list'"
+            :color="viewMode === 'list' ? 'primary' : undefined"
+            data-test="todo-mode-list"
+            prepend-icon="mdi-format-list-checkbox"
+            :variant="viewMode === 'list' ? 'flat' : 'text'"
+            @click="emit('update:viewMode', 'list')"
+          >
+            {{ t('todos.toolbar.list') }}
+          </v-btn>
+          <v-btn
+            :aria-pressed="viewMode === 'board'"
+            :color="viewMode === 'board' ? 'primary' : undefined"
+            data-test="todo-mode-board"
+            prepend-icon="mdi-view-column-outline"
+            :variant="viewMode === 'board' ? 'flat' : 'text'"
+            @click="emit('update:viewMode', 'board')"
+          >
+            {{ t('todos.toolbar.board') }}
+          </v-btn>
+        </div>
       </div>
       <p class="text-body-2 text-medium-emphasis todo-toolbar-hint">
         {{ t('todos.toolbar.alternative') }}
@@ -177,6 +179,7 @@ function selectPriority(value: unknown): void {
 
 .todo-toolbar-main,
 .todo-toolbar-bottom,
+.todo-toolbar-controls,
 .todo-toolbar-times,
 .todo-toolbar-view-mode {
   display: flex;
@@ -193,9 +196,13 @@ function selectPriority(value: unknown): void {
   justify-content: space-between;
 }
 
+.todo-toolbar-controls {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
 .todo-toolbar-view-mode {
   padding: 3px;
-  margin-left: auto;
   background: rgb(var(--v-theme-surface-variant));
   border-radius: 10px;
 }
@@ -228,7 +235,7 @@ function selectPriority(value: unknown): void {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.todo-toolbar-mobile .todo-toolbar-view-mode {
+.todo-toolbar-mobile .todo-toolbar-controls {
   margin-left: 0;
 }
 </style>

@@ -1162,6 +1162,13 @@ export interface operations {
             query?: {
                 due_after?: string;
                 due_before?: string;
+                /**
+                 * @description * `today` - today
+                 *     * `week` - week
+                 *     * `inbox` - inbox
+                 *     * `later` - later
+                 */
+                group?: "inbox" | "later" | "today" | "week";
                 /** @description 用于排序结果的字段。 */
                 ordering?: string;
                 overdue?: boolean;
@@ -1319,6 +1326,13 @@ export interface operations {
             query?: {
                 due_after?: string;
                 due_before?: string;
+                /**
+                 * @description * `today` - today
+                 *     * `week` - week
+                 *     * `inbox` - inbox
+                 *     * `later` - later
+                 */
+                group?: "inbox" | "later" | "today" | "week";
                 /** @description 用于排序结果的字段。 */
                 ordering?: string;
                 overdue?: boolean;

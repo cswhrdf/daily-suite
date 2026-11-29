@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
-import type { StickyNote, StickyNoteInput } from '@/api/stickyNotes'
+import type { StickyNote, StickyNoteInput, StickyNotePage } from '@/api/stickyNotes'
 import { DEFAULT_STICKY_NOTE_FILTERS, useStickyNotesStore } from '@/stores/stickyNotes'
 import { useTagsStore } from '@/stores/tags'
 
@@ -11,6 +11,8 @@ import { at, required } from '../utils/data'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  listPage: vi.fn(),
+  listNext: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
@@ -20,6 +22,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/api/stickyNotes', () => ({
   list: mocks.list,
+  listPage: mocks.listPage,
+  listNext: mocks.listNext,
   create: mocks.create,
   update: mocks.update,
   remove: mocks.remove,
@@ -45,6 +49,25 @@ function apiError(message: string): ApiError {
   return new ApiError('network', 'apiErrors.network', message, null)
 }
 
+function stickyPage(
+  results: StickyNote[],
+  next: string | null = null,
+  count = results.length,
+): StickyNotePage {
+  return { count, next, previous: null, results }
+}
+
+function manyStickyNotes(count = 60): StickyNote[] {
+  const fixtures = copyStickyNoteFixtures()
+  return Array.from({ length: count }, (_, index) => ({
+    ...at(fixtures, index % 2),
+    id: index + 1,
+    title: `批量便签 ${String(index + 1)}`,
+    is_archived: false,
+    position: index,
+  }))
+}
+
 async function loadedStore(): Promise<ReturnType<typeof useStickyNotesStore>> {
   const store = useStickyNotesStore()
   await store.fetchList()
@@ -61,12 +84,15 @@ const input: StickyNoteInput = {
 beforeEach(() => {
   setActivePinia(createPinia())
   mocks.list.mockReset()
+  mocks.listPage.mockReset()
+  mocks.listNext.mockReset()
   mocks.create.mockReset()
   mocks.update.mockReset()
   mocks.remove.mockReset()
   mocks.reorder.mockReset()
   mocks.convertToTodo.mockReset()
   mocks.list.mockResolvedValue(copyStickyNoteFixtures())
+  mocks.listPage.mockResolvedValue(stickyPage(copyStickyNoteFixtures()))
   const tagsStore = useTagsStore()
   tagsStore.itemsById = Object.fromEntries(tagFixtures.map((tag) => [String(tag.id), { ...tag }]))
   tagsStore.ids = tagFixtures.map((tag) => String(tag.id))
@@ -101,7 +127,7 @@ describe('sticky notes store', () => {
     await store.fetchList({ tag: 2, search: ' 维修 ', is_archived: false, ordering: 'position' })
 
     // 后端重排要求完整未归档集合，标签与搜索若下推到服务端会破坏该契约。
-    expect(mocks.list).toHaveBeenCalledWith({
+    expect(mocks.listPage).toHaveBeenCalledWith({
       tag: null,
       search: '',
       is_archived: false,
@@ -136,14 +162,14 @@ describe('sticky notes store', () => {
 
   it('已有数据时刷新显示 refreshing，失败保留统一错误并允许重试', async () => {
     const store = await loadedStore()
-    const request = deferred<StickyNote[]>()
-    mocks.list.mockReturnValueOnce(request.promise)
+    const request = deferred<StickyNotePage>()
+    mocks.listPage.mockReturnValueOnce(request.promise)
     const refreshing = store.fetchList(DEFAULT_STICKY_NOTE_FILTERS)
     expect(store.listRequest.status).toBe('refreshing')
-    request.resolve(copyStickyNoteFixtures())
+    request.resolve(stickyPage(copyStickyNoteFixtures()))
     await refreshing
 
-    mocks.list.mockRejectedValueOnce(apiError('加载失败'))
+    mocks.listPage.mockRejectedValueOnce(apiError('加载失败'))
     await expect(store.fetchList()).rejects.toMatchObject({ message: '加载失败' })
     expect(store.listRequest.status).toBe('error')
     expect(store.listRequest.error?.message).toBe('加载失败')
@@ -155,34 +181,160 @@ describe('sticky notes store', () => {
 
   it('请求序号阻止旧响应和旧错误覆盖新筛选结果', async () => {
     const store = useStickyNotesStore()
-    const oldRequest = deferred<StickyNote[]>()
-    const newRequest = deferred<StickyNote[]>()
-    mocks.list.mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise)
+    const oldRequest = deferred<StickyNotePage>()
+    const newRequest = deferred<StickyNotePage>()
+    mocks.listPage.mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise)
     const oldFilters = { ...DEFAULT_STICKY_NOTE_FILTERS, search: '旧' }
     const newFilters = { ...DEFAULT_STICKY_NOTE_FILTERS, search: '新' }
 
     const oldFetch = store.fetchList(oldFilters)
     const newFetch = store.fetchList(newFilters)
-    newRequest.resolve([at(copyStickyNoteFixtures(), 1)])
+    newRequest.resolve(stickyPage([at(copyStickyNoteFixtures(), 1)]))
     await newFetch
-    oldRequest.resolve(copyStickyNoteFixtures())
+    oldRequest.resolve(stickyPage(copyStickyNoteFixtures()))
     await oldFetch
     expect(store.filters.search).toBe('新')
     expect(store.ids).toEqual(['2'])
 
-    const failedOldRequest = deferred<StickyNote[]>()
-    const latestRequest = deferred<StickyNote[]>()
-    mocks.list
+    const failedOldRequest = deferred<StickyNotePage>()
+    const latestRequest = deferred<StickyNotePage>()
+    mocks.listPage
       .mockReturnValueOnce(failedOldRequest.promise)
       .mockReturnValueOnce(latestRequest.promise)
     const failedFetch = store.fetchList(oldFilters)
     const latestFetch = store.fetchList(newFilters)
-    latestRequest.resolve([at(copyStickyNoteFixtures(), 0)])
+    latestRequest.resolve(stickyPage([at(copyStickyNoteFixtures(), 0)]))
     await latestFetch
     failedOldRequest.reject(apiError('旧请求失败'))
     await expect(failedFetch).resolves.toBeUndefined()
     expect(store.listRequest.status).toBe('success')
     expect(store.listRequest.error).toBeNull()
+  })
+
+  it('60 条便签首屏只取首页，续页追加去重并最终完整', async () => {
+    const notes = manyStickyNotes()
+    const pageSize = 20
+    mocks.listPage.mockResolvedValue(
+      stickyPage(notes.slice(0, pageSize), '/sticky-notes/?page=2', notes.length),
+    )
+    mocks.listNext.mockImplementation((url: string) => {
+      const pageNumber = Number(new URL(url, 'http://localhost').searchParams.get('page'))
+      const start = (pageNumber - 1) * pageSize
+      const next = start + pageSize < notes.length ? pageNumber + 1 : null
+      const results = notes.slice(start, start + pageSize)
+      return Promise.resolve({
+        ...stickyPage(
+          pageNumber === 2 ? [at(notes, 0), ...results] : results,
+          next === null ? null : `/sticky-notes/?page=${String(next)}`,
+          notes.length,
+        ),
+        previous: `/sticky-notes/?page=${String(pageNumber - 1)}`,
+      })
+    })
+    const store = useStickyNotesStore()
+    await store.fetchList()
+
+    expect(store.ordered).toHaveLength(20)
+    expect(store.pagination.count).toBe(60)
+    expect(store.hasMore).toBe(true)
+    expect(store.loadingMore).toBe(false)
+    expect(mocks.listPage).toHaveBeenCalledTimes(1)
+    expect(mocks.list).not.toHaveBeenCalled()
+
+    const loading = store.loadMore()
+    expect(store.loadingMore).toBe(true)
+    await expect(store.loadMore()).resolves.toBeUndefined()
+    expect(mocks.listNext).toHaveBeenCalledTimes(1)
+    await loading
+    expect(store.ordered).toHaveLength(40)
+    expect(store.ids).toHaveLength(40)
+    expect(store.pagination.next).toBe('/sticky-notes/?page=3')
+    expect(store.loadingMore).toBe(false)
+
+    while (store.hasMore) {
+      await store.loadMore()
+    }
+    expect(store.ordered.map((note) => note.id)).toEqual(notes.map((note) => note.id))
+    expect(store.pagination).toEqual({
+      count: 60,
+      next: null,
+      previous: '/sticky-notes/?page=2',
+    })
+    await store.loadMore()
+    expect(mocks.listNext).toHaveBeenCalledTimes(2)
+  })
+
+  it('续页失败保留游标并释放加载锁', async () => {
+    const store = useStickyNotesStore()
+    mocks.listPage.mockResolvedValue(
+      stickyPage([at(copyStickyNoteFixtures(), 0)], '/sticky-notes/?page=2', 2),
+    )
+    await store.fetchList()
+    const request = deferred<StickyNotePage>()
+    mocks.listNext.mockReturnValueOnce(request.promise)
+
+    const loading = store.loadMore()
+    expect(store.loadingMore).toBe(true)
+    request.reject(apiError('续页失败'))
+    await expect(loading).rejects.toMatchObject({ message: '续页失败' })
+    expect(store.pagination.next).toBe('/sticky-notes/?page=2')
+    expect(store.loadingMore).toBe(false)
+    expect(store.ordered.map((note) => note.id)).toEqual([1])
+  })
+
+  it('首页保留服务端 count、next 与 previous 分页元信息', async () => {
+    const store = useStickyNotesStore()
+    mocks.listPage.mockResolvedValueOnce({
+      ...stickyPage([at(copyStickyNoteFixtures(), 0)], '/sticky-notes/?page=2', 8),
+      previous: '/sticky-notes/?page=0',
+    })
+
+    await store.fetchList()
+    expect(store.pagination).toEqual({
+      count: 8,
+      next: '/sticky-notes/?page=2',
+      previous: '/sticky-notes/?page=0',
+    })
+    expect(store.ordered).toHaveLength(1)
+    expect(store.hasMore).toBe(true)
+  })
+
+  it('续页缺省 previous 时归一为 null', async () => {
+    const store = useStickyNotesStore()
+    mocks.listPage.mockResolvedValue(
+      stickyPage([at(copyStickyNoteFixtures(), 0)], '/sticky-notes/?page=2', 2),
+    )
+    await store.fetchList()
+    mocks.listNext.mockResolvedValueOnce({
+      count: 2,
+      next: null,
+      results: [at(copyStickyNoteFixtures(), 1)],
+    })
+
+    await store.loadMore()
+    expect(store.pagination.previous).toBeNull()
+    expect(store.hasMore).toBe(false)
+    expect(store.loadingMore).toBe(false)
+  })
+
+  it('过期续页响应不会覆盖新首页，加载锁随新首页复位', async () => {
+    const store = useStickyNotesStore()
+    mocks.listPage.mockResolvedValueOnce(
+      stickyPage([at(copyStickyNoteFixtures(), 0)], '/sticky-notes/?page=2', 2),
+    )
+    await store.fetchList()
+    const stale = deferred<StickyNotePage>()
+    mocks.listNext.mockReturnValueOnce(stale.promise)
+    const loading = store.loadMore()
+    const latest = { ...at(copyStickyNoteFixtures(), 1), id: 99 }
+    mocks.listPage.mockResolvedValueOnce(stickyPage([latest]))
+
+    await store.fetchList({ ...DEFAULT_STICKY_NOTE_FILTERS, search: '新' })
+    stale.resolve(stickyPage(copyStickyNoteFixtures()))
+    await loading
+    expect(store.ids).toEqual(['99'])
+    expect(store.filters.search).toBe('新')
+    expect(store.loadingMore).toBe(false)
   })
 
   it('乐观新建替换临时实体，拦截重复提交并保留已有标签摘要', async () => {
@@ -332,6 +484,59 @@ describe('sticky notes store', () => {
     expect(store.byId(1)?.position).toBe(1)
     expect(store.byId(3)?.position).toBe(2)
     expect(store.mutationPendingIds.size).toBe(0)
+  })
+
+  it('60 条懒加载便签重排前补齐全集，ordered_ids 完整且无重复', async () => {
+    const notes = manyStickyNotes()
+    mocks.listPage.mockResolvedValue(
+      stickyPage(notes.slice(0, 20), '/sticky-notes/?page=2', notes.length),
+    )
+    const completing = deferred<StickyNote[]>()
+    mocks.list.mockReturnValueOnce(completing.promise)
+    mocks.reorder.mockResolvedValue(undefined)
+    const store = useStickyNotesStore()
+    await store.fetchList()
+
+    const reordering = store.reorder([20, 1])
+    expect(store.mutationPendingIds.has('reorder')).toBe(true)
+    await expect(store.reorder([2, 1])).resolves.toBe(false)
+    completing.resolve(notes)
+    await expect(reordering).resolves.toBe(true)
+
+    expect(mocks.list).toHaveBeenCalledWith({
+      ...DEFAULT_STICKY_NOTE_FILTERS,
+      tag: null,
+      search: '',
+      is_archived: false,
+    })
+    const orderedIds = mocks.reorder.mock.calls[0]?.[0] as number[]
+    expect(orderedIds).toHaveLength(60)
+    expect(new Set(orderedIds).size).toBe(60)
+    expect(orderedIds).toEqual(expect.arrayContaining(notes.map((note) => note.id)))
+    // 请求顺序只填回各自原槽位：1 号槽位放 20，20 号槽位放 1，其余便签不动。
+    expect(orderedIds[0]).toBe(20)
+    expect(orderedIds[19]).toBe(1)
+    expect(store.pagination).toEqual({ count: 60, next: null, previous: null })
+    expect(store.mutationPendingIds.has('reorder')).toBe(false)
+
+    await expect(store.reorder([2, 1])).resolves.toBe(true)
+    expect(mocks.list).toHaveBeenCalledTimes(1)
+  })
+
+  it('重排补齐失败不上送顺序并释放锁，空请求不触发补齐', async () => {
+    mocks.listPage.mockResolvedValue(
+      stickyPage([at(copyStickyNoteFixtures(), 0)], '/sticky-notes/?page=2', 2),
+    )
+    const store = useStickyNotesStore()
+    await store.fetchList()
+    await expect(store.reorder([])).resolves.toBe(false)
+    expect(mocks.list).not.toHaveBeenCalled()
+
+    mocks.list.mockRejectedValueOnce(apiError('补齐失败'))
+    await expect(store.reorder([1])).rejects.toMatchObject({ message: '补齐失败' })
+    expect(mocks.reorder).not.toHaveBeenCalled()
+    expect(store.pagination.next).toBe('/sticky-notes/?page=2')
+    expect(store.mutationPendingIds.has('reorder')).toBe(false)
   })
 
   it('转换成功同时写入便签与待办并拦截重复提交', async () => {

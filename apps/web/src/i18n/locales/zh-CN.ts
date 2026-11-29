@@ -136,6 +136,10 @@ const zhCN = {
     archiveRegion: {
       title: '归档便签 · {count} 条',
     },
+    load: {
+      more: '加载更多',
+      complete: '已加载全部便签',
+    },
     feedback: {
       created: '便签已保存。',
       updated: '便签修改已保存。',
@@ -148,7 +152,7 @@ const zhCN = {
     page: {
       eyebrow: 'DAILY-SUITE · TODOS',
       title: '待办 · 任务流转矩阵',
-      subtitle: '今天 {today} · 本周 {week} · 收集箱 {inbox}',
+      subtitle: '今天 {today} · 本周 {week} · 待定 {inbox}',
       new: '新建待办',
       preferences: '界面偏好自动保存',
     },
@@ -157,7 +161,7 @@ const zhCN = {
       all: '全部',
       today: '今天',
       week: '本周',
-      inbox: '收集箱',
+      inbox: '待定',
       statusAll: '全部状态',
       priorityAll: '全部优先级',
       search: '搜索标题与描述',
@@ -165,7 +169,7 @@ const zhCN = {
       list: '列表',
       board: '看板',
       clear: '清除筛选',
-      alternative: '拖拽外，也可在编辑面板修改状态与顺序',
+      alternative: '支持拖拽排序，也可在编辑面板修改状态与顺序',
     },
     status: {
       pending: '未开始',
@@ -181,7 +185,8 @@ const zhCN = {
       label: '待办列表',
       today: '今天与逾期',
       week: '本周',
-      inbox: '收集箱',
+      inbox: '待定',
+      inboxHint: '未设置截止时间的待办',
       later: '稍后',
       empty: '此分组暂无待办',
       count: '{count} 项',
@@ -235,7 +240,6 @@ const zhCN = {
       dayAfterTomorrow: '后天',
       nextMonday: '下周一',
       nextMonth: '下月 1 号',
-      nextWeek: '下周',
       clearDue: '清除截止时间',
     },
     recurrence: {
@@ -296,6 +300,10 @@ const zhCN = {
       removed: '待办已删除。',
       rollback: '操作失败，已恢复原状态：{message}',
     },
+    load: {
+      complete: '已加载全部待办',
+      more: '加载更多',
+    },
   },
   calendar: {
     description: '日历功能将在后续阶段提供。',
@@ -353,6 +361,7 @@ const zhCN = {
   state: {
     errorTitle: '加载失败',
     retry: '重试',
+    backToTop: '回到顶部',
   },
   snackbar: {
     undo: '撤销',

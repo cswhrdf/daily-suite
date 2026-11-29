@@ -4,6 +4,7 @@ import { VueDraggable } from 'vue-draggable-plus'
 import { useI18n } from 'vue-i18n'
 
 import { TODO_STATUSES, type Todo, type TodoStatus } from '@/api/todos'
+import AppBackToTop from '@/components/shared/AppBackToTop.vue'
 import AppSkeleton from '@/components/shared/AppSkeleton.vue'
 import TodoListItem from '@/components/todos/TodoListItem.vue'
 import type { TodoMovePayload } from '@/types/todo'
@@ -11,13 +12,19 @@ import type { TodoMovePayload } from '@/types/todo'
 const props = withDefaults(
   defineProps<{
     disabled?: boolean
+    hasMore: boolean
     items: readonly Todo[]
     loading?: boolean
+    loadingMore: boolean
+    loadMore: (status: TodoStatus) => Promise<void>
     pendingIds: ReadonlySet<string>
     status: TodoStatus
     subtasksOf: (parentId: number) => readonly Todo[]
   }>(),
-  { disabled: false, loading: false },
+  {
+    disabled: false,
+    loading: false,
+  },
 )
 
 const emit = defineEmits<{
@@ -35,6 +42,8 @@ interface DragEndEvent {
 
 const { t } = useI18n()
 const draggableItems = ref<Todo[]>([])
+const scrollContainer = ref<HTMLElement | null>(null)
+const infiniteKey = ref(0)
 const draggableDisabled = computed(
   () =>
     props.disabled ||
@@ -50,6 +59,34 @@ const hintKey = computed(
       done: 'doneHint',
     })[props.status],
 )
+
+interface InfiniteScrollLoadEvent {
+  done: (status: 'error' | 'loading' | 'empty' | 'ok') => void
+}
+
+/**
+ * 本地时间视图可能过滤掉整页结果；空列持续跟随本状态游标，直至出现可见项或数据耗尽。
+ */
+async function loadNext({ done }: InfiniteScrollLoadEvent): Promise<void> {
+  try {
+    if (props.loadingMore) {
+      done('loading')
+      return
+    }
+    if (props.items.length > 0) {
+      if (props.hasMore) {
+        await props.loadMore(props.status)
+      }
+    } else {
+      while (props.hasMore && props.items.length === 0) {
+        await props.loadMore(props.status)
+      }
+    }
+    done(props.hasMore ? 'ok' : 'empty')
+  } catch {
+    done('error')
+  }
+}
 
 function updateItems(items: Todo[]): void {
   draggableItems.value = items
@@ -91,8 +128,17 @@ watch(
   },
   { immediate: true },
 )
+watch(
+  () => props.items.length === 0 && props.hasMore,
+  (emptyWithMore, wasEmptyWithMore) => {
+    if (emptyWithMore && !wasEmptyWithMore) {
+      // 删除或状态变更导致列重新为空时，重建探测点以恢复自动续页。
+      infiniteKey.value += 1
+    }
+  },
+)
 
-defineExpose({ draggableDisabled, finishMove, updateItems })
+defineExpose({ draggableDisabled, finishMove, loadNext, updateItems })
 </script>
 
 <template>
@@ -132,58 +178,95 @@ defineExpose({ draggableDisabled, finishMove, updateItems })
       </p>
     </header>
 
-    <vue-draggable
-      :animation="300"
-      class="todo-board-column-dropzone"
-      :data-status="status"
-      :data-test="`todo-draggable-${status}`"
-      :disabled="draggableDisabled"
-      drag-class="todo-board-dragging"
-      ghost-class="todo-board-ghost"
-      group="todos"
-      handle=".todo-board-drag-handle"
-      item-key="id"
-      :model-value="draggableItems"
-      scroll
-      :scroll-sensitivity="80"
-      :scroll-speed="14"
-      @end="finishMove"
-      @update:model-value="updateItems"
+    <!--
+      看板不启用虚拟滚动：vue-draggable 依赖真实 DOM 节点测量拖拽位置，
+      滚动时卸载节点会让跨列落点、受控数组与 DOM 顺序失同步。这里优先保证
+      同列 / 跨列拖拽正确性，通过分页降低首屏节点数；大数据量虚拟化由列表视图承担。
+    -->
+    <div
+      ref="scrollContainer"
+      :aria-busy="loadingMore"
+      class="todo-board-column-scroll"
+      :data-test="`todo-scroll-${status}`"
     >
-      <template v-if="loading">
-        <app-skeleton v-for="index in 2" :key="index" height="132" type="article" />
-      </template>
-      <todo-list-item
-        v-for="todo in draggableItems"
-        v-else
-        :key="todo.id"
-        :busy="pendingIds.has(String(todo.id)) || pendingIds.has('move')"
-        draggable
-        :subtasks="subtasksOf(todo.id)"
-        :todo="todo"
-        @edit="emit('edit', $event)"
-        @status="forwardStatus"
-      />
-    </vue-draggable>
-    <button
-      v-if="!loading && draggableItems.length === 0"
-      class="todo-board-column-empty"
-      :data-test="`todo-empty-${status}`"
-      type="button"
-      @click="emit('create', status)"
-    >
-      <v-icon aria-hidden="true" icon="mdi-plus-circle-outline" />
-      {{ t(status === 'done' ? 'todos.board.dropDone' : 'todos.board.empty') }}
-    </button>
+      <v-infinite-scroll
+        :key="infiniteKey"
+        class="todo-board-column-infinite"
+        :load-more-text="t('todos.load.more')"
+        :margin="160"
+        @load="loadNext"
+      >
+        <vue-draggable
+          :animation="300"
+          class="todo-board-column-dropzone"
+          :data-status="status"
+          :data-test="`todo-draggable-${status}`"
+          :disabled="draggableDisabled"
+          drag-class="todo-board-dragging"
+          ghost-class="todo-board-ghost"
+          group="todos"
+          handle=".todo-board-drag-handle"
+          item-key="id"
+          :model-value="draggableItems"
+          scroll
+          :scroll-sensitivity="80"
+          :scroll-speed="14"
+          @end="finishMove"
+          @update:model-value="updateItems"
+        >
+          <template v-if="loading">
+            <app-skeleton v-for="index in 2" :key="index" height="132" type="article" />
+          </template>
+          <todo-list-item
+            v-for="todo in draggableItems"
+            v-else
+            :key="todo.id"
+            :busy="pendingIds.has(String(todo.id)) || pendingIds.has('move')"
+            draggable
+            :subtasks="subtasksOf(todo.id)"
+            :todo="todo"
+            @edit="emit('edit', $event)"
+            @status="forwardStatus"
+          />
+        </vue-draggable>
+        <button
+          v-if="!loading && draggableItems.length === 0"
+          class="todo-board-column-empty"
+          :data-test="`todo-empty-${status}`"
+          type="button"
+          @click="emit('create', status)"
+        >
+          <v-icon aria-hidden="true" icon="mdi-plus-circle-outline" />
+          {{ t(status === 'done' ? 'todos.board.dropDone' : 'todos.board.empty') }}
+        </button>
+        <template #error="{ props: retryProps }">
+          <v-btn
+            v-bind="retryProps"
+            :data-test="`todo-load-more-retry-${status}`"
+            variant="outlined"
+          >
+            {{ t('state.retry') }}
+          </v-btn>
+        </template>
+        <template #empty>
+          <p v-if="draggableItems.length > 0" class="todo-board-column-complete">
+            {{ t('todos.load.complete') }}
+          </p>
+        </template>
+      </v-infinite-scroll>
+      <app-back-to-top :target="scrollContainer" />
+    </div>
   </section>
 </template>
 
 <style scoped>
 .todo-board-column {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 420px;
+  height: 100%;
+  min-height: 0;
   padding: 16px;
   background: rgb(var(--v-theme-surface-variant));
   border: 1px solid rgb(var(--v-theme-outline));
@@ -230,6 +313,18 @@ defineExpose({ draggableDisabled, finishMove, updateItems })
   min-height: 88px;
 }
 
+.todo-board-column-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.todo-board-column-infinite {
+  overflow-y: visible;
+}
+
 .todo-board-column-empty {
   display: flex;
   flex: 1;
@@ -248,6 +343,10 @@ defineExpose({ draggableDisabled, finishMove, updateItems })
 .todo-board-column-empty:focus-visible {
   outline: 2px solid rgb(var(--v-theme-secondary));
   outline-offset: 2px;
+}
+
+.todo-board-column-complete {
+  margin: 0;
 }
 
 :deep(.todo-board-ghost) {

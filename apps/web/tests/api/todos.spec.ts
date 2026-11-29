@@ -1,7 +1,17 @@
 import { AxiosError } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { create, fetchRange, get, list, move, remove, update } from '@/api/todos'
+import {
+  create,
+  fetchRange,
+  get,
+  list,
+  listNext,
+  listPage,
+  move,
+  remove,
+  update,
+} from '@/api/todos'
 
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at } from '../utils/data'
@@ -50,6 +60,7 @@ describe('todos api', () => {
         status: 'pending',
         priority: 'high',
         parent_id: 2,
+        group: 'today',
         due_after: '2026-11-28T00:00:00Z',
         due_before: '2026-11-29T00:00:00Z',
         overdue: false,
@@ -63,12 +74,25 @@ describe('todos api', () => {
         status: 'pending',
         priority: 'high',
         parent_id: 2,
+        group: 'today',
         due_after: '2026-11-28T00:00:00Z',
         due_before: '2026-11-29T00:00:00Z',
         overdue: 'false',
         ordering: 'due_at',
       },
     })
+    expect(mocks.get).toHaveBeenNthCalledWith(2, '/todos/?page=2')
+  })
+
+  it('首屏单页与下一页游标分别请求，不重复携带查询参数', async () => {
+    const page = { count: 2, next: '/todos/?page=2', previous: null, results: [first] }
+    mocks.get
+      .mockResolvedValueOnce({ data: page })
+      .mockResolvedValueOnce({ data: { ...page, next: null, results: [second] } })
+
+    await expect(listPage({ search: '采购' })).resolves.toEqual(page)
+    await expect(listNext('/todos/?page=2')).resolves.toMatchObject({ results: [second] })
+    expect(mocks.get).toHaveBeenNthCalledWith(1, '/todos/', { params: { search: '采购' } })
     expect(mocks.get).toHaveBeenNthCalledWith(2, '/todos/?page=2')
   })
 
@@ -123,6 +147,8 @@ describe('todos api', () => {
     mocks.delete.mockRejectedValue(error)
 
     await expect(list()).rejects.toMatchObject({ kind: 'network' })
+    await expect(listPage()).rejects.toMatchObject({ kind: 'network' })
+    await expect(listNext('/todos/?page=2')).rejects.toMatchObject({ kind: 'network' })
     await expect(fetchRange({})).rejects.toMatchObject({ kind: 'network' })
     await expect(get(1)).rejects.toMatchObject({ kind: 'network' })
     await expect(create({ title: '标题' })).rejects.toMatchObject({ kind: 'network' })

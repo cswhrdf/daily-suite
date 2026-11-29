@@ -32,7 +32,7 @@ export interface StickyNoteFilters {
 
 export type StickyNoteOrdering = '-is_pinned,position' | 'position' | '-updated_at'
 
-type PaginatedStickyNoteList = Omit<components['schemas']['PaginatedStickyNoteList'], 'results'> & {
+export type StickyNotePage = Omit<components['schemas']['PaginatedStickyNoteList'], 'results'> & {
   results: StickyNote[]
 }
 
@@ -49,33 +49,66 @@ export type ConvertStickyNoteResult = Omit<
   readonly todo: ConvertedTodo
 }
 
-/** 获取筛选后的全部便签，自动跟随分页游标。 */
+function queryParams(filters: StickyNoteFilters): Record<string, number | string> {
+  const params: Record<string, number | string> = {
+    is_archived: String(filters.is_archived),
+    ordering: filters.ordering,
+  }
+  if (filters.tag !== null) {
+    params['tag'] = filters.tag
+  }
+  if (filters.search.trim() !== '') {
+    params['search'] = filters.search.trim()
+  }
+  return params
+}
+
+async function requestPage(url: string, filters?: StickyNoteFilters): Promise<StickyNotePage> {
+  const response =
+    filters === undefined
+      ? await http.get<StickyNotePage>(url)
+      : await http.get<StickyNotePage>(url, { params: queryParams(filters) })
+  return response.data
+}
+
+/** 只读取首页，供便签首屏增量加载使用。 */
+export async function listPage(filters: StickyNoteFilters): Promise<StickyNotePage> {
+  try {
+    return await requestPage('/sticky-notes/', filters)
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 跟随服务端返回的游标读取下一页，不重新拼接或覆盖查询参数。 */
+export async function listNext(url: string): Promise<StickyNotePage> {
+  try {
+    return await requestPage(url)
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+async function fetchAll(filters: StickyNoteFilters): Promise<StickyNote[]> {
+  const notes: StickyNote[] = []
+  let nextPage: string | null = '/sticky-notes/'
+  let firstPage = true
+  while (nextPage !== null) {
+    // 显式标注：page 的类型会反向参与 nextPage 的收窄，省略注解将触发 TS7022 循环推断。
+    const page: StickyNotePage = firstPage
+      ? await requestPage(nextPage, filters)
+      : await requestPage(nextPage)
+    notes.push(...page.results)
+    nextPage = page.next ?? null
+    firstPage = false
+  }
+  return notes
+}
+
+/** 获取筛选后的全部便签，自动跟随分页游标，供重排前补齐全集。 */
 export async function list(filters: StickyNoteFilters): Promise<StickyNote[]> {
   try {
-    const notes: StickyNote[] = []
-    const params: Record<string, number | string> = {
-      is_archived: String(filters.is_archived),
-      ordering: filters.ordering,
-    }
-    if (filters.tag !== null) {
-      params['tag'] = filters.tag
-    }
-    if (filters.search.trim() !== '') {
-      params['search'] = filters.search.trim()
-    }
-
-    let nextPage: string | null = '/sticky-notes/'
-    let firstPage = true
-    while (nextPage !== null) {
-      // 显式标注响应形状：next 游标由服务端返回，否则初始化器会形成自引用推断。
-      const response: { data: PaginatedStickyNoteList } = firstPage
-        ? await http.get<PaginatedStickyNoteList>(nextPage, { params })
-        : await http.get<PaginatedStickyNoteList>(nextPage)
-      notes.push(...response.data.results)
-      nextPage = response.data.next ?? null
-      firstPage = false
-    }
-    return notes
+    return await fetchAll(filters)
   } catch (error: unknown) {
     throw toApiError(error)
   }

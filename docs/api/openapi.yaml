@@ -615,6 +615,20 @@ paths:
         schema:
           type: string
           format: date-time
+      - in: query
+        name: group
+        schema:
+          type: string
+          enum:
+          - inbox
+          - later
+          - today
+          - week
+        description: |-
+          * `today` - today
+          * `week` - week
+          * `inbox` - inbox
+          * `later` - later
       - name: ordering
         required: false
         in: query
@@ -852,6 +866,20 @@ paths:
         schema:
           type: string
           format: date-time
+      - in: query
+        name: group
+        schema:
+          type: string
+          enum:
+          - inbox
+          - later
+          - today
+          - week
+        description: |-
+          * `today` - today
+          * `week` - week
+          * `inbox` - inbox
+          * `later` - later
       - in: path
         name: id
         schema:

@@ -2,9 +2,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
-import type { Todo, TodoPatch } from '@/api/todos'
+import type { Todo, TodoPage, TodoPatch, TodoQuery, TodoStatus } from '@/api/todos'
 import { DEFAULT_TODO_FILTERS, useTodosStore } from '@/stores/todos'
 import { useTagsStore } from '@/stores/tags'
+import type { TodoTimeGroup } from '@/types/todo'
+import { TODO_TIME_GROUPS, todoTimeGroup } from '@/utils/todos'
 
 import { tagFixtures } from '../fixtures/entities'
 import { copyTodoFixtures } from '../fixtures/todos'
@@ -12,6 +14,8 @@ import { at, required } from '../utils/data'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  listPage: vi.fn(),
+  listNext: vi.fn(),
   fetchRange: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
@@ -24,6 +28,8 @@ vi.mock('@/api/todos', async (importOriginal) => {
   return {
     ...actual,
     list: mocks.list,
+    listPage: mocks.listPage,
+    listNext: mocks.listNext,
     fetchRange: mocks.fetchRange,
     create: mocks.create,
     update: mocks.update,
@@ -50,6 +56,33 @@ function apiError(message: string): ApiError {
   return new ApiError('network', 'apiErrors.network', message, null)
 }
 
+function todoPage(results: Todo[], next: string | null = null, count = results.length): TodoPage {
+  return { count, next, previous: null, results }
+}
+
+function manyTodos(count = 60): Todo[] {
+  const fixtures = copyTodoFixtures()
+  const statuses = ['pending', 'in_progress', 'done'] as const
+  const dueDates: Record<TodoTimeGroup, string | null> = {
+    today: '2026-11-28T10:00:00Z',
+    week: '2026-11-29T04:00:00Z',
+    inbox: null,
+    later: '2027-01-01T00:00:00Z',
+  }
+  return Array.from({ length: count }, (_, index) => {
+    const group = TODO_TIME_GROUPS[index % TODO_TIME_GROUPS.length] ?? 'today'
+    return {
+      ...at(fixtures, index % fixtures.length),
+      id: index + 1,
+      title: `批量待办 ${String(index + 1)}`,
+      status: statuses[index % statuses.length] ?? 'pending',
+      due_at: dueDates[group],
+      position: Math.floor(index / statuses.length),
+      parent_id: null,
+    }
+  })
+}
+
 async function loadedStore(): Promise<ReturnType<typeof useTodosStore>> {
   const store = useTodosStore()
   await store.fetchList()
@@ -63,6 +96,12 @@ beforeEach(() => {
   setActivePinia(createPinia())
   Object.values(mocks).forEach((mock) => mock.mockReset())
   mocks.list.mockResolvedValue(copyTodoFixtures())
+  mocks.listPage.mockImplementation((query?: TodoQuery) => {
+    const todos = copyTodoFixtures().filter(
+      (todo) => query?.status === undefined || todo.status === query.status,
+    )
+    return Promise.resolve(todoPage(todos))
+  })
   const tagsStore = useTagsStore()
   tagsStore.itemsById = Object.fromEntries(tagFixtures.map((tag) => [String(tag.id), { ...tag }]))
   tagsStore.ids = tagFixtures.map((tag) => String(tag.id))
@@ -100,7 +139,7 @@ describe('todos store', () => {
     expect(store.visible.map((todo) => todo.id)).toEqual([3])
   })
 
-  it('列表保留全集供本地筛选与完整列重排，并维护请求生命周期', async () => {
+  it('首页保留服务端游标，筛选本地执行并维护请求生命周期', async () => {
     const store = useTodosStore()
     await store.fetchList({
       ...DEFAULT_TODO_FILTERS,
@@ -110,46 +149,340 @@ describe('todos store', () => {
       tag: 1,
       search: '采购',
     })
-    expect(mocks.list).toHaveBeenCalledWith({ ordering: 'position' })
+    expect(mocks.listPage).toHaveBeenCalledTimes(3)
+    for (const status of ['pending', 'in_progress', 'done'] as const) {
+      expect(mocks.listPage).toHaveBeenCalledWith({
+        ordering: 'position',
+        search: '采购',
+        priority: 'high',
+        tag: 1,
+        status,
+      })
+    }
     expect(store.listRequest.status).toBe('success')
 
-    const request = deferred<Todo[]>()
-    mocks.list.mockReturnValueOnce(request.promise)
+    const request = deferred<TodoPage>()
+    mocks.listPage.mockReturnValueOnce(request.promise)
     const refreshing = store.fetchList()
     expect(store.listRequest.status).toBe('refreshing')
-    request.resolve(copyTodoFixtures())
+    request.resolve({ ...todoPage(copyTodoFixtures()), previous: '/todos/' })
     await refreshing
 
-    mocks.list.mockRejectedValueOnce(apiError('加载失败'))
+    mocks.listPage.mockRejectedValueOnce(apiError('加载失败'))
     await expect(store.fetchList()).rejects.toMatchObject({ message: '加载失败' })
     expect(store.listRequest.status).toBe('error')
     expect(store.listRequest.error?.message).toBe('加载失败')
   })
 
-  it('请求序号阻止旧响应和旧错误覆盖新结果', async () => {
+  it('列表按 view 请求可见分组并下推筛选，渲染归属不经过本地重分组', async () => {
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    const fixtures = copyTodoFixtures()
+    const serverToday = { ...at(fixtures, 0), id: 30, due_at: '2027-01-01T00:00:00Z' }
+    const serverWeek = at(fixtures, 1)
+    mocks.listPage.mockImplementation((query?: TodoQuery) =>
+      Promise.resolve(
+        todoPage(query?.group === 'today' ? [serverToday, at(fixtures, 5)] : [serverWeek]),
+      ),
+    )
     const store = useTodosStore()
-    const oldRequest = deferred<Todo[]>()
-    const newRequest = deferred<Todo[]>()
-    mocks.list.mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise)
-    const oldFetch = store.fetchList({ ...DEFAULT_TODO_FILTERS, search: '旧' })
-    const newFetch = store.fetchList({ ...DEFAULT_TODO_FILTERS, search: '新' })
-    newRequest.resolve([at(copyTodoFixtures(), 1)])
+    await store.fetchList({
+      ...DEFAULT_TODO_FILTERS,
+      view: 'week',
+      status: 'done',
+      priority: 'high',
+      tag: 1,
+      search: '采购',
+    })
+
+    expect(mocks.listPage).toHaveBeenCalledTimes(2)
+    for (const group of ['today', 'week'] as const) {
+      expect(mocks.listPage).toHaveBeenCalledWith({
+        ordering: 'position',
+        search: '采购',
+        priority: 'high',
+        tag: 1,
+        status: 'done',
+        group,
+      })
+    }
+    expect(store.byListGroup.today.map((todo) => todo.id)).toEqual([30])
+    expect(store.byListGroup.week.map((todo) => todo.id)).toEqual([2])
+    delete store.itemsById['30']
+    expect(store.byListGroup.today).toEqual([])
+
+    mocks.listPage.mockClear()
+    await store.fetchList({ ...DEFAULT_TODO_FILTERS, view: 'inbox' })
+    expect(mocks.listPage).toHaveBeenCalledTimes(1)
+    expect(mocks.listPage).toHaveBeenCalledWith({ ordering: 'position', group: 'inbox' })
+  })
+
+  it('请求序号阻止旧响应和旧错误覆盖新结果', async () => {
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    const store = useTodosStore()
+    const oldRequest = deferred<TodoPage>()
+    const newRequest = deferred<TodoPage>()
+    mocks.listPage.mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise)
+    const oldFetch = store.fetchList({ ...DEFAULT_TODO_FILTERS, view: 'today', search: '旧' })
+    const newFetch = store.fetchList({ ...DEFAULT_TODO_FILTERS, view: 'today', search: '新' })
+    newRequest.resolve(todoPage([at(copyTodoFixtures(), 1)]))
     await newFetch
-    oldRequest.resolve(copyTodoFixtures())
+    oldRequest.resolve(todoPage(copyTodoFixtures()))
     await oldFetch
     expect(store.ids).toEqual(['2'])
     expect(store.filters.search).toBe('新')
 
-    const failedOld = deferred<Todo[]>()
-    const latest = deferred<Todo[]>()
-    mocks.list.mockReturnValueOnce(failedOld.promise).mockReturnValueOnce(latest.promise)
-    const failedFetch = store.fetchList({ ...DEFAULT_TODO_FILTERS, search: '旧' })
-    const latestFetch = store.fetchList({ ...DEFAULT_TODO_FILTERS, search: '新' })
-    latest.resolve([at(copyTodoFixtures(), 0)])
+    const failedOld = deferred<TodoPage>()
+    const latest = deferred<TodoPage>()
+    mocks.listPage.mockReturnValueOnce(failedOld.promise).mockReturnValueOnce(latest.promise)
+    const failedFetch = store.fetchList({ ...DEFAULT_TODO_FILTERS, view: 'today', search: '旧' })
+    const latestFetch = store.fetchList({ ...DEFAULT_TODO_FILTERS, view: 'today', search: '新' })
+    latest.resolve(todoPage([at(copyTodoFixtures(), 0)]))
     await latestFetch
     failedOld.reject(apiError('旧失败'))
     await expect(failedFetch).resolves.toBeUndefined()
     expect(store.listRequest.status).toBe('success')
+  })
+
+  it('看板模式旧首页响应不会覆盖新筛选结果', async () => {
+    const store = useTodosStore()
+    const stale = deferred<TodoPage>()
+    const latestTodo = { ...at(copyTodoFixtures(), 0), id: 99 }
+    mocks.listPage.mockImplementation((query?: TodoQuery) => {
+      if (query?.search === '旧' && query.status === 'pending') {
+        return stale.promise
+      }
+      return Promise.resolve(
+        todoPage(query?.search === '新' && query.status === 'pending' ? [latestTodo] : []),
+      )
+    })
+
+    const staleFetch = store.fetchList({ ...DEFAULT_TODO_FILTERS, search: '旧' })
+    await store.fetchList({ ...DEFAULT_TODO_FILTERS, search: '新' })
+    stale.resolve(todoPage(copyTodoFixtures()))
+    await staleFetch
+
+    expect(store.ids).toEqual(['99'])
+    expect(store.filters.search).toBe('新')
+    expect(store.boardPagination.pending.next).toBeNull()
+  })
+
+  it('60 条数据按四时间桶独立续页，只追加当前桶并最终全部加载', async () => {
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    const todos = manyTodos()
+    const pageSize = 5
+    mocks.listPage.mockImplementation((query?: TodoQuery) => {
+      const group = query?.group ?? 'today'
+      const scoped = todos.filter((todo) => todoTimeGroup(todo) === group)
+      return Promise.resolve(
+        todoPage(scoped.slice(0, pageSize), `/todos/?group=${group}&page=2`, scoped.length),
+      )
+    })
+    mocks.listNext.mockImplementation((url: string) => {
+      const parsed = new URL(url, 'http://localhost')
+      const group = parsed.searchParams.get('group') as TodoTimeGroup
+      const pageNumber = Number(parsed.searchParams.get('page'))
+      const scoped = todos.filter((todo) => todoTimeGroup(todo) === group)
+      const start = (pageNumber - 1) * pageSize
+      const nextPage = start + pageSize < scoped.length ? pageNumber + 1 : null
+      return Promise.resolve({
+        ...todoPage(
+          scoped.slice(start, start + pageSize),
+          nextPage === null ? null : `/todos/?group=${group}&page=${String(nextPage)}`,
+          scoped.length,
+        ),
+        previous: `/todos/?group=${group}&page=${String(pageNumber - 1)}`,
+      })
+    })
+    const store = useTodosStore()
+    await store.fetchList()
+
+    expect(store.allOrdered).toHaveLength(20)
+    for (const group of TODO_TIME_GROUPS) {
+      expect(store.byListGroup[group]).toHaveLength(5)
+      expect(store.listPagination[group].count).toBe(15)
+      expect(store.hasListMore(group)).toBe(true)
+    }
+
+    const loading = store.loadListGroup('today')
+    await expect(store.loadListGroup('today')).resolves.toBeUndefined()
+    expect(mocks.listNext).toHaveBeenCalledTimes(1)
+    await loading
+    expect(store.byListGroup.today).toHaveLength(10)
+    expect(store.byListGroup.week).toHaveLength(5)
+    expect(store.byListGroup.inbox).toHaveLength(5)
+    expect(store.byListGroup.later).toHaveLength(5)
+    expect(mocks.listNext).toHaveBeenLastCalledWith('/todos/?group=today&page=2')
+
+    await store.loadListGroup('week')
+    expect(store.byListGroup.today).toHaveLength(10)
+    expect(store.byListGroup.week).toHaveLength(10)
+    expect(store.listPagination.today.next).toBe('/todos/?group=today&page=3')
+
+    for (const group of TODO_TIME_GROUPS) {
+      while (store.hasListMore(group)) {
+        await store.loadListGroup(group)
+      }
+      expect(store.byListGroup[group].map((todo) => todo.id)).toEqual(
+        todos.filter((todo) => todoTimeGroup(todo) === group).map((todo) => todo.id),
+      )
+      await store.loadListGroup(group)
+    }
+    expect(store.allOrdered.map((todo) => todo.id)).toEqual(todos.map((todo) => todo.id))
+    expect(mocks.listNext).toHaveBeenCalledTimes(8)
+  })
+
+  it('60 条三状态数据按列独立续页，推进 pending 不影响其他游标', async () => {
+    const todos = manyTodos()
+    const pageSize = 5
+    mocks.listPage.mockImplementation((query?: TodoQuery) => {
+      const status = query?.status ?? 'pending'
+      const scoped = todos.filter((todo) => todo.status === status)
+      return Promise.resolve(
+        todoPage(scoped.slice(0, pageSize), `/todos/?status=${status}&page=2`, scoped.length),
+      )
+    })
+    mocks.listNext.mockImplementation((url: string) => {
+      const parsed = new URL(url, 'http://localhost')
+      const status = parsed.searchParams.get('status') as TodoStatus
+      const pageNumber = Number(parsed.searchParams.get('page'))
+      const scoped = todos.filter((todo) => todo.status === status)
+      const start = (pageNumber - 1) * pageSize
+      const nextPage = start + pageSize < scoped.length ? pageNumber + 1 : null
+      return Promise.resolve({
+        ...todoPage(
+          scoped.slice(start, start + pageSize),
+          nextPage === null ? null : `/todos/?status=${status}&page=${String(nextPage)}`,
+          scoped.length,
+        ),
+        previous: `/todos/?status=${status}&page=${String(pageNumber - 1)}`,
+      })
+    })
+    const store = useTodosStore()
+    await store.fetchList()
+
+    expect(store.allOrdered).toHaveLength(15)
+    expect(store.hasMore('pending')).toBe(true)
+    expect(store.hasMore('in_progress')).toBe(true)
+    expect(store.hasMore('done')).toBe(true)
+    await store.loadMore('pending')
+    expect(store.byStatus.pending).toHaveLength(10)
+    expect(store.byStatus.in_progress).toHaveLength(5)
+    expect(store.byStatus.done).toHaveLength(5)
+    expect(mocks.listNext).toHaveBeenCalledTimes(1)
+    expect(mocks.listNext).toHaveBeenLastCalledWith('/todos/?status=pending&page=2')
+    expect(store.boardPagination.in_progress.next).toBe('/todos/?status=in_progress&page=2')
+    expect(store.boardPagination.done.next).toBe('/todos/?status=done&page=2')
+
+    await store.loadMore('pending')
+    await store.loadMore('pending')
+    expect(store.byStatus.pending).toHaveLength(20)
+    expect(store.hasMore('pending')).toBe(false)
+    await store.loadMore('pending')
+    expect(mocks.listNext).toHaveBeenCalledTimes(3)
+
+    await store.loadMore('in_progress')
+    expect(store.byStatus.pending).toHaveLength(20)
+    expect(store.byStatus.in_progress).toHaveLength(10)
+    expect(store.byStatus.done).toHaveLength(5)
+    expect(store.boardPagination.pending.next).toBeNull()
+  })
+
+  it('看板列续页有独立加载锁，失败保留本列游标', async () => {
+    const store = useTodosStore()
+    store.boardPagination.pending.next = '/todos/?status=pending&page=2'
+    const request = deferred<TodoPage>()
+    mocks.listNext.mockReturnValueOnce(request.promise)
+    const loading = store.loadMore('pending')
+    expect(store.boardLoadingMore.pending).toBe(true)
+    expect(store.boardLoadingMore.in_progress).toBe(false)
+    await expect(store.loadMore('pending')).resolves.toBeUndefined()
+    request.reject(apiError('本列续页失败'))
+    await expect(loading).rejects.toMatchObject({ message: '本列续页失败' })
+    expect(store.boardLoadingMore.pending).toBe(false)
+    expect(store.boardPagination.pending.next).toBe('/todos/?status=pending&page=2')
+  })
+
+  it('看板列续页响应缺少 previous 时归一为 null', async () => {
+    const store = useTodosStore()
+    await store.fetchList()
+    store.boardPagination.in_progress.next = '/todos/?status=in_progress&page=2'
+    mocks.listNext.mockResolvedValueOnce(todoPage([at(copyTodoFixtures(), 1)]))
+    await store.loadMore('in_progress')
+    expect(store.boardPagination.in_progress.previous).toBeNull()
+    expect(store.boardLoadingMore.in_progress).toBe(false)
+  })
+
+  it('看板列过期续页响应不会覆盖新首页', async () => {
+    const store = useTodosStore()
+    await store.fetchList()
+    store.boardPagination.done.next = '/todos/?status=done&page=2'
+    const stale = deferred<TodoPage>()
+    mocks.listNext.mockReturnValueOnce(stale.promise)
+    const loading = store.loadMore('done')
+    const latest = [{ ...at(copyTodoFixtures(), 0), id: 99 }]
+    mocks.listPage.mockImplementation((query?: TodoQuery) =>
+      Promise.resolve(todoPage(query?.status === 'pending' ? latest : [])),
+    )
+    await store.fetchList({ ...DEFAULT_TODO_FILTERS, search: '新' })
+    stale.resolve(todoPage(copyTodoFixtures()))
+    await loading
+    expect(store.ids).toEqual(['99'])
+    expect(store.boardLoadingMore.done).toBe(false)
+  })
+
+  it('列表分组续页失败保留游标，过期响应不会覆盖新首页', async () => {
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    const store = useTodosStore()
+    const fixtures = copyTodoFixtures()
+    mocks.listPage.mockResolvedValueOnce(todoPage(fixtures, '/todos/?group=today&page=2'))
+    await store.fetchList({ ...DEFAULT_TODO_FILTERS, view: 'today' })
+    mocks.listNext.mockRejectedValueOnce(apiError('续页失败'))
+    await expect(store.loadListGroup('today')).rejects.toMatchObject({ message: '续页失败' })
+    expect(store.listLoadingMore.today).toBe(false)
+    expect(store.listPagination.today.next).toBe('/todos/?group=today&page=2')
+
+    const stale = deferred<TodoPage>()
+    mocks.listNext.mockReturnValueOnce(stale.promise)
+    const loading = store.loadListGroup('today')
+    expect(store.listLoadingMore.today).toBe(true)
+    mocks.listPage.mockResolvedValueOnce(todoPage([at(fixtures, 0)]))
+    await store.fetchList({ ...DEFAULT_TODO_FILTERS, view: 'today' })
+    stale.resolve(todoPage(fixtures))
+    await loading
+    expect(store.ids).toEqual(['1'])
+    expect(store.listLoadingMore.today).toBe(false)
+  })
+
+  it('列表变更后刷新服务端分组，刷新失败不误报变更回滚', async () => {
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    const first = at(copyTodoFixtures(), 0)
+    mocks.listPage.mockImplementation((query?: TodoQuery) =>
+      Promise.resolve(todoPage(query?.group === 'today' ? [first] : [])),
+    )
+    const store = useTodosStore()
+    await store.fetchList()
+    mocks.update.mockResolvedValueOnce({ ...first, title: '服务端已保存' })
+    await expect(store.update(1, { title: '服务端已保存' })).resolves.toMatchObject({
+      title: '服务端已保存',
+    })
+    expect(store.byListGroup.today.map((todo) => todo.id)).toEqual([1])
+
+    mocks.update.mockResolvedValueOnce({ ...first, title: '再次保存' })
+    mocks.listPage.mockRejectedValueOnce(apiError('刷新失败'))
+    await expect(store.update(1, { title: '再次保存' })).resolves.toMatchObject({
+      title: '再次保存',
+    })
+    expect(store.listRequest.error?.message).toBe('刷新失败')
+
+    mocks.remove.mockResolvedValueOnce(undefined)
+    await expect(store.remove(1)).resolves.toBe(true)
+    expect(store.listPagination.today.count).toBe(0)
+    expect(store.byListGroup.today).toEqual([])
+
+    await store.fetchList()
+    mocks.remove.mockRejectedValueOnce(apiError('删除失败'))
+    await expect(store.remove(1)).rejects.toMatchObject({ message: '删除失败' })
+    expect(store.byListGroup.today.map((todo) => todo.id)).toEqual([1])
   })
 
   it('范围查询只合并投影实体，不替换当前列表', async () => {
@@ -197,7 +530,7 @@ describe('todos store', () => {
     await expect(creating).resolves.toEqual(response)
     expect(store.byId(-1)).toBeUndefined()
     expect(store.byId(20)).toEqual(response)
-    expect(store.pagination.count).toBe(7)
+    expect(store.boardPagination.pending.count).toBe(4)
   })
 
   it('新建失败移除临时项，子任务使用当前范围末尾位置', async () => {
@@ -247,7 +580,32 @@ describe('todos store', () => {
 
     mocks.remove.mockResolvedValueOnce(undefined)
     await expect(store.remove(1)).resolves.toBe(true)
-    expect(store.pagination.count).toBe(5)
+    expect(store.boardPagination.pending.count).toBe(2)
+  })
+
+  it('列表四分组删除时同步剔除各自分组索引并递减分页总数', async () => {
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    const todos = manyTodos()
+    mocks.listPage.mockImplementation((query?: TodoQuery) => {
+      const group = query?.group ?? 'today'
+      const scoped = todos.filter((todo) => todoTimeGroup(todo) === group)
+      return Promise.resolve(todoPage(scoped, null, scoped.length))
+    })
+    mocks.remove.mockResolvedValue(undefined)
+    const store = useTodosStore()
+    await store.fetchList()
+
+    for (const group of TODO_TIME_GROUPS) {
+      const todo = required(
+        todos.find((item) => todoTimeGroup(item) === group),
+        `${group} 分组待办`,
+      )
+      const before = store.listPagination[group].count
+      await expect(store.remove(todo.id)).resolves.toBe(true)
+      expect(store.listPagination[group].count).toBe(Math.max(0, before - 1))
+      expect(store.byListGroup[group].map((item) => item.id)).not.toContain(todo.id)
+    }
+    expect(mocks.remove).toHaveBeenCalledTimes(TODO_TIME_GROUPS.length)
   })
 
   it('跨列移动乐观更新目标完整顺序，重复提交被拦截', async () => {
@@ -293,6 +651,102 @@ describe('todos store', () => {
     store.mutationPendingIds.add('1')
     await expect(store.reorder(1, 'done', [1, 3])).resolves.toBe(false)
     expect(mocks.move).not.toHaveBeenCalled()
+  })
+
+  it('60 条懒加载数据同列与跨列重排前补齐全集，ordered_ids 不缺项', async () => {
+    const todos = manyTodos()
+    const store = useTodosStore()
+    mocks.listPage.mockImplementation((query?: TodoQuery) => {
+      const status = query?.status ?? 'pending'
+      const scoped = todos.filter((todo) => todo.status === status)
+      return Promise.resolve(todoPage(scoped.slice(0, 5), `/todos/?status=${status}&page=2`))
+    })
+    mocks.list.mockImplementation((query?: TodoQuery) =>
+      Promise.resolve(todos.filter((todo) => todo.status === query?.status)),
+    )
+    mocks.move.mockResolvedValue(undefined)
+    await store.fetchList()
+
+    await expect(store.reorder(1, 'pending', [4, 1])).resolves.toBe(true)
+    expect(mocks.list).toHaveBeenNthCalledWith(1, { status: 'pending', ordering: 'position' })
+    const sameScope = todos.filter((todo) => todo.status === 'pending').map((todo) => todo.id)
+    const sameCall = mocks.move.mock.calls[0] as
+      [number, { status: string; ordered_ids: number[] }] | undefined
+    expect(sameCall?.[1].status).toBe('pending')
+    expect(sameCall?.[1].ordered_ids).toEqual(expect.arrayContaining(sameScope))
+    expect(sameCall?.[1].ordered_ids).toHaveLength(sameScope.length)
+
+    await expect(store.reorder(1, 'in_progress', [2, 1])).resolves.toBe(true)
+    const targetScope = todos.filter((todo) => todo.status === 'in_progress').map((todo) => todo.id)
+    const crossCall = mocks.move.mock.calls[1] as [number, { ordered_ids: number[] }] | undefined
+    expect(crossCall?.[1].ordered_ids).toHaveLength(targetScope.length + 1)
+    expect(crossCall?.[1].ordered_ids).toEqual(expect.arrayContaining([...targetScope, 1]))
+    expect(mocks.list).toHaveBeenNthCalledWith(2, {
+      status: 'in_progress',
+      ordering: 'position',
+    })
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+  })
+
+  it('列表四桶懒加载下跨状态重排仍补齐源目标全集并刷新分组', async () => {
+    localStorage.setItem('daily-suite.todos.view-mode', 'list')
+    const todos = manyTodos()
+    mocks.listPage.mockImplementation((query?: TodoQuery) => {
+      const group = query?.group ?? 'today'
+      const scoped = todos.filter((todo) => todoTimeGroup(todo) === group)
+      return Promise.resolve(
+        todoPage(scoped.slice(0, 5), `/todos/?group=${group}&page=2`, scoped.length),
+      )
+    })
+    mocks.list.mockImplementation((query?: TodoQuery) =>
+      Promise.resolve(todos.filter((todo) => todo.status === query?.status)),
+    )
+    mocks.move.mockResolvedValue(undefined)
+    const store = useTodosStore()
+    await store.fetchList()
+
+    await expect(store.reorder(1, 'in_progress', [2, 1])).resolves.toBe(true)
+    expect(mocks.list).toHaveBeenCalledTimes(2)
+    expect(mocks.list).toHaveBeenCalledWith({ status: 'pending', ordering: 'position' })
+    expect(mocks.list).toHaveBeenCalledWith({ status: 'in_progress', ordering: 'position' })
+    const targetScope = todos.filter((todo) => todo.status === 'in_progress').map((todo) => todo.id)
+    expect(mocks.move).toHaveBeenCalledWith(1, {
+      status: 'in_progress',
+      ordered_ids: expect.arrayContaining([...targetScope, 1]) as number[],
+    })
+    const input = mocks.move.mock.calls[0]?.[1] as { ordered_ids: number[] }
+    expect(input.ordered_ids).toHaveLength(targetScope.length + 1)
+    expect(mocks.listPage).toHaveBeenCalledTimes(8)
+  })
+
+  it('懒加载子任务重排补齐同父同状态组，补齐失败不调用 move 并解除锁定', async () => {
+    const fixtures = copyTodoFixtures()
+    const hiddenChild = { ...at(fixtures, 5), id: 13, position: 2 }
+    const store = useTodosStore()
+    mocks.listPage.mockImplementationOnce((query?: TodoQuery) =>
+      Promise.resolve(
+        todoPage(
+          fixtures.filter((todo) => todo.status === query?.status),
+          '/todos/?page=2',
+        ),
+      ),
+    )
+    mocks.list.mockResolvedValueOnce([...fixtures, hiddenChild])
+    mocks.move.mockResolvedValueOnce(undefined)
+    await store.fetchList()
+
+    await expect(store.reorder(12, 'pending', [12])).resolves.toBe(true)
+    expect(mocks.move).toHaveBeenCalledWith(12, {
+      status: 'pending',
+      ordered_ids: [12, 13],
+    })
+
+    store.boardPagination.pending.next = '/todos/?page=3'
+    store.boardPagination.done.next = '/todos/?page=3'
+    mocks.list.mockRejectedValueOnce(apiError('补齐失败'))
+    await expect(store.reorder(1, 'done', [3, 1])).rejects.toMatchObject({ message: '补齐失败' })
+    expect(store.mutationPendingIds.has('move')).toBe(false)
+    expect(mocks.move).toHaveBeenCalledTimes(1)
   })
 
   it('视图偏好独立持久化，非法或空值回退看板', async () => {

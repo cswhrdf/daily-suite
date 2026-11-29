@@ -56,6 +56,17 @@ describe('i18n locale 映射', () => {
     expect(Object.keys(en.colors)).toEqual(Object.keys(zhCN.colors))
   })
 
+  it('增量加载与回到顶部文案在中英文中保持键名一致', () => {
+    expect(Object.keys(en.todos.load)).toEqual(Object.keys(zhCN.todos.load))
+    expect(zhCN.todos.load.complete).toBe('已加载全部待办')
+    expect(en.todos.load.complete).toBe('All to-dos loaded')
+    expect(Object.keys(en.stickyNotes.load)).toEqual(Object.keys(zhCN.stickyNotes.load))
+    expect(zhCN.stickyNotes.load).toEqual({ more: '加载更多', complete: '已加载全部便签' })
+    expect(en.stickyNotes.load).toEqual({ more: 'Load more', complete: 'All notes loaded' })
+    expect(zhCN.state.backToTop).toBe('回到顶部')
+    expect(en.state.backToTop).toBe('Back to top')
+  })
+
   it('重复任务文案在中英文中保持键名一致', () => {
     expect(Object.keys(en.todos.recurrence)).toEqual(Object.keys(zhCN.todos.recurrence))
     expect(Object.keys(en.todos.recurrence.weekday)).toEqual(
@@ -67,5 +78,20 @@ describe('i18n locale 映射', () => {
     )
     expect(zhCN.todos.recurrence.clear).toBe('清除重复规则')
     expect(en.todos.recurrence.clear).toBe('Clear recurrence')
+  })
+
+  it('待办工具栏与收件箱说明在中英文中保持键名和语义一致', () => {
+    expect(Object.keys(en.todos.toolbar)).toEqual(Object.keys(zhCN.todos.toolbar))
+    expect(Object.keys(en.todos.list)).toEqual(Object.keys(zhCN.todos.list))
+    expect(zhCN.todos.toolbar.inbox).toBe('待定')
+    expect(zhCN.todos.toolbar.alternative).toBe('支持拖拽排序，也可在编辑面板修改状态与顺序')
+    expect(zhCN.todos.list.inbox).toBe('待定')
+    expect(zhCN.todos.list.inboxHint).toBe('未设置截止时间的待办')
+    expect(en.todos.toolbar.inbox).toBe('Unscheduled')
+    expect(en.todos.toolbar.alternative).toBe(
+      'Drag to reorder, or use the editor to change status and order',
+    )
+    expect(en.todos.list.inbox).toBe('Unscheduled')
+    expect(en.todos.list.inboxHint).toBe('To-dos without a due date')
   })
 })

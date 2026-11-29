@@ -4,6 +4,30 @@ import type { TodoTimeGroup, TodoTimeView } from '@/types/todo'
 export type TodoReschedulePreset =
   'today' | 'tomorrow' | 'dayAfterTomorrow' | 'nextMonday' | 'nextMonth'
 
+export const TODO_TIME_GROUPS = [
+  'today',
+  'week',
+  'inbox',
+  'later',
+] as const satisfies readonly TodoTimeGroup[]
+
+/**
+ * 列表只请求当前时间视图需要展示的服务端分组。
+ * week 保留 today 桶，以覆盖 matchesTimeView 中属于今天桶的逾期事项。
+ */
+export function todoGroupsForView(view: TodoTimeView): readonly TodoTimeGroup[] {
+  if (view === 'today') {
+    return ['today']
+  }
+  if (view === 'week') {
+    return ['today', 'week']
+  }
+  if (view === 'inbox') {
+    return ['inbox']
+  }
+  return TODO_TIME_GROUPS
+}
+
 function startOfDay(value: Date): Date {
   const result = new Date(value)
   result.setHours(0, 0, 0, 0)

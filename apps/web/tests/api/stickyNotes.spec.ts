@@ -1,7 +1,17 @@
 import { AxiosError } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { convertToTodo, create, get, list, remove, reorder, update } from '@/api/stickyNotes'
+import {
+  convertToTodo,
+  create,
+  get,
+  list,
+  listNext,
+  listPage,
+  remove,
+  reorder,
+  update,
+} from '@/api/stickyNotes'
 import { DEFAULT_STICKY_NOTE_FILTERS } from '@/stores/stickyNotes'
 
 import { stickyNoteFixtures } from '../fixtures/entities'
@@ -34,6 +44,31 @@ beforeEach(() => {
 })
 
 describe('sticky notes api', () => {
+  it('首页与续页分别返回分页 envelope，续页不覆盖原游标参数', async () => {
+    const firstPage = {
+      count: 2,
+      next: '/sticky-notes/?page=2&ordering=position',
+      previous: null,
+      results: [first],
+    }
+    const secondPage = {
+      count: 2,
+      next: null,
+      previous: '/sticky-notes/?ordering=position',
+      results: [second],
+    }
+    mocks.get.mockResolvedValueOnce({ data: firstPage }).mockResolvedValueOnce({ data: secondPage })
+
+    await expect(
+      listPage({ tag: 1, search: ' 采购 ', is_archived: false, ordering: 'position' }),
+    ).resolves.toEqual(firstPage)
+    await expect(listNext('/sticky-notes/?page=2&ordering=position')).resolves.toEqual(secondPage)
+    expect(mocks.get).toHaveBeenNthCalledWith(1, '/sticky-notes/', {
+      params: { tag: 1, search: '采购', is_archived: 'false', ordering: 'position' },
+    })
+    expect(mocks.get).toHaveBeenNthCalledWith(2, '/sticky-notes/?page=2&ordering=position')
+  })
+
   it('映射筛选参数并跟随 next 获取全部分页', async () => {
     mocks.get
       .mockResolvedValueOnce({
@@ -113,6 +148,8 @@ describe('sticky notes api', () => {
     mocks.delete.mockRejectedValue(error)
 
     await expect(list(DEFAULT_STICKY_NOTE_FILTERS)).rejects.toMatchObject({ kind: 'network' })
+    await expect(listPage(DEFAULT_STICKY_NOTE_FILTERS)).rejects.toMatchObject({ kind: 'network' })
+    await expect(listNext('/sticky-notes/?page=2')).rejects.toMatchObject({ kind: 'network' })
     await expect(get(1)).rejects.toMatchObject({ kind: 'network' })
     await expect(
       create({ title: '', content: '正文', color: '#FFF0D9', tag_ids: [] }),

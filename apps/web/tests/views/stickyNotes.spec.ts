@@ -3,9 +3,11 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { defineComponent, h, nextTick } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { VInfiniteScroll, VVirtualScroll } from 'vuetify/components'
 
 import { ApiError } from '@/api/errors'
-import type { StickyNote } from '@/api/stickyNotes'
+import type { StickyNote, StickyNotePage } from '@/api/stickyNotes'
+import AppBackToTop from '@/components/shared/AppBackToTop.vue'
 import ConvertStickyNoteDialog from '@/components/sticky-notes/ConvertStickyNoteDialog.vue'
 import StickyNoteEditDialog from '@/components/sticky-notes/StickyNoteEditDialog.vue'
 import StickyNoteMasonry from '@/components/sticky-notes/StickyNoteMasonry.vue'
@@ -22,6 +24,8 @@ import { at, required } from '../utils/data'
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  listPage: vi.fn(),
+  listNext: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
   remove: vi.fn(),
@@ -33,6 +37,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/api/stickyNotes', () => ({
   list: mocks.list,
+  listPage: mocks.listPage,
+  listNext: mocks.listNext,
   create: mocks.create,
   update: mocks.update,
   remove: mocks.remove,
@@ -68,6 +74,14 @@ function deferred<T>(): {
     reject = rejectPromise
   })
   return { promise, resolve, reject }
+}
+
+function stickyPage(
+  results: StickyNote[],
+  next: string | null = null,
+  count = results.length,
+): StickyNotePage {
+  return { count, next, previous: null, results }
 }
 
 async function makeRouter(initialPath = '/sticky-notes'): Promise<Router> {
@@ -106,6 +120,11 @@ async function mountView(initialPath?: string): Promise<MountedView> {
         StickyNoteEditDialog: true,
         ConvertStickyNoteDialog: true,
         TagManageDialog: true,
+        VInfiniteScroll: {
+          props: ['emptyText', 'loadMoreText'],
+          template:
+            '<div><slot /><slot name="error" :props="{ onClick: () => {} }" /><slot name="empty" /></div>',
+        },
       },
     },
   })
@@ -140,6 +159,8 @@ function storedNote(store: ReturnType<typeof useStickyNotesStore>, id: number): 
 
 beforeEach(() => {
   mocks.list.mockReset()
+  mocks.listPage.mockReset()
+  mocks.listNext.mockReset()
   mocks.create.mockReset()
   mocks.update.mockReset()
   mocks.remove.mockReset()
@@ -148,14 +169,15 @@ beforeEach(() => {
   mocks.listTags.mockReset()
   mocks.resetQuickAdd.mockReset()
   mocks.list.mockResolvedValue(copyStickyNoteFixtures())
+  mocks.listPage.mockResolvedValue(stickyPage(copyStickyNoteFixtures()))
   mocks.listTags.mockResolvedValue(tagFixtures.map((tag) => ({ ...tag })))
   useSnackbarState().dismiss()
 })
 
 describe('StickyNotesView', () => {
-  it('聚合首次骨架屏、成功列表和标签加载', async () => {
-    const request = deferred<StickyNote[]>()
-    mocks.list.mockReturnValueOnce(request.promise)
+  it('聚合首次骨架屏、成功列表和标签加载，复用页面回顶且不虚拟化', async () => {
+    const request = deferred<StickyNotePage>()
+    mocks.listPage.mockReturnValueOnce(request.promise)
     const pinia = createPinia()
     setActivePinia(pinia)
     const router = await makeRouter()
@@ -167,17 +189,23 @@ describe('StickyNotesView', () => {
           StickyNoteToolbar: true,
           StickyNoteMasonry: true,
           TagManageDialog: true,
+          // 瀑布流位于 v-infinite-scroll 默认插槽内，存根必须渲染插槽才能取到组件。
+          VInfiniteScroll: { template: '<div><slot /></div>' },
         },
       },
     })
     expect(wrapper.find('[data-test="sticky-notes-loading"]').exists()).toBe(true)
 
-    request.resolve(copyStickyNoteFixtures())
+    request.resolve(stickyPage(copyStickyNoteFixtures()))
     await flushPromises()
     const masonry = wrapper.findComponent(StickyNoteMasonry)
     expect(masonry.exists()).toBe(true)
     expect(masonryProps(wrapper).notes.map((note) => note.id)).toEqual([1, 2])
     expect(masonryProps(wrapper).sortable).toBe(true)
+    expect(wrapper.findComponent(StickyNoteToolbar).props('count')).toBe(3)
+    expect(wrapper.findComponent(StickyNoteToolbar).props('archivedCount')).toBe(1)
+    expect(wrapper.findComponent(AppBackToTop).props('target')).toBeNull()
+    expect(wrapper.findComponent(VVirtualScroll).exists()).toBe(false)
     expect(mocks.listTags).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('便签 · 快速捕捉工作台')
     wrapper.unmount()
@@ -191,7 +219,7 @@ describe('StickyNotesView', () => {
       is_archived: false,
       ordering: '-is_pinned,position',
     })
-    expect(mocks.list).toHaveBeenCalledWith({
+    expect(mocks.listPage).toHaveBeenCalledWith({
       tag: null,
       search: '',
       is_archived: false,
@@ -199,7 +227,7 @@ describe('StickyNotesView', () => {
     })
     invalid.wrapper.unmount()
 
-    mocks.list.mockClear()
+    mocks.listPage.mockClear()
     const valid = await mountView(
       '/sticky-notes?tag=2&tag=1&search=维修&search=其他&archived=1&ordering=-updated_at',
     )
@@ -210,13 +238,110 @@ describe('StickyNotesView', () => {
       ordering: '-updated_at',
     })
     // 后端重排要求完整未归档集合，故标签与搜索只在本地过滤，请求不带这两个条件。
-    expect(mocks.list).toHaveBeenCalledWith({
+    expect(mocks.listPage).toHaveBeenCalledWith({
       tag: null,
       search: '',
       is_archived: true,
       ordering: '-updated_at',
     })
     valid.wrapper.unmount()
+  })
+
+  it('滚动到底逐页加载并报告继续、完成、加载中和失败状态', async () => {
+    const fixtures = copyStickyNoteFixtures()
+    const third = { ...at(fixtures, 2), is_archived: false }
+    mocks.listPage.mockResolvedValue(stickyPage([at(fixtures, 0)], '/sticky-notes/?page=2', 3))
+    mocks.listNext
+      .mockResolvedValueOnce(stickyPage([at(fixtures, 1)], '/sticky-notes/?page=3', 3))
+      .mockResolvedValueOnce(stickyPage([third], null, 3))
+    const { wrapper, store } = await mountView()
+    const infinite = wrapper.findComponent(VInfiniteScroll)
+    expect(infinite.props('loadMoreText')).toBe('加载更多')
+    expect(infinite.props('emptyText')).toBe('已加载全部便签')
+    expect(wrapper.find('[data-test="sticky-load-more-retry"]').text()).toBe('重试')
+
+    const continuing = vi.fn()
+    infinite.vm.$emit('load', { done: continuing })
+    await flushPromises()
+    expect(continuing).toHaveBeenCalledWith('ok')
+    expect(mocks.listNext).toHaveBeenNthCalledWith(1, '/sticky-notes/?page=2')
+    expect(masonryProps(wrapper).notes.map((note) => note.id)).toEqual([1, 2])
+
+    const complete = vi.fn()
+    infinite.vm.$emit('load', { done: complete })
+    await flushPromises()
+    expect(complete).toHaveBeenCalledWith('empty')
+    expect(masonryProps(wrapper).notes.map((note) => note.id)).toEqual([1, 2, 3])
+    expect(wrapper.text()).toContain('已加载全部便签')
+
+    const alreadyComplete = vi.fn()
+    infinite.vm.$emit('load', { done: alreadyComplete })
+    await flushPromises()
+    expect(alreadyComplete).toHaveBeenCalledWith('empty')
+    expect(mocks.listNext).toHaveBeenCalledTimes(2)
+
+    store.loadingMore = true
+    const loading = vi.fn()
+    infinite.vm.$emit('load', { done: loading })
+    await flushPromises()
+    expect(loading).toHaveBeenCalledWith('loading')
+    expect(mocks.listNext).toHaveBeenCalledTimes(2)
+
+    store.loadingMore = false
+    store.pagination.next = '/sticky-notes/?page=4'
+    mocks.listNext.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '续页失败', null),
+    )
+    const failed = vi.fn()
+    infinite.vm.$emit('load', { done: failed })
+    await flushPromises()
+    expect(failed).toHaveBeenCalledWith('error')
+    expect(store.pagination.next).toBe('/sticky-notes/?page=4')
+    wrapper.unmount()
+  })
+
+  it('本地筛选过滤整页时连续续页，不把有游标的空结果误判为空态', async () => {
+    const fixtures = copyStickyNoteFixtures()
+    const second = { ...at(fixtures, 1), title: '目标便签' }
+    const third = { ...at(fixtures, 2), title: '另一张', is_archived: false }
+    mocks.listPage.mockResolvedValue(stickyPage([at(fixtures, 0)], '/sticky-notes/?page=2', 3))
+    mocks.listNext
+      .mockResolvedValueOnce(stickyPage([third], '/sticky-notes/?page=3', 3))
+      .mockResolvedValueOnce(stickyPage([second], null, 3))
+    const { wrapper } = await mountView('/sticky-notes?search=目标')
+    expect(wrapper.find('.app-empty-state').exists()).toBe(false)
+    expect(wrapper.find('[data-test="sticky-notes-loading-more"]').exists()).toBe(true)
+
+    const done = vi.fn()
+    wrapper.findComponent(VInfiniteScroll).vm.$emit('load', { done })
+    await flushPromises()
+    expect(done).toHaveBeenCalledWith('empty')
+    expect(mocks.listNext).toHaveBeenCalledTimes(2)
+    expect(masonryProps(wrapper).notes.map((note) => note.id)).toEqual([2])
+    expect(wrapper.find('.app-empty-state').exists()).toBe(false)
+    expect(wrapper.findComponent(StickyNoteToolbar).props('count')).toBe(1)
+    expect(masonryProps(wrapper).sortable).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('归档详情区域复用无限滚动并使用服务端归档总数', async () => {
+    const fixtures = copyStickyNoteFixtures()
+    const first = at(fixtures, 2)
+    const second = { ...first, id: 4, title: '另一张归档' }
+    mocks.listPage.mockResolvedValue(stickyPage([first], '/sticky-notes/?archived=1&page=2', 2))
+    mocks.listNext.mockResolvedValueOnce(stickyPage([second], null, 2))
+    const { wrapper } = await mountView('/sticky-notes?archived=1')
+    const done = vi.fn()
+
+    wrapper.findComponent(VInfiniteScroll).vm.$emit('load', { done })
+    await flushPromises()
+    expect(done).toHaveBeenCalledWith('empty')
+    expect(wrapper.find('details[open]').exists()).toBe(true)
+    expect(masonryProps(wrapper).notes.map((note) => note.id)).toEqual([3, 4])
+    expect(masonryProps(wrapper).sortable).toBe(false)
+    expect(wrapper.findComponent(StickyNoteToolbar).props('count')).toBe(2)
+    expect(wrapper.findComponent(StickyNoteToolbar).props('archivedCount')).toBe(2)
+    wrapper.unmount()
   })
 
   it('工具条事件同步 query，清除恢复默认', async () => {
@@ -356,7 +481,7 @@ describe('StickyNotesView', () => {
 
   it('归档区域也转发卡片操作', async () => {
     const archivedNotes = [3, 4, 5].map((id) => ({ ...at(copyStickyNoteFixtures(), 2), id }))
-    mocks.list.mockResolvedValue(archivedNotes)
+    mocks.listPage.mockResolvedValue(stickyPage(archivedNotes))
     mocks.update.mockImplementation((id: number, patch: Partial<StickyNote>) =>
       Promise.resolve({
         ...required(
@@ -383,7 +508,7 @@ describe('StickyNotesView', () => {
   })
 
   it('标签筛选时禁用拖拽并给出可读提示', async () => {
-    mocks.list.mockResolvedValue([at(copyStickyNoteFixtures(), 0)])
+    mocks.listPage.mockResolvedValue(stickyPage([at(copyStickyNoteFixtures(), 0)]))
     const { wrapper } = await mountView('/sticky-notes?tag=1')
     expect(masonryProps(wrapper).sortable).toBe(false)
     expect(masonryProps(wrapper).hint).toContain('筛选状态下不可拖拽排序')
@@ -472,12 +597,12 @@ describe('StickyNotesView', () => {
   })
 
   it('空列表、筛选空态与清除动作分别呈现', async () => {
-    mocks.list.mockResolvedValueOnce([])
+    mocks.listPage.mockResolvedValueOnce(stickyPage([]))
     const empty = await mountView()
     expect(empty.wrapper.text()).toContain('还没有便签')
     empty.wrapper.unmount()
 
-    mocks.list.mockResolvedValue([at(copyStickyNoteFixtures(), 0)])
+    mocks.listPage.mockResolvedValue(stickyPage([at(copyStickyNoteFixtures(), 0)]))
     const filtered = await mountView('/sticky-notes?search=不匹配')
     expect(filtered.wrapper.text()).toContain('没有匹配的便签')
     await filtered.wrapper.find('.app-empty-state .v-btn').trigger('click')
@@ -488,7 +613,7 @@ describe('StickyNotesView', () => {
 
   it('首次失败显示错误并重试，未知错误文案有回退', async () => {
     const error = new ApiError('network', 'apiErrors.network', '网络失败', null)
-    mocks.list.mockRejectedValueOnce(error)
+    mocks.listPage.mockRejectedValueOnce(error)
     const { wrapper } = await mountView()
     expect(wrapper.text()).toContain('网络失败')
 
@@ -523,6 +648,8 @@ describe('StickyNotesView', () => {
           StickyNoteToolbar: true,
           StickyNoteMasonry: true,
           TagManageDialog: true,
+          // 瀑布流位于 v-infinite-scroll 默认插槽内，存根必须渲染插槽才能取到组件。
+          VInfiniteScroll: { template: '<div><slot /></div>' },
         },
       },
     })

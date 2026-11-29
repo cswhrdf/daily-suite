@@ -55,7 +55,7 @@ export type TodoQuery = Omit<
 
 export type TodoRangeQuery = Pick<TodoQuery, 'due_after' | 'due_before' | 'overdue' | 'ordering'>
 
-type PaginatedTodoList = Omit<components['schemas']['PaginatedTodoList'], 'results'> & {
+export type TodoPage = Omit<components['schemas']['PaginatedTodoList'], 'results'> & {
   results: Todo[]
 }
 
@@ -76,6 +76,9 @@ function queryParams(query: TodoQuery): Record<string, number | string> {
   if (query.parent_id !== undefined && query.parent_id !== null) {
     params['parent_id'] = query.parent_id
   }
+  if (query.group !== undefined) {
+    params['group'] = query.group
+  }
   if (query.due_after !== undefined) {
     params['due_after'] = query.due_after
   }
@@ -91,16 +94,43 @@ function queryParams(query: TodoQuery): Record<string, number | string> {
   return params
 }
 
+async function requestPage(url: string, query?: TodoQuery): Promise<TodoPage> {
+  const response =
+    query === undefined
+      ? await http.get<TodoPage>(url)
+      : await http.get<TodoPage>(url, { params: queryParams(query) })
+  return response.data
+}
+
+/** 只读取首页，供待办首屏增量加载使用。 */
+export async function listPage(query: TodoQuery = {}): Promise<TodoPage> {
+  try {
+    return await requestPage('/todos/', query)
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 跟随服务端返回的游标读取下一页，不重新拼接或覆盖查询参数。 */
+export async function listNext(url: string): Promise<TodoPage> {
+  try {
+    return await requestPage(url)
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
 async function fetchAll(query: TodoQuery): Promise<Todo[]> {
   const todos: Todo[] = []
   let nextPage: string | null = '/todos/'
   let firstPage = true
   while (nextPage !== null) {
-    const response: { data: PaginatedTodoList } = firstPage
-      ? await http.get<PaginatedTodoList>(nextPage, { params: queryParams(query) })
-      : await http.get<PaginatedTodoList>(nextPage)
-    todos.push(...response.data.results)
-    nextPage = response.data.next ?? null
+    // 显式标注：page 的类型会反向参与 nextPage 的收窄，省略注解将触发 TS7022 循环推断。
+    const page: TodoPage = firstPage
+      ? await requestPage(nextPage, query)
+      : await requestPage(nextPage)
+    todos.push(...page.results)
+    nextPage = page.next ?? null
     firstPage = false
   }
   return todos
