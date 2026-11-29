@@ -47,8 +47,19 @@ function updateColumn(status: TodoStatus, items: Todo[]): void {
   columns.value = { ...columns.value, [status]: items }
 }
 
-function onDragEnd(payload: TodoMovePayload): void {
-  emit('move', payload)
+/**
+ * 用目标列已同步的数据组装最终顺序。
+ *
+ * 子列的 `@end` 在源列触发，不能依赖它携带的顺序；而 `add` 事件先于 `end`
+ * 事件同步完成，此时 `columns[targetStatus]` 已是被拖入后的正确顺序。
+ * `includes` 作为防御兜底：目标列数据异常缺项时把被拖项补到末尾，避免漏项。
+ */
+function onDragEnd(payload: { todoId: number; targetStatus: TodoStatus }): void {
+  const orderedIds = columns.value[payload.targetStatus].map((todo) => todo.id)
+  if (!orderedIds.includes(payload.todoId)) {
+    orderedIds.push(payload.todoId)
+  }
+  emit('move', { ...payload, orderedIds })
 }
 
 function forwardStatus(id: number, status: TodoStatus): void {

@@ -6,14 +6,15 @@
 #     -> uv run ruff check .
 #     -> uv run ruff format . --check
 #     -> uv run mypy
-#     -> uv run pytest           （覆盖率 100% 门禁来自 pyproject.toml 的 addopts）
+#     -> uv run pytest --cov=config --cov=toolkit --cov-fail-under=100
 #     -> uv run pip-audit        （导出 uv.lock 的 requirements 后按 OSV 审计）
 #
 # 关键约束（改动前请先读）：
-#   1) 覆盖率门禁不要写成裸 `pytest --cov`：pyproject 的 addopts 已含
-#      `--cov=config --cov-fail-under=100`；再传裸 `--cov` 会把度量范围扩大到
-#      整个运行环境（含 site-packages），既慢又会让 100% 门禁失真。
-#      这里只追加 `--alluredir`。
+#   1) addopts 不再携带覆盖率参数（VS Code 测试面板与本地单测会继承 addopts，
+#      门槛会误判失败），因此 CI 必须显式传
+#      `--cov=config --cov=toolkit --cov-fail-under=100`；不要只传裸 `--cov`，
+#      那会把度量范围扩大到整个运行环境（含 site-packages），既慢又会让 100% 门禁失真。
+#      这里还需追加 `--alluredir`。
 #   2) config/settings/test.py 默认把数据库主机指向 127.0.0.1，所以 PG service
 #      必须发布 5432 端口（services 容器默认只在 docker 网络上，127.0.0.1 打不通）。
 #   3) base.py 里 DJANGO_SECRET_KEY / DJANGO_ALLOWED_HOSTS / DJANGO_CSRF_TRUSTED_ORIGINS /
@@ -115,7 +116,7 @@ jobs:
         run: uv run mypy
 
       - name: pytest（覆盖率 100% 门禁 + Allure 结果）
-        run: uv run pytest --alluredir=allure-results --clean-alluredir
+        run: uv run pytest --cov=config --cov=toolkit --cov-fail-under=100 --alluredir=allure-results --clean-alluredir
 
       - name: 上传 Allure 结果
         if: always()

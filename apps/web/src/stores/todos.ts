@@ -516,32 +516,48 @@ export const useTodosStore = defineStore('todos', () => {
       return false
     }
     mutationPendingIds.value.add(key)
+    // 后端删除父任务会级联删除子任务，乐观阶段同步剔除父任务与全部已加载子任务。
+    const removedTodos = [
+      previous,
+      ...Object.values(itemsById.value).filter((todo) => todo.parent_id === id),
+    ]
+    const removedKeys = removedTodos.map((todo) => entityKey(todo.id))
+    const isRemoved = (itemId: string): boolean => removedKeys.includes(itemId)
+    const previousItems = { ...itemsById.value }
     const previousIds = [...ids.value]
-    const previousListGroupIds = listGroupIds.value
+    const previousListGroupIds = { ...listGroupIds.value }
     itemsById.value = Object.fromEntries(
-      Object.entries(itemsById.value).filter(([itemId]) => itemId !== key),
+      Object.entries(itemsById.value).filter(([itemId]) => !isRemoved(itemId)),
     )
-    ids.value = ids.value.filter((itemId) => itemId !== key)
+    ids.value = ids.value.filter((itemId) => !isRemoved(itemId))
     listGroupIds.value = {
-      today: listGroupIds.value.today.filter((itemId) => itemId !== key),
-      week: listGroupIds.value.week.filter((itemId) => itemId !== key),
-      inbox: listGroupIds.value.inbox.filter((itemId) => itemId !== key),
-      later: listGroupIds.value.later.filter((itemId) => itemId !== key),
+      today: listGroupIds.value.today.filter((itemId) => !isRemoved(itemId)),
+      week: listGroupIds.value.week.filter((itemId) => !isRemoved(itemId)),
+      inbox: listGroupIds.value.inbox.filter((itemId) => !isRemoved(itemId)),
+      later: listGroupIds.value.later.filter((itemId) => !isRemoved(itemId)),
     }
     try {
       await removeTodo(id)
+      for (const todo of removedTodos) {
+        boardPagination.value[todo.status].count = Math.max(
+          0,
+          boardPagination.value[todo.status].count - 1,
+        )
+      }
       for (const group of TODO_TIME_GROUPS) {
-        if (previousListGroupIds[group].includes(key)) {
-          listPagination.value[group].count = Math.max(0, listPagination.value[group].count - 1)
+        const removedInGroup = removedKeys.filter((itemId) =>
+          previousListGroupIds[group].includes(itemId),
+        ).length
+        if (removedInGroup > 0) {
+          listPagination.value[group].count = Math.max(
+            0,
+            listPagination.value[group].count - removedInGroup,
+          )
         }
       }
-      boardPagination.value[previous.status].count = Math.max(
-        0,
-        boardPagination.value[previous.status].count - 1,
-      )
       return true
     } catch (error: unknown) {
-      itemsById.value = { ...itemsById.value, [key]: previous }
+      itemsById.value = previousItems
       ids.value = previousIds
       listGroupIds.value = previousListGroupIds
       throw error

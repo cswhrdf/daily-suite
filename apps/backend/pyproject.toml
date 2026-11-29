@@ -108,9 +108,11 @@ bandit = "bandit"
 DJANGO_SETTINGS_MODULE = "config.settings.test"
 pythonpath = ["."]
 testpaths = ["tests"]
-# 覆盖率随测试一起跑，低于 100% 直接判失败。
-# 度量范围同时覆盖 config（配置/认证）与 toolkit（业务应用）。
-addopts = "-ra --cov=config --cov=toolkit --cov-fail-under=100"
+# 覆盖率不放进 addopts：VS Code 测试面板与本地跑单个/子集测试都会带上 addopts，
+# `--cov-fail-under=100` 会让未跑满全量的用例被覆盖率门槛误判失败。
+# 覆盖率门禁由 CI 与门禁命令显式传参：
+# `uv run pytest --cov=config --cov=toolkit --cov-fail-under=100`。
+addopts = "-ra"
 
 # ---------- uv 包索引 ----------
 # 不显式声明 [[tool.uv.index]]：uv 默认即使用官方 PyPI（https://pypi.org/simple），

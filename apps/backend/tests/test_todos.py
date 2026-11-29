@@ -1,4 +1,4 @@
-"""待办接口测试：CRUD、跨用户隔离、子任务约束、过滤排序、移动与删除策略。"""
+"""待办接口测试：CRUD、跨用户隔离、子任务约束、过滤排序、移动与级联删除策略。"""
 
 from __future__ import annotations
 
@@ -540,15 +540,14 @@ def test_delete_todo_returns_204(auth_client: APIClient, auth_user: User) -> Non
 
 
 @pytest.mark.django_db
-def test_delete_todo_with_subtasks_is_rejected(auth_client: APIClient, auth_user: User) -> None:
+def test_delete_todo_with_subtasks_cascades(auth_client: APIClient, auth_user: User) -> None:
     parent = create_todo(auth_user, title="父任务")
-    create_todo(auth_user, title="子任务", position=1, parent=parent)
+    child = create_todo(auth_user, title="子任务", position=1, parent=parent)
 
     response = auth_client.delete(reverse("todo-detail", args=[parent.pk]))
 
-    assert response.status_code == 400
-    assert response.json() == {"detail": "该待办存在子任务，请先处理子任务再删除。"}
-    assert Todo.objects.filter(pk=parent.pk).exists()
+    assert response.status_code == 204
+    assert not Todo.objects.filter(pk__in=[parent.pk, child.pk]).exists()
 
 
 @pytest.mark.django_db

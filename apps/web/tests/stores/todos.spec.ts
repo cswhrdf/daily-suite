@@ -572,15 +572,48 @@ describe('todos store', () => {
     mocks.remove.mockReturnValueOnce(request.promise)
     const removing = store.remove(1)
     expect(store.byId(1)).toBeUndefined()
+    expect(store.byId(11)).toBeUndefined()
+    expect(store.byId(12)).toBeUndefined()
     await expect(store.remove(1)).resolves.toBe(false)
     await expect(store.remove(999)).resolves.toBe(false)
     request.reject(apiError('删除失败'))
     await expect(removing).rejects.toMatchObject({ message: '删除失败' })
     expect(store.ids[0]).toBe('1')
+    expect(store.byId(11)).toBeDefined()
+    expect(store.byId(12)).toBeDefined()
 
     mocks.remove.mockResolvedValueOnce(undefined)
     await expect(store.remove(1)).resolves.toBe(true)
-    expect(store.boardPagination.pending.count).toBe(2)
+    // 删除 1 会级联删除子任务 12（pending）与 11（done），各状态列计数都要递减。
+    expect(store.boardPagination.pending.count).toBe(1)
+    expect(store.boardPagination.done.count).toBe(1)
+    expect(store.byId(11)).toBeUndefined()
+    expect(store.byId(12)).toBeUndefined()
+    expect(store.ids).not.toContain('11')
+    expect(store.ids).not.toContain('12')
+  })
+
+  it('级联删除父任务时清理子任务索引，失败时子任务一并恢复', async () => {
+    const store = await loadedStore()
+    const previousItems = { ...store.itemsById }
+    const previousIds = [...store.ids]
+    mocks.remove.mockRejectedValueOnce(apiError('删除失败'))
+
+    await expect(store.remove(1)).rejects.toMatchObject({ message: '删除失败' })
+    expect(store.itemsById).toEqual(previousItems)
+    expect(store.ids).toEqual(previousIds)
+    expect(store.subtasksOf(1).map((todo) => todo.id)).toEqual([11, 12])
+
+    mocks.remove.mockResolvedValueOnce(undefined)
+    await expect(store.remove(1)).resolves.toBe(true)
+    expect(store.itemsById['1']).toBeUndefined()
+    expect(store.itemsById['11']).toBeUndefined()
+    expect(store.itemsById['12']).toBeUndefined()
+    expect(store.ids).not.toContain('1')
+    expect(store.ids).not.toContain('11')
+    expect(store.ids).not.toContain('12')
+    expect(store.subtasksOf(1)).toEqual([])
+    expect(store.mutationPendingIds.size).toBe(0)
   })
 
   it('列表四分组删除时同步剔除各自分组索引并递减分页总数', async () => {

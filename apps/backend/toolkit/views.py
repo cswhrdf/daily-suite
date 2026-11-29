@@ -272,13 +272,6 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
             )
         super().perform_update(serializer)
 
-    def perform_destroy(self, instance: Todo) -> None:
-        """删除待办；存在子任务时拒绝删除，要求先处理子任务。"""
-        if instance.subtasks.exists():
-            msg = "该待办存在子任务，请先处理子任务再删除。"
-            raise serializers.ValidationError({"detail": msg})
-        instance.delete()
-
     @extend_schema(
         request=TodoMoveSerializer,
         responses=TodoSerializer(many=True),

@@ -7,7 +7,6 @@ import { TODO_STATUSES, type Todo, type TodoStatus } from '@/api/todos'
 import AppBackToTop from '@/components/shared/AppBackToTop.vue'
 import AppSkeleton from '@/components/shared/AppSkeleton.vue'
 import TodoListItem from '@/components/todos/TodoListItem.vue'
-import type { TodoMovePayload } from '@/types/todo'
 
 const props = withDefaults(
   defineProps<{
@@ -29,7 +28,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   create: [status: TodoStatus]
-  dragEnd: [payload: TodoMovePayload]
+  dragEnd: [payload: { todoId: number; targetStatus: TodoStatus }]
   edit: [todo: Todo]
   status: [id: number, status: TodoStatus]
   'update:items': [items: Todo[]]
@@ -94,12 +93,13 @@ function updateItems(items: Todo[]): void {
 }
 
 /**
- * 按本列最新数据收集完整待办 id。
+ * 只上报被拖待办与目标状态，落点顺序交给父组件组装。
  *
- * 受控模式下同列拖拽时 `@end` 触发时 DOM 可能还没按新顺序重渲染，
- * 读 DOM 会拿到拖动前的旧顺序；而 `@update:model-value` 已先于 `@end`
- * 把新顺序写入 `draggableItems`，因此这里以组件状态为准。
- * 若拖入项尚未出现在本列数据中，则补到末尾，保证不会漏项。
+ * vue-draggable-plus 的 `@end` 事件在拖拽发起的**源列**实例上触发（Sortable
+ * 的 `end` 事件中 `sortable` 指向源实例），因此此处读到的 `draggableItems`
+ * 是源列数据，用它拼 orderedIds 会让跨列拖拽永远落到目标列末尾。
+ * 目标列的正确顺序已由 `add` 事件经 `@update:model-value` 同步到父组件的
+ * 对应列数据，故这里仅做来源校验并转发，顺序由父组件用目标列数据组装。
  */
 function finishMove(event: DragEndEvent): void {
   const todoId = Number(event.item.dataset['todoId'])
@@ -110,11 +110,7 @@ function finishMove(event: DragEndEvent): void {
   if (!Number.isInteger(todoId) || todoId <= 0 || targetStatus === null) {
     return
   }
-  const orderedIds = draggableItems.value.map((todo) => todo.id)
-  if (!orderedIds.includes(todoId)) {
-    orderedIds.push(todoId)
-  }
-  emit('dragEnd', { todoId, targetStatus, orderedIds })
+  emit('dragEnd', { todoId, targetStatus })
 }
 
 function forwardStatus(id: number, status: TodoStatus): void {
