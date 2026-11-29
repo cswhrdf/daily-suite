@@ -1,5 +1,7 @@
 import { toApiError } from '@/api/errors'
 import http from '@/api/http'
+import { fetchAllPages } from '@/api/pagination'
+import { compactParams } from '@/api/params'
 import type { components } from '@/api/schema'
 
 // 类型直接取自 OpenAPI 生成结果，避免手写 DTO 与后端契约漂移。
@@ -49,18 +51,13 @@ export type ConvertStickyNoteResult = Omit<
   readonly todo: ConvertedTodo
 }
 
-function queryParams(filters: StickyNoteFilters): Record<string, number | string> {
-  const params: Record<string, number | string> = {
+function queryParams(filters: StickyNoteFilters): Record<string, string | number | boolean> {
+  return compactParams({
     is_archived: String(filters.is_archived),
     ordering: filters.ordering,
-  }
-  if (filters.tag !== null) {
-    params['tag'] = filters.tag
-  }
-  if (filters.search.trim() !== '') {
-    params['search'] = filters.search.trim()
-  }
-  return params
+    tag: filters.tag,
+    search: filters.search.trim() === '' ? undefined : filters.search.trim(),
+  })
 }
 
 async function requestPage(url: string, filters?: StickyNoteFilters): Promise<StickyNotePage> {
@@ -89,20 +86,10 @@ export async function listNext(url: string): Promise<StickyNotePage> {
   }
 }
 
-async function fetchAll(filters: StickyNoteFilters): Promise<StickyNote[]> {
-  const notes: StickyNote[] = []
-  let nextPage: string | null = '/sticky-notes/'
-  let firstPage = true
-  while (nextPage !== null) {
-    // 显式标注：page 的类型会反向参与 nextPage 的收窄，省略注解将触发 TS7022 循环推断。
-    const page: StickyNotePage = firstPage
-      ? await requestPage(nextPage, filters)
-      : await requestPage(nextPage)
-    notes.push(...page.results)
-    nextPage = page.next ?? null
-    firstPage = false
-  }
-  return notes
+function fetchAll(filters: StickyNoteFilters): Promise<StickyNote[]> {
+  return fetchAllPages<StickyNote>('/sticky-notes/', (url, first) =>
+    first ? requestPage(url, filters) : requestPage(url),
+  )
 }
 
 /** 获取筛选后的全部便签，自动跟随分页游标，供重排前补齐全集。 */

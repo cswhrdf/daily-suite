@@ -1,10 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { VSkeletonLoader, VSnackbar } from 'vuetify/components'
+import { VSkeletonLoader, VAlert, VSnackbar } from 'vuetify/components'
 
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
+import AppInlineError from '@/components/shared/AppInlineError.vue'
 import AppSkeleton from '@/components/shared/AppSkeleton.vue'
 import GlobalSnackbar from '@/components/shared/GlobalSnackbar.vue'
 import { useSnackbar, useSnackbarState } from '@/composables/useSnackbar'
@@ -55,6 +56,29 @@ describe('共享状态组件', () => {
     expect(skeleton.props('type')).toBe('article')
     expect(skeleton.attributes('role')).toBe('progressbar')
     expect(skeleton.attributes('aria-label')).toBe('正在加载…')
+  })
+
+  it('AppInlineError 展示错误文案并发出重试与关闭事件', async () => {
+    const wrapper = mount(AppInlineError, {
+      props: { closable: true, message: '刷新失败，请稍后重试。' },
+    })
+
+    expect(wrapper.text()).toContain('刷新失败，请稍后重试。')
+    expect(wrapper.text()).toContain('重试')
+    await wrapper.find('.v-btn').trigger('click')
+    expect(wrapper.emitted('retry')).toEqual([[]])
+
+    wrapper.findComponent(VAlert).vm.$emit('click:close')
+    expect(wrapper.emitted('close')).toEqual([[]])
+  })
+
+  it('AppInlineError 关闭重试入口时只保留错误文案', () => {
+    const wrapper = mount(AppInlineError, {
+      props: { message: '仅提示错误', retry: false },
+    })
+
+    expect(wrapper.text()).toContain('仅提示错误')
+    expect(wrapper.find('.v-btn').exists()).toBe(false)
   })
 })
 

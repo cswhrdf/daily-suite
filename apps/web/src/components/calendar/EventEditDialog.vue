@@ -5,6 +5,8 @@ import { useDisplay } from 'vuetify'
 
 import type { Event, EventInput } from '@/api/events'
 import type { Tag } from '@/api/tags'
+import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
+import { useDirtyGuard, useSnapshotDirty } from '@/composables/useDirtyGuard'
 import {
   fromDateInput,
   fromDateInputPlusDays,
@@ -34,8 +36,6 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
 const deleteOpen = ref(false)
-const discardOpen = ref(false)
-const initialSnapshot = ref('')
 const form = reactive({
   title: '',
   description: '',
@@ -46,19 +46,6 @@ const form = reactive({
   tagIds: [] as number[],
 })
 const errors = reactive({ title: '', startsAt: '', endsAt: '' })
-const visible = computed({
-  get: () => props.modelValue,
-  set: (value: boolean) => {
-    if (props.saving || props.deleting) {
-      return
-    }
-    if (!value && isDirty.value) {
-      discardOpen.value = true
-      return
-    }
-    emit('update:modelValue', value)
-  },
-})
 const dialogTitle = computed(() =>
   t(props.event === null ? 'calendar.edit.createTitle' : 'calendar.edit.title'),
 )
@@ -75,9 +62,16 @@ function formSnapshot(): string {
   })
 }
 
-const isDirty = computed(
-  () => initialSnapshot.value !== '' && formSnapshot() !== initialSnapshot.value,
-)
+const { isDirty, resetBaseline } = useSnapshotDirty(formSnapshot)
+const busy = computed(() => props.saving || props.deleting)
+const { discardOpen, visible, requestClose, cancelDiscard, confirmDiscard } = useDirtyGuard({
+  isOpen: () => props.modelValue,
+  isDirty: () => isDirty.value,
+  isBusy: () => busy.value,
+  onChange: (value) => {
+    emit('update:modelValue', value)
+  },
+})
 
 function defaultStart(): Date {
   if (props.initialDate.includes('T')) {
@@ -107,7 +101,7 @@ function resetForm(): void {
   errors.endsAt = ''
   deleteOpen.value = false
   discardOpen.value = false
-  initialSnapshot.value = formSnapshot()
+  resetBaseline()
 }
 
 watch(() => [props.modelValue, props.event, props.initialDate] as const, resetForm, {
@@ -149,17 +143,14 @@ function validate(): boolean {
   return errors.title === '' && errors.startsAt === '' && errors.endsAt === ''
 }
 
-function requestClose(): void {
-  visible.value = false
+function cancelRemove(): void {
+  deleteOpen.value = false
 }
 
-function cancelDiscard(): void {
-  discardOpen.value = false
-}
-
-function confirmDiscard(): void {
-  discardOpen.value = false
-  emit('update:modelValue', false)
+function confirmRemove(): void {
+  if (props.event !== null) {
+    emit('remove', props.event.id)
+  }
 }
 
 function submit(): void {
@@ -299,44 +290,29 @@ defineExpose({ cancelDiscard, changeAllDay, confirmDiscard, isDirty, requestClos
     </v-card>
   </v-dialog>
 
-  <v-dialog v-model="deleteOpen" max-width="440">
-    <v-card rounded="lg">
-      <v-card-title>{{ t('calendar.edit.deleteTitle') }}</v-card-title>
-      <v-card-text>{{
-        t('calendar.edit.deleteMessage', { title: event?.title ?? '' })
-      }}</v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn :disabled="deleting" @click="deleteOpen = false">
-          {{ t('calendar.edit.deleteCancel') }}
-        </v-btn>
-        <v-btn
-          color="error"
-          data-test="event-delete-confirm"
-          :loading="deleting"
-          @click="event && emit('remove', event.id)"
-        >
-          {{ t('calendar.edit.deleteConfirm') }}
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+  <app-confirm-dialog
+    v-model="deleteOpen"
+    :cancel-text="t('calendar.edit.deleteCancel')"
+    confirm-data-test="event-delete-confirm"
+    :confirm-text="t('calendar.edit.deleteConfirm')"
+    :loading="deleting"
+    :message="t('calendar.edit.deleteMessage', { title: event?.title ?? '' })"
+    :title="t('calendar.edit.deleteTitle')"
+    @cancel="cancelRemove"
+    @confirm="confirmRemove"
+  />
 
-  <v-dialog v-model="discardOpen" max-width="440">
-    <v-card rounded="lg">
-      <v-card-title>{{ t('calendar.edit.discardTitle') }}</v-card-title>
-      <v-card-text>{{ t('calendar.edit.discardMessage') }}</v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn data-test="event-discard-cancel" variant="text" @click="cancelDiscard">
-          {{ t('calendar.edit.keepEditing') }}
-        </v-btn>
-        <v-btn color="error" data-test="event-discard-confirm" @click="confirmDiscard">
-          {{ t('calendar.edit.discard') }}
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+  <app-confirm-dialog
+    v-model="discardOpen"
+    cancel-data-test="event-discard-cancel"
+    :cancel-text="t('calendar.edit.keepEditing')"
+    confirm-data-test="event-discard-confirm"
+    :confirm-text="t('calendar.edit.discard')"
+    :message="t('calendar.edit.discardMessage')"
+    :title="t('calendar.edit.discardTitle')"
+    @cancel="cancelDiscard"
+    @confirm="confirmDiscard"
+  />
 </template>
 
 <style scoped>

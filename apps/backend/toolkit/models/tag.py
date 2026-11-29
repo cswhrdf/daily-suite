@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
-from django.conf import settings
 from django.db import models
+
+from toolkit.models.base import OwnedModel, owner_field
 
 # 受控色板：后端为权威定义，前端镜像同一组值，新增颜色必须两端同步。
 TAG_COLOR_CHOICES: tuple[str, ...] = (
@@ -22,22 +23,15 @@ TAG_COLOR_CHOICES: tuple[str, ...] = (
 )
 
 
-class Tag(models.Model):
+class Tag(OwnedModel):
     """用户私有的全局标签。
 
     手写 ``__str__`` 以便在 admin、日志与调试输出中直接看到标签名称。
     """
 
-    owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="tags",
-        verbose_name="所属用户",
-    )
+    owner = owner_field(related_name="tags")
     name = models.CharField(max_length=50, verbose_name="名称")
     color = models.CharField(max_length=7, verbose_name="颜色")
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
-    updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
 
     class Meta:
         """模型元信息：同一用户名下标签不重名，并为归属字段建索引。"""

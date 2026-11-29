@@ -8,8 +8,9 @@
 
 from __future__ import annotations
 
-from django.conf import settings
 from django.db import models
+
+from toolkit.models.base import OwnedModel, owner_field
 
 # 受控色板：取自设计稿的语义色（主色蓝、辅助橙、成功绿、警告棕、错误红），
 # ``info`` 与 ``primary`` 同值故不重复列出。后端为权威定义，
@@ -35,19 +36,14 @@ EVENT_COLOR_OPTIONS: tuple[tuple[str, str], ...] = tuple(
 EVENT_UNTITLED = "未命名日程"
 
 
-class Event(models.Model):
+class Event(OwnedModel):
     """用户私有的日程事件。
 
     ``all_day`` 只标记展示形态：无论是否全天，``starts_at``/``ends_at`` 都是
     带时区的具体时刻，范围查询与相交判断无需再按展示形态分支。
     """
 
-    owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="events",
-        verbose_name="所属用户",
-    )
+    owner = owner_field(related_name="events")
     title = models.CharField(max_length=200, verbose_name="标题")
     description = models.TextField(blank=True, default="", verbose_name="描述")
     location = models.CharField(max_length=200, blank=True, default="", verbose_name="地点")
@@ -66,8 +62,6 @@ class Event(models.Model):
         related_name="events",
         verbose_name="标签",
     )
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
-    updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
 
     class Meta:
         """模型元信息：列表与范围查询固定按用户 + 开始时间过滤。"""

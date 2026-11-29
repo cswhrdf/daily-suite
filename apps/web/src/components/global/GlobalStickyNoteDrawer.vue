@@ -15,6 +15,7 @@ import type {
 import AppBackToTop from '@/components/shared/AppBackToTop.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
+import AppInlineError from '@/components/shared/AppInlineError.vue'
 import AppSkeleton from '@/components/shared/AppSkeleton.vue'
 import ConvertStickyNoteDialog from '@/components/sticky-notes/ConvertStickyNoteDialog.vue'
 import StickyNoteDrawerItem from '@/components/sticky-notes/StickyNoteDrawerItem.vue'
@@ -22,6 +23,7 @@ import StickyNoteEditDialog from '@/components/sticky-notes/StickyNoteEditDialog
 import StickyNoteQuickAdd from '@/components/sticky-notes/StickyNoteQuickAdd.vue'
 import StickyNoteToolbar from '@/components/sticky-notes/StickyNoteToolbar.vue'
 import TagManageDialog from '@/components/tags/TagManageDialog.vue'
+import { useInitialStates, useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { DEFAULT_STICKY_NOTE_FILTERS, useStickyNotesStore } from '@/stores/stickyNotes'
 import { useTagsStore } from '@/stores/tags'
@@ -51,10 +53,11 @@ const convertSource = ref<StickyNote | null>(null)
 const editingNote = computed(() =>
   store.editingId === null ? undefined : store.byId(store.editingId),
 )
-const initialLoading = computed(
-  () => store.listRequest.status === 'loading' && store.ordered.length === 0,
+const { failed: initialError, loading: initialLoading } = useInitialStates(
+  () => store.listRequest,
+  () => store.ordered.length > 0,
 )
-const initialError = computed(() => store.listRequest.error !== null && store.ordered.length === 0)
+const { execute } = useSafeExecute()
 const visibleCount = computed(() =>
   store.filters.tag === null && store.filters.search.trim() === ''
     ? store.pagination.count
@@ -71,19 +74,11 @@ function focusQuickAdd(): void {
 }
 
 async function loadNotes(filters: StickyNoteFilters = store.filters): Promise<void> {
-  try {
-    await store.fetchList(filters)
-  } catch {
-    // 请求错误由抽屉错误态和重试按钮呈现。
-  }
+  await execute(() => store.fetchList(filters))
 }
 
 async function loadTags(): Promise<void> {
-  try {
-    await tagsStore.fetchAll()
-  } catch {
-    // 标签请求失败不阻塞便签主列表。
-  }
+  await execute(() => tagsStore.fetchAll())
 }
 
 function openDrawer(): void {
@@ -355,19 +350,13 @@ onBeforeUnmount(() => {
           data-test="sticky-notes-refreshing"
           indeterminate
         />
-        <v-alert
+        <app-inline-error
           v-if="store.listRequest.error !== null && !initialError"
-          color="error"
           density="compact"
-          :text="store.listRequest.error.message"
-          variant="tonal"
-        >
-          <template #append>
-            <v-btn color="error" size="small" variant="text" @click="loadNotes()">
-              {{ t('state.retry') }}
-            </v-btn>
-          </template>
-        </v-alert>
+          :message="store.listRequest.error.message"
+          retry-color="error"
+          @retry="loadNotes()"
+        />
 
         <div
           ref="listRegion"

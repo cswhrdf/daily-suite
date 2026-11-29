@@ -6,8 +6,9 @@
 
 from __future__ import annotations
 
-from django.conf import settings
 from django.db import models
+
+from toolkit.models.base import OwnedModel, owner_field
 
 # 状态取值与展示名：``pending`` 新建待办默认态，``done`` 表示已完成。
 TODO_STATUS_CHOICES: tuple[tuple[str, str], ...] = (
@@ -27,19 +28,14 @@ TODO_PRIORITY_CHOICES: tuple[tuple[str, str], ...] = (
 TODO_PRIORITY_MEDIUM = "medium"
 
 
-class Todo(models.Model):
+class Todo(OwnedModel):
     """用户私有的待办。
 
     ``parent`` 用于一层子任务，层级约束由后续迭代在序列化器层落实；
     ``source_sticky_note`` 记录便签转待办的来源，来源便签被删除时置空而不级联删除。
     """
 
-    owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="todos",
-        verbose_name="所属用户",
-    )
+    owner = owner_field(related_name="todos")
     title = models.CharField(max_length=200, verbose_name="标题")
     description = models.TextField(blank=True, default="", verbose_name="描述")
     status = models.CharField(
@@ -85,8 +81,6 @@ class Todo(models.Model):
         related_name="todos",
         verbose_name="标签",
     )
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
-    updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
 
     class Meta:
         """模型元信息：状态列表与截止时间提醒都按用户聚合查询。"""

@@ -1,5 +1,6 @@
 import { toApiError } from '@/api/errors'
 import http from '@/api/http'
+import { fetchAllPages } from '@/api/pagination'
 import type { components } from '@/api/schema'
 
 // 类型直接取自 OpenAPI 生成结果，避免手写 DTO 与后端契约漂移。
@@ -13,15 +14,10 @@ type TagListResponse = components['schemas']['PaginatedTagList']
 /** 获取当前用户的全部标签，顺序由后端默认排序与分页游标决定。 */
 export async function list(): Promise<Tag[]> {
   try {
-    const tags: Tag[] = []
-    let nextPage: string | null = '/tags/'
-    while (nextPage !== null) {
-      const response = await http.get<TagListResponse>(nextPage)
-      const data: TagListResponse = response.data
-      tags.push(...data.results)
-      nextPage = data.next ?? null
-    }
-    return tags
+    return await fetchAllPages<Tag>('/tags/', async (url) => {
+      const response = await http.get<TagListResponse>(url)
+      return response.data
+    })
   } catch (error: unknown) {
     throw toApiError(error)
   }

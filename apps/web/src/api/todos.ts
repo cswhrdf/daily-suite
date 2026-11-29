@@ -1,5 +1,7 @@
 import { toApiError } from '@/api/errors'
 import http from '@/api/http'
+import { fetchAllPages } from '@/api/pagination'
+import { compactParams } from '@/api/params'
 import type { components, operations } from '@/api/schema'
 
 // 类型直接取自 OpenAPI 生成结果，避免手写 DTO 与后端契约漂移。
@@ -59,39 +61,20 @@ export type TodoPage = Omit<components['schemas']['PaginatedTodoList'], 'results
   results: Todo[]
 }
 
-function queryParams(query: TodoQuery): Record<string, number | string> {
-  const params: Record<string, number | string> = {}
-  if (query.tag !== undefined && query.tag !== null) {
-    params['tag'] = query.tag
-  }
-  if (query.search !== undefined && query.search.trim() !== '') {
-    params['search'] = query.search.trim()
-  }
-  if (query.status !== undefined && query.status !== null) {
-    params['status'] = query.status
-  }
-  if (query.priority !== undefined && query.priority !== null) {
-    params['priority'] = query.priority
-  }
-  if (query.parent_id !== undefined && query.parent_id !== null) {
-    params['parent_id'] = query.parent_id
-  }
-  if (query.group !== undefined) {
-    params['group'] = query.group
-  }
-  if (query.due_after !== undefined) {
-    params['due_after'] = query.due_after
-  }
-  if (query.due_before !== undefined) {
-    params['due_before'] = query.due_before
-  }
-  if (query.overdue !== undefined) {
-    params['overdue'] = String(query.overdue)
-  }
-  if (query.ordering !== undefined) {
-    params['ordering'] = query.ordering
-  }
-  return params
+function queryParams(query: TodoQuery): Record<string, string | number | boolean> {
+  return compactParams({
+    tag: query.tag,
+    search:
+      query.search === undefined || query.search.trim() === '' ? undefined : query.search.trim(),
+    status: query.status,
+    priority: query.priority,
+    parent_id: query.parent_id,
+    group: query.group,
+    due_after: query.due_after,
+    due_before: query.due_before,
+    overdue: query.overdue === undefined ? undefined : String(query.overdue),
+    ordering: query.ordering,
+  })
 }
 
 async function requestPage(url: string, query?: TodoQuery): Promise<TodoPage> {
@@ -120,20 +103,10 @@ export async function listNext(url: string): Promise<TodoPage> {
   }
 }
 
-async function fetchAll(query: TodoQuery): Promise<Todo[]> {
-  const todos: Todo[] = []
-  let nextPage: string | null = '/todos/'
-  let firstPage = true
-  while (nextPage !== null) {
-    // 显式标注：page 的类型会反向参与 nextPage 的收窄，省略注解将触发 TS7022 循环推断。
-    const page: TodoPage = firstPage
-      ? await requestPage(nextPage, query)
-      : await requestPage(nextPage)
-    todos.push(...page.results)
-    nextPage = page.next ?? null
-    firstPage = false
-  }
-  return todos
+function fetchAll(query: TodoQuery): Promise<Todo[]> {
+  return fetchAllPages<Todo>('/todos/', (url, first) =>
+    first ? requestPage(url, query) : requestPage(url),
+  )
 }
 
 /** 获取筛选后的全部待办，并自动跟随分页游标。 */

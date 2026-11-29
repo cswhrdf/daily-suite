@@ -12,7 +12,9 @@ import TodayEventTimeline from '@/components/dashboard/TodayEventTimeline.vue'
 import TodayTodoPanel from '@/components/dashboard/TodayTodoPanel.vue'
 import GlobalSearchDialog from '@/components/global/GlobalSearchDialog.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
+import AppInlineError from '@/components/shared/AppInlineError.vue'
 import AppSkeleton from '@/components/shared/AppSkeleton.vue'
+import { useInitialStates, useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useDashboardStore } from '@/stores/dashboard'
 import { useTodosStore } from '@/stores/todos'
@@ -28,19 +30,18 @@ const todosStore = useTodosStore()
 const snackbar = useSnackbar()
 const searchOpen = ref(false)
 const currentMonth = computed(() => dashboard.miniCalendarMonth)
-const initialLoading = computed(
-  () => dashboard.request.status === 'loading' && !dashboard.hasCachedContent,
+const { error: initialError, loading: initialLoading } = useInitialStates(
+  () => dashboard.request,
+  () => dashboard.hasCachedContent,
 )
-const initialError = computed(() => (!dashboard.hasCachedContent ? dashboard.request.error : null))
+const { execute } = useSafeExecute()
 
 async function loadDashboard(): Promise<void> {
-  try {
-    await dashboard.fetchDashboard({
+  await execute(() =>
+    dashboard.fetchDashboard({
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    })
-  } catch {
-    // 页面错误态保留重试入口，缓存面板继续展示上次成功的数据。
-  }
+    }),
+  )
 }
 
 async function toggleTodo(todo: Todo, completed: boolean): Promise<void> {
@@ -106,19 +107,13 @@ onMounted(() => {
       :message="initialError.message"
       @retry="loadDashboard()"
     />
-    <v-alert
+    <app-inline-error
       v-else-if="dashboard.request.error !== null"
       class="home-dashboard-error"
-      color="error"
-      :text="dashboard.request.error.message"
-      variant="tonal"
-    >
-      <template #append>
-        <v-btn color="error" size="small" variant="text" @click="loadDashboard()">
-          {{ t('state.retry') }}
-        </v-btn>
-      </template>
-    </v-alert>
+      :message="dashboard.request.error.message"
+      retry-color="error"
+      @retry="loadDashboard()"
+    />
 
     <v-row v-if="initialLoading" class="home-dashboard-grid" data-test="dashboard-loading">
       <v-col cols="12" lg="8" xl="9">

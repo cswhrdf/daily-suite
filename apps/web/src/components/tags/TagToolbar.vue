@@ -3,8 +3,10 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { Tag } from '@/api/tags'
+import AppInlineError from '@/components/shared/AppInlineError.vue'
 import TagFilterMenu from '@/components/tags/TagFilterMenu.vue'
 import TagManageDialog from '@/components/tags/TagManageDialog.vue'
+import { useSafeExecute } from '@/composables/useInitialStates'
 import { useTagsStore } from '@/stores/tags'
 
 const props = defineProps<{
@@ -17,14 +19,11 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const tagsStore = useTagsStore()
+const { execute } = useSafeExecute()
 const manageOpen = ref(false)
 
 async function loadTags(): Promise<void> {
-  try {
-    await tagsStore.fetchAll()
-  } catch {
-    // 工具条保留重试入口，具体错误由统一请求状态提供。
-  }
+  await execute(() => tagsStore.fetchAll())
 }
 
 function onRemoved(id: Tag['id']): void {
@@ -60,18 +59,13 @@ onMounted(() => {
         {{ t('tags.manage.action') }}
       </v-btn>
     </section>
-    <v-alert
+    <app-inline-error
       v-if="tagsStore.listRequest.error !== null"
       class="mt-3"
-      color="error"
       density="compact"
-      :text="tagsStore.listRequest.error.message"
-      variant="tonal"
-    >
-      <template #append>
-        <v-btn size="small" variant="text" @click="loadTags">{{ t('state.retry') }}</v-btn>
-      </template>
-    </v-alert>
+      :message="tagsStore.listRequest.error.message"
+      @retry="loadTags"
+    />
     <tag-manage-dialog v-model="manageOpen" @removed="onRemoved" />
   </div>
 </template>

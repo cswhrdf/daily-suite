@@ -2,6 +2,7 @@
 
 业务视图集按功能模块分组，在各实体落地时逐个加入本模块；
 认证与权限沿用全局 DRF 配置，本模块不覆盖认证类。
+各视图集共用的「按归属用户过滤 + 新建时写入归属」规则见 :mod:`toolkit.views.base`。
 """
 
 from __future__ import annotations
@@ -9,9 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from django.db import transaction
-from django.db.models import Max
-from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
-from rest_framework import serializers, viewsets
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
@@ -19,7 +18,8 @@ from toolkit.filters import EventFilterSet, StickyNoteFilterSet, TodoFilterSet
 from toolkit.models.event import Event
 from toolkit.models.sticky_note import StickyNote
 from toolkit.models.tag import Tag
-from toolkit.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING, Todo
+from toolkit.models.todo import TODO_STATUS_PENDING, Todo
+from toolkit.schema import crud_schema_view
 from toolkit.serializers import (
     EventSerializer,
     StickyNoteConvertToTodoResultSerializer,
@@ -29,14 +29,18 @@ from toolkit.serializers import (
     TagSerializer,
     TodoMoveSerializer,
     TodoSerializer,
-    derive_completed_at,
     ensure_one_level_parent,
-    next_recurring_window,
 )
+from toolkit.services.ordering import (
+    OrderingMessages,
+    apply_positions,
+    ensure_ordered_ids,
+    next_position,
+)
+from toolkit.services.todo_state import status_transition
+from toolkit.views.base import OwnerScopedModelViewSet
 
 if TYPE_CHECKING:
-    from datetime import datetime
-
     from django.contrib.auth.models import User
     from django.db.models import QuerySet
     from rest_framework.request import Request
@@ -54,6 +58,29 @@ EVENT_DEFAULT_ORDERING: tuple[str, ...] = ("starts_at",)
 # 便签标题与内容都为空时，转出的待办所用的兜底标题。
 TODO_TITLE_FALLBACK = "未命名待办"
 
+# 便签整体重排的三条校验文案：与既有接口错误提示逐字一致，前端按文案区分原因。
+STICKY_NOTE_REORDER_MESSAGES = OrderingMessages(
+    duplicate="ordered_ids 中不能包含重复的便签 ID。",
+    foreign="ordered_ids 中存在不属于当前用户的便签 ID。",
+    incomplete="ordered_ids 必须包含当前用户的全部未归档便签。",
+)
+
+# 待办移动的三条校验文案：同上，逐字保留，便签与待办各自提示自己的实体名。
+TODO_MOVE_MESSAGES = OrderingMessages(
+    duplicate="ordered_ids 中不能包含重复的待办 ID。",
+    foreign="ordered_ids 中存在不属于当前用户的待办 ID。",
+    incomplete="ordered_ids 必须包含目标状态列下的全部待办。",
+)
+
+# 移动动作一次落库的字段：位置 + 状态派生带来的完成时间与重复任务时间窗口。
+TODO_MOVE_UPDATE_FIELDS: tuple[str, ...] = (
+    "position",
+    "status",
+    "completed_at",
+    "starts_at",
+    "due_at",
+)
+
 
 def _lock_owner_row(owner: User) -> None:
     """在事务内锁住当前用户行，串行化同一用户的排序位置分配。
@@ -69,10 +96,9 @@ def _next_sticky_note_position(owner: User) -> int:
     """返回该用户追加一条便签时应使用的 ``position``，空集合从 0 开始。
 
     便签的 ``position`` 只是「同一用户全部未归档便签」内的手工顺序，没有状态
-    与父任务维度；待办的分组语义见 ``_next_todo_position``。
+    与父任务维度；分组查询集在此构造，通用算法见 :func:`services.ordering.next_position`。
     """
-    highest = StickyNote.objects.filter(owner=owner).aggregate(highest=Max("position"))["highest"]
-    return 0 if highest is None else int(highest) + 1
+    return next_position(StickyNote.objects.filter(owner=owner))
 
 
 def _next_todo_position(owner: User, status: str, parent_id: int | None) -> int:
@@ -88,45 +114,15 @@ def _next_todo_position(owner: User, status: str, parent_id: int | None) -> int:
         if parent_id is not None
         else queryset.filter(parent__isnull=True)
     )
-    highest = queryset.aggregate(highest=Max("position"))["highest"]
-    return 0 if highest is None else int(highest) + 1
+    return next_position(queryset)
 
 
-@extend_schema_view(
-    list=extend_schema(
-        summary="列出标签",
-        responses=OpenApiResponse(
-            response=TagSerializer(many=True),
-            description="分页返回当前用户的标签列表。",
-        ),
-    ),
-    create=extend_schema(
-        summary="新建标签",
-        responses=OpenApiResponse(response=TagSerializer, description="返回新建的标签。"),
-    ),
-    retrieve=extend_schema(
-        summary="获取标签详情",
-        responses=OpenApiResponse(response=TagSerializer, description="返回指定标签。"),
-    ),
-    update=extend_schema(
-        summary="整体更新标签",
-        responses=OpenApiResponse(response=TagSerializer, description="返回更新后的标签。"),
-    ),
-    partial_update=extend_schema(
-        summary="局部更新标签",
-        responses=OpenApiResponse(response=TagSerializer, description="返回更新后的标签。"),
-    ),
-    destroy=extend_schema(
-        summary="删除标签",
-        responses={
-            204: OpenApiResponse(
-                response=None,
-                description="标签已删除，关联的便签、待办、日程不受影响。",
-            ),
-        },
-    ),
+@crud_schema_view(
+    TagSerializer,
+    "标签",
+    destroy_description="标签已删除，关联的便签、待办、日程不受影响。",
 )
-class TagViewSet(viewsets.ModelViewSet[Tag]):
+class TagViewSet(OwnerScopedModelViewSet[Tag]):
     """全局标签的增删改查视图集。
 
     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
@@ -134,60 +130,21 @@ class TagViewSet(viewsets.ModelViewSet[Tag]):
     """
 
     serializer_class = TagSerializer
-    # 空查询集仅用于 schema 生成时推导模型与路径参数类型；
-    # 实际查询始终由 ``get_queryset`` 按当前用户提供。
-    queryset = Tag.objects.none()
+    # 归属过滤由基类统一追加，这里用 all() 提供模型信息供 schema 生成推导；
+    # 若用 none()，基类拿到的已经是空集，追加 owner 过滤后永远取不到数据。
+    queryset = Tag.objects.all()
     search_fields = ("name",)
     ordering_fields = ("name", "created_at")
     # 未显式传 ordering 时默认按名称升序，保证列表顺序稳定。
     ordering = ("name",)
 
-    def get_queryset(self) -> QuerySet[Tag]:
-        """只返回当前登录用户拥有的标签。"""
-        # 全局 ``IsAuthenticated`` 已保证存在登录用户，这里的 cast 仅用于收窄类型。
-        owner = cast("User", self.request.user)
-        return Tag.objects.filter(owner=owner)
 
-    def perform_create(self, serializer: BaseSerializer[Tag]) -> None:
-        """落库时把标签归属设为当前登录用户。"""
-        serializer.save(owner=self.request.user)
-
-
-@extend_schema_view(
-    list=extend_schema(
-        summary="列出便签",
-        responses=OpenApiResponse(
-            response=StickyNoteSerializer(many=True),
-            description="分页返回当前用户的便签列表。",
-        ),
-    ),
-    create=extend_schema(
-        summary="新建便签",
-        responses=OpenApiResponse(response=StickyNoteSerializer, description="返回新建的便签。"),
-    ),
-    retrieve=extend_schema(
-        summary="获取便签详情",
-        responses=OpenApiResponse(response=StickyNoteSerializer, description="返回指定便签。"),
-    ),
-    update=extend_schema(
-        summary="整体更新便签",
-        responses=OpenApiResponse(response=StickyNoteSerializer, description="返回更新后的便签。"),
-    ),
-    partial_update=extend_schema(
-        summary="局部更新便签",
-        responses=OpenApiResponse(response=StickyNoteSerializer, description="返回更新后的便签。"),
-    ),
-    destroy=extend_schema(
-        summary="删除便签",
-        responses={
-            204: OpenApiResponse(
-                response=None,
-                description="便签已删除，关联标签与来源记录的引用不受影响。",
-            ),
-        },
-    ),
+@crud_schema_view(
+    StickyNoteSerializer,
+    "便签",
+    destroy_description="便签已删除，关联标签与来源记录的引用不受影响。",
 )
-class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
+class StickyNoteViewSet(OwnerScopedModelViewSet[StickyNote]):
     """便签的增删改查视图集，附带整体重排与转待办两个动作。
 
     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
@@ -195,9 +152,8 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
     """
 
     serializer_class = StickyNoteSerializer
-    # 空查询集仅用于 schema 生成时推导模型与路径参数类型；
-    # 实际查询始终由 ``get_queryset`` 按当前用户提供。
-    queryset = StickyNote.objects.none()
+    # 归属过滤由基类统一追加，这里用 all() 提供模型信息供 schema 生成推导。
+    queryset = StickyNote.objects.all()
     # ``tag`` 接收标签主键，便于前端按标签筛选便签；``is_archived`` 决定展示哪个分组。
     filterset_class = StickyNoteFilterSet
     search_fields = ("title", "content")
@@ -209,9 +165,7 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
 
     def get_queryset(self) -> QuerySet[StickyNote]:
         """只返回当前用户的便签；列表默认排除归档，其余动作可直达归档便签。"""
-        # 全局 ``IsAuthenticated`` 已保证存在登录用户，这里的 cast 仅用于收窄类型。
-        owner = cast("User", self.request.user)
-        queryset = StickyNote.objects.filter(owner=owner)
+        queryset = super().get_queryset()
         # 列表未显式传归档条件时补上「未归档」，保持列表页默认只展示活跃便签；
         # 详情、更新、删除等动作保留全部便签，否则归档便签无法被恢复或删除。
         if self.action == "list" and self.request.query_params.get("is_archived") is None:
@@ -220,7 +174,7 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
 
     def perform_create(self, serializer: BaseSerializer[StickyNote]) -> None:
         """落库时归属当前用户，并把新便签追加到该用户便签的末尾。"""
-        owner = cast("User", self.request.user)
+        owner = self.owner
         with transaction.atomic():
             _lock_owner_row(owner)
             serializer.save(owner=owner, position=_next_sticky_note_position(owner))
@@ -240,7 +194,7 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
         先把三类非法入参（重复 ID、数量不符、含他人 ID）全部校验完，再在单个事务里
         写入，因此任一条校验失败都返回 400 且数据库中位置保持不变。
         """
-        owner = cast("User", request.user)
+        owner = self.owner
         payload = StickyNoteReorderSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         ordered_ids: list[int] = payload.validated_data["ordered_ids"]
@@ -249,12 +203,13 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
         notes = {note.pk: note for note in active_notes}
 
         with transaction.atomic():
-            _ensure_reorderable(ordered_ids, list(notes))
-            for index, note_id in enumerate(ordered_ids):
-                notes[note_id].position = index
-            StickyNote.objects.bulk_update(list(notes.values()), ["position"])
+            ensure_ordered_ids(ordered_ids, notes, STICKY_NOTE_REORDER_MESSAGES)
+            ordered_notes = apply_positions(
+                notes.values(),
+                ordered_ids,
+                manager=StickyNote.objects,
+            )
 
-        ordered_notes = [notes[note_id] for note_id in ordered_ids]
         return Response(self.get_serializer(ordered_notes, many=True).data)
 
     @extend_schema(
@@ -278,7 +233,7 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
         """
         # 便签获取走 ``get_queryset``，他人便签在此即 404，后续不产生任何写入。
         note = self.get_object()
-        owner = cast("User", request.user)
+        owner = self.owner
         options = StickyNoteConvertToTodoSerializer(data=request.data)
         options.is_valid(raise_exception=True)
 
@@ -305,41 +260,12 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
         return Response(StickyNoteConvertToTodoResultSerializer(result).data)
 
 
-@extend_schema_view(
-    list=extend_schema(
-        summary="列出待办",
-        responses=OpenApiResponse(
-            response=TodoSerializer(many=True),
-            description="分页返回当前用户的待办列表。",
-        ),
-    ),
-    create=extend_schema(
-        summary="新建待办",
-        responses=OpenApiResponse(response=TodoSerializer, description="返回新建的待办。"),
-    ),
-    retrieve=extend_schema(
-        summary="获取待办详情",
-        responses=OpenApiResponse(response=TodoSerializer, description="返回指定待办。"),
-    ),
-    update=extend_schema(
-        summary="整体更新待办",
-        responses=OpenApiResponse(response=TodoSerializer, description="返回更新后的待办。"),
-    ),
-    partial_update=extend_schema(
-        summary="局部更新待办",
-        responses=OpenApiResponse(response=TodoSerializer, description="返回更新后的待办。"),
-    ),
-    destroy=extend_schema(
-        summary="删除待办",
-        responses={
-            204: OpenApiResponse(
-                response=None,
-                description="待办已删除，其子任务的指向上级引用随之解除。",
-            ),
-        },
-    ),
+@crud_schema_view(
+    TodoSerializer,
+    "待办",
+    destroy_description="待办已删除，其子任务的指向上级引用随之解除。",
 )
-class TodoViewSet(viewsets.ModelViewSet[Todo]):
+class TodoViewSet(OwnerScopedModelViewSet[Todo]):
     """待办的增删改查视图集，附带跨状态列的移动动作。
 
     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
@@ -348,23 +274,16 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
     """
 
     serializer_class = TodoSerializer
-    # 空查询集仅用于 schema 生成时推导模型与路径参数类型；
-    # 实际查询始终由 ``get_queryset`` 按当前用户提供。
-    queryset = Todo.objects.none()
+    # 归属过滤由基类统一追加，这里用 all() 提供模型信息供 schema 生成推导。
+    queryset = Todo.objects.all()
     filterset_class = TodoFilterSet
     # 显式白名单：只允许按这四个字段排序，避免客户端借助任意字段探测内部结构。
     ordering_fields = ("position", "created_at", "due_at", "priority")
     ordering = TODO_DEFAULT_ORDERING
 
-    def get_queryset(self) -> QuerySet[Todo]:
-        """只返回当前登录用户拥有的待办。"""
-        # 全局 ``IsAuthenticated`` 已保证存在登录用户，这里的 cast 仅用于收窄类型。
-        owner = cast("User", self.request.user)
-        return Todo.objects.filter(owner=owner)
-
     def perform_create(self, serializer: BaseSerializer[Todo]) -> None:
         """落库时归属当前用户，并把新待办追加到对应「状态 + 父任务」组的末尾。"""
-        owner = cast("User", self.request.user)
+        owner = self.owner
         status_value: str = cast(
             "str",
             serializer.validated_data.get("status", TODO_STATUS_PENDING),
@@ -406,7 +325,7 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
         """
         # 待办获取走 ``get_queryset``，他人待办在此即 404，后续不产生任何写入。
         moved = self.get_object()
-        owner = cast("User", request.user)
+        owner = self.owner
         payload = TodoMoveSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         status_value: str = payload.validated_data["status"]
@@ -415,69 +334,38 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
         with transaction.atomic():
             _lock_owner_row(owner)
             todos = {todo.pk: todo for todo in Todo.objects.filter(owner=owner)}
-            _ensure_movable(moved, status_value, ordered_ids, todos)
-            for index, todo_id in enumerate(ordered_ids):
-                todos[todo_id].position = index
             target = todos[moved.pk]
+            ensure_ordered_ids(
+                ordered_ids,
+                todos,
+                TODO_MOVE_MESSAGES,
+                expected_ids=_target_group_ids(target, status_value, todos),
+            )
             # 状态真正发生变化时才重写完成时间：在同一列内挪动不刷新完成时间。
             if target.status != status_value:
-                target.status = status_value
-                target.completed_at = derive_completed_at(status_value)
-                # 重复任务被拖进已完成等同于「完成本次实例」：滚动到下一次并回到待处理；
-                # 规则已无下一次时保持已完成，与更新接口的语义保持一致。
-                if status_value == TODO_STATUS_DONE and target.rrule:
-                    window = next_recurring_window(
-                        target.rrule,
-                        cast("datetime", target.starts_at),
-                        cast("datetime", target.due_at),
-                    )
-                    if window is not None:
-                        target.status = TODO_STATUS_PENDING
-                        target.starts_at, target.due_at = window
-            Todo.objects.bulk_update(
-                list(todos.values()),
-                ["position", "status", "completed_at", "starts_at", "due_at"],
+                for field, value in status_transition(
+                    status_value,
+                    rule_value=target.rrule,
+                    starts_at=target.starts_at,
+                    due_at=target.due_at,
+                ).items():
+                    setattr(target, field, value)
+            ordered = apply_positions(
+                todos.values(),
+                ordered_ids,
+                manager=Todo.objects,
+                update_fields=TODO_MOVE_UPDATE_FIELDS,
             )
 
-        ordered = [todos[todo_id] for todo_id in ordered_ids]
         return Response(self.get_serializer(ordered, many=True).data)
 
 
-@extend_schema_view(
-    list=extend_schema(
-        summary="列出日程",
-        responses=OpenApiResponse(
-            response=EventSerializer(many=True),
-            description="分页返回当前用户的日程列表。",
-        ),
-    ),
-    create=extend_schema(
-        summary="新建日程",
-        responses=OpenApiResponse(response=EventSerializer, description="返回新建的日程。"),
-    ),
-    retrieve=extend_schema(
-        summary="获取日程详情",
-        responses=OpenApiResponse(response=EventSerializer, description="返回指定日程。"),
-    ),
-    update=extend_schema(
-        summary="整体更新日程",
-        responses=OpenApiResponse(response=EventSerializer, description="返回更新后的日程。"),
-    ),
-    partial_update=extend_schema(
-        summary="局部更新日程",
-        responses=OpenApiResponse(response=EventSerializer, description="返回更新后的日程。"),
-    ),
-    destroy=extend_schema(
-        summary="删除日程",
-        responses={
-            204: OpenApiResponse(
-                response=None,
-                description="日程已删除，日历中的对应标记随之移除。",
-            ),
-        },
-    ),
+@crud_schema_view(
+    EventSerializer,
+    "日程",
+    destroy_description="日程已删除，日历中的对应标记随之移除。",
 )
-class EventViewSet(viewsets.ModelViewSet[Event]):
+class EventViewSet(OwnerScopedModelViewSet[Event]):
     """日程的增删改查视图集。
 
     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
@@ -486,67 +374,25 @@ class EventViewSet(viewsets.ModelViewSet[Event]):
     """
 
     serializer_class = EventSerializer
-    # 空查询集仅用于 schema 生成时推导模型与路径参数类型；
-    # 实际查询始终由 ``get_queryset`` 按当前用户提供。
-    queryset = Event.objects.none()
+    # 归属过滤由基类统一追加，这里用 all() 提供模型信息供 schema 生成推导。
+    queryset = Event.objects.all()
     filterset_class = EventFilterSet
     # 显式白名单：只允许按这三个字段排序，避免客户端借助任意字段探测内部结构。
     ordering_fields = ("starts_at", "created_at", "updated_at")
     ordering = EVENT_DEFAULT_ORDERING
 
-    def get_queryset(self) -> QuerySet[Event]:
-        """只返回当前登录用户拥有的日程。"""
-        # 全局 ``IsAuthenticated`` 已保证存在登录用户，这里的 cast 仅用于收窄类型。
-        owner = cast("User", self.request.user)
-        return Event.objects.filter(owner=owner)
 
-    def perform_create(self, serializer: BaseSerializer[Event]) -> None:
-        """落库时把日程归属设为当前登录用户。"""
-        serializer.save(owner=self.request.user)
-
-
-def _ensure_reorderable(ordered_ids: list[int], owned_ids: list[int]) -> None:
-    """校验重排入参：不得重复、数量须与当前集合一致、且全部属于当前用户。
-
-    ``owned_ids`` 是当前用户未归档便签的主键集合，校验顺序固定为
-    「重复 → 数量 → 归属」，让前端能按不同错误提示定位问题。
-    """
-    if len(set(ordered_ids)) != len(ordered_ids):
-        msg = "ordered_ids 中不能包含重复的便签 ID。"
-        raise serializers.ValidationError(msg)
-    if len(ordered_ids) != len(owned_ids):
-        msg = "ordered_ids 必须包含当前用户的全部未归档便签。"
-        raise serializers.ValidationError(msg)
-    if set(ordered_ids) != set(owned_ids):
-        msg = "ordered_ids 中存在不属于当前用户的便签 ID。"
-        raise serializers.ValidationError(msg)
-
-
-def _ensure_movable(
-    moved: Todo,
-    status_value: str,
-    ordered_ids: list[int],
-    todos: dict[int, Todo],
-) -> None:
-    """校验移动入参：ID 不得重复、必须属于当前用户，且恰为目标组的全部待办。
+def _target_group_ids(moved: Todo, status_value: str, todos: dict[int, Todo]) -> set[int]:
+    """返回移动动作目标列分组的主键集合。
 
     ``todos`` 是当前用户的全部待办（按主键索引）。目标组由「已处于目标状态、
     且与被移动待办同父任务（顶级任务即 ``parent_id`` 为空）的待办」加上
     「被移动的待办」构成，与前端看板/子任务列表的排序范围一致，这样从别的列
     拖进目标组、列内重排、子任务重排共用同一套校验。
     """
-    if len(set(ordered_ids)) != len(ordered_ids):
-        msg = "ordered_ids 中不能包含重复的待办 ID。"
-        raise serializers.ValidationError(msg)
-    if any(todo_id not in todos for todo_id in ordered_ids):
-        msg = "ordered_ids 中存在不属于当前用户的待办 ID。"
-        raise serializers.ValidationError(msg)
-    expected = {
+    return {
         todo.pk
         for todo in todos.values()
         if todo.pk == moved.pk
         or (todo.status == status_value and todo.parent_id == moved.parent_id)
     }
-    if set(ordered_ids) != expected:
-        msg = "ordered_ids 必须包含目标状态列下的全部待办。"
-        raise serializers.ValidationError(msg)

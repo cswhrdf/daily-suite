@@ -24,6 +24,9 @@ import {
   itemsById as indexById,
   ids as entityIds,
   mutationPendingIds as createMutationPendingIds,
+  removeKeysFrom,
+  summarizeTags,
+  upsertInto,
 } from '@/utils/normalize'
 
 const CREATE_PENDING_KEY = 'create'
@@ -87,10 +90,7 @@ export const useStickyNotesStore = defineStore('sticky-notes', () => {
   const byId = computed(() => (id: StickyNote['id']) => itemsById.value[entityKey(id)])
 
   function summaries(tagIds: readonly number[]): StickyNote['tags'] {
-    return tagIds.flatMap((id) => {
-      const tag = tagsStore.byId(id)
-      return tag === undefined ? [] : [{ id: tag.id, name: tag.name, color: tag.color }]
-    })
+    return summarizeTags(tagIds, tagsStore.byId)
   }
 
   function optimisticPatch(note: StickyNote, patch: StickyNotePatch): StickyNote {
@@ -103,17 +103,11 @@ export const useStickyNotesStore = defineStore('sticky-notes', () => {
   }
 
   function upsertMany(notes: readonly StickyNote[]): void {
-    const nextItems = { ...itemsById.value }
-    const nextIds = [...ids.value]
-    for (const note of notes) {
-      const key = entityKey(note.id)
-      if (nextItems[key] === undefined) {
-        nextIds.push(key)
-      }
-      nextItems[key] = note
-    }
-    itemsById.value = nextItems
-    ids.value = nextIds
+    const next = upsertInto({ items: itemsById.value, ids: ids.value }, notes, (note) =>
+      entityKey(note.id),
+    )
+    itemsById.value = next.items
+    ids.value = next.ids
   }
 
   async function fetchList(nextFilters: StickyNoteFilters = filters.value): Promise<void> {
@@ -271,10 +265,9 @@ export const useStickyNotesStore = defineStore('sticky-notes', () => {
 
     mutationPendingIds.value.add(key)
     const previousIndex = ids.value.indexOf(key)
-    itemsById.value = Object.fromEntries(
-      Object.entries(itemsById.value).filter(([id]) => id !== key),
-    )
-    ids.value = ids.value.filter((itemId) => itemId !== key)
+    const withoutRemoved = removeKeysFrom({ items: itemsById.value, ids: ids.value }, [key])
+    itemsById.value = withoutRemoved.items
+    ids.value = withoutRemoved.ids
     try {
       await removeStickyNote(id)
       pagination.value.count = Math.max(0, pagination.value.count - 1)

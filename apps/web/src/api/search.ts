@@ -1,6 +1,7 @@
 import { toApiError } from '@/api/errors'
 import type { Event } from '@/api/events'
 import http from '@/api/http'
+import { compactParams } from '@/api/params'
 import type { components, operations } from '@/api/schema'
 import type { StickyNote } from '@/api/stickyNotes'
 import type { Todo } from '@/api/todos'
@@ -60,12 +61,11 @@ export async function search(query: SearchQuery, signal?: AbortSignal): Promise<
   }
   try {
     const { data } = await http.get<SearchResponse>('/search/', {
-      params: {
+      params: compactParams({
         q: keyword,
-        ...(query.types === undefined || query.types.length === 0
-          ? {}
-          : { types: query.types.join(',') }),
-      },
+        types:
+          query.types === undefined || query.types.length === 0 ? undefined : query.types.join(','),
+      }),
       ...(signal === undefined ? {} : { signal }),
     })
     return data

@@ -5,6 +5,8 @@ import { useI18n } from 'vue-i18n'
 
 import type { StickyNote, StickyNoteInput } from '@/api/stickyNotes'
 import type { Tag } from '@/api/tags'
+import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
+import { useDirtyGuard } from '@/composables/useDirtyGuard'
 import {
   STICKY_NOTE_COLOR_LABEL_KEYS,
   STICKY_NOTE_COLORS,
@@ -33,7 +35,6 @@ const content = ref('')
 const color = ref<StickyNoteColor>(props.note.color)
 const tagIds = ref<number[]>([])
 const attempted = ref(false)
-const confirmOpen = ref(false)
 const tagOptions = computed(() => props.tags.map((tag) => ({ title: tag.name, value: tag.id })))
 const invalid = computed(() => title.value.trim() === '' && content.value.trim() === '')
 const isDirty = computed(
@@ -43,16 +44,12 @@ const isDirty = computed(
     color.value !== props.note.color ||
     tagIds.value.join(',') !== props.note.tags.map((tag) => tag.id).join(','),
 )
-const visible = computed({
-  get: () => props.modelValue,
-  set: (value: boolean) => {
-    if (!value && isDirty.value && !props.saving) {
-      confirmOpen.value = true
-      return
-    }
-    if (!props.saving) {
-      emit('update:modelValue', value)
-    }
+const { discardOpen, visible, requestClose, cancelDiscard, confirmDiscard } = useDirtyGuard({
+  isOpen: () => props.modelValue,
+  isDirty: () => isDirty.value,
+  isBusy: () => props.saving,
+  onChange: (value) => {
+    emit('update:modelValue', value)
   },
 })
 
@@ -70,20 +67,7 @@ function reset(): void {
   color.value = props.note.color
   tagIds.value = props.note.tags.map((tag) => tag.id)
   attempted.value = false
-  confirmOpen.value = false
-}
-
-function requestClose(): void {
-  visible.value = false
-}
-
-function cancelDiscard(): void {
-  confirmOpen.value = false
-}
-
-function confirmDiscard(): void {
-  confirmOpen.value = false
-  emit('update:modelValue', false)
+  discardOpen.value = false
 }
 
 function submit(): void {
@@ -205,21 +189,17 @@ defineExpose({ cancelDiscard, confirmDiscard, isDirty, requestClose, reset, subm
     </v-card>
   </v-dialog>
 
-  <v-dialog v-model="confirmOpen" max-width="440">
-    <v-card rounded="lg">
-      <v-card-title>{{ t('stickyNotes.edit.discardTitle') }}</v-card-title>
-      <v-card-text>{{ t('stickyNotes.edit.discardMessage') }}</v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn data-test="sticky-note-discard-cancel" variant="text" @click="cancelDiscard">
-          {{ t('stickyNotes.edit.keepEditing') }}
-        </v-btn>
-        <v-btn color="error" data-test="sticky-note-discard-confirm" @click="confirmDiscard">
-          {{ t('stickyNotes.edit.discard') }}
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+  <app-confirm-dialog
+    v-model="discardOpen"
+    cancel-data-test="sticky-note-discard-cancel"
+    :cancel-text="t('stickyNotes.edit.keepEditing')"
+    confirm-data-test="sticky-note-discard-confirm"
+    :confirm-text="t('stickyNotes.edit.discard')"
+    :message="t('stickyNotes.edit.discardMessage')"
+    :title="t('stickyNotes.edit.discardTitle')"
+    @cancel="cancelDiscard"
+    @confirm="confirmDiscard"
+  />
 </template>
 
 <style scoped>

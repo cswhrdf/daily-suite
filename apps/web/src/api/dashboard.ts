@@ -1,6 +1,7 @@
 import { toApiError } from '@/api/errors'
 import type { Event } from '@/api/events'
 import http from '@/api/http'
+import { compactParams } from '@/api/params'
 import type { components, operations } from '@/api/schema'
 import type { StickyNote } from '@/api/stickyNotes'
 import type { Todo } from '@/api/todos'
@@ -26,10 +27,7 @@ export type DashboardQuery = NonNullable<operations['dashboard_retrieve']['param
 export async function fetchDashboard(query: DashboardQuery = {}): Promise<DashboardResponse> {
   try {
     const { data } = await http.get<DashboardResponse>('/dashboard/', {
-      params: {
-        ...(query.date === undefined ? {} : { date: query.date }),
-        ...(query.timezone === undefined ? {} : { timezone: query.timezone }),
-      },
+      params: compactParams({ date: query.date, timezone: query.timezone }),
     })
     return data
   } catch (error: unknown) {

@@ -7,8 +7,9 @@
 
 from __future__ import annotations
 
-from django.conf import settings
 from django.db import models
+
+from toolkit.models.base import OwnedModel, owner_field
 
 # 受控色板：暖黄 / 浅蓝 / 浅绿 / 中性灰，取自设计稿。
 # 后端为权威定义，前端镜像同一组值，新增颜色必须两端同步。
@@ -32,19 +33,14 @@ STICKY_NOTE_COLOR_OPTIONS: tuple[tuple[str, str], ...] = tuple(
 STICKY_NOTE_UNTITLED = "未命名便签"
 
 
-class StickyNote(models.Model):
+class StickyNote(OwnedModel):
     """用户私有的便签。
 
     ``position`` 由视图层在新建时追加到该用户末尾，重排接口按传入顺序整体重写；
     归档不改写 ``position``，恢复后仍处于原有相对位置。
     """
 
-    owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
-        on_delete=models.CASCADE,
-        related_name="sticky_notes",
-        verbose_name="所属用户",
-    )
+    owner = owner_field(related_name="sticky_notes")
     title = models.CharField(max_length=200, blank=True, default="", verbose_name="标题")
     content = models.TextField(blank=True, default="", verbose_name="内容")
     color = models.CharField(
@@ -62,8 +58,6 @@ class StickyNote(models.Model):
         related_name="sticky_notes",
         verbose_name="标签",
     )
-    created_at = models.DateTimeField(auto_now_add=True, verbose_name="创建时间")
-    updated_at = models.DateTimeField(auto_now=True, verbose_name="更新时间")
 
     class Meta:
         """模型元信息：列表查询固定按用户 + 归档状态 + 排序位置过滤。"""

@@ -27,6 +27,9 @@ import {
   ids as entityIds,
   itemsById as indexById,
   mutationPendingIds as createMutationPendingIds,
+  removeKeysFrom,
+  summarizeTags,
+  upsertInto,
 } from '@/utils/normalize'
 import {
   isDueThisWeek,
@@ -203,10 +206,7 @@ export const useTodosStore = defineStore('todos', () => {
   }))
 
   function summaries(tagIds: readonly number[]): Todo['tags'] {
-    return tagIds.flatMap((id) => {
-      const tag = tagsStore.byId(id)
-      return tag === undefined ? [] : [{ id: tag.id, name: tag.name, color: tag.color }]
-    })
+    return summarizeTags(tagIds, tagsStore.byId)
   }
 
   function optimisticPatch(todo: Todo, patch: TodoPatch & Partial<Pick<Todo, 'position'>>): Todo {
@@ -223,17 +223,11 @@ export const useTodosStore = defineStore('todos', () => {
   }
 
   function upsertMany(todos: readonly Todo[]): void {
-    const nextItems = { ...itemsById.value }
-    const nextIds = [...ids.value]
-    for (const todo of todos) {
-      const key = entityKey(todo.id)
-      if (nextItems[key] === undefined) {
-        nextIds.push(key)
-      }
-      nextItems[key] = todo
-    }
-    itemsById.value = nextItems
-    ids.value = nextIds
+    const next = upsertInto({ items: itemsById.value, ids: ids.value }, todos, (todo) =>
+      entityKey(todo.id),
+    )
+    itemsById.value = next.items
+    ids.value = next.ids
   }
 
   function setViewMode(mode: TodoViewMode): void {
@@ -526,10 +520,9 @@ export const useTodosStore = defineStore('todos', () => {
     const previousItems = { ...itemsById.value }
     const previousIds = [...ids.value]
     const previousListGroupIds = { ...listGroupIds.value }
-    itemsById.value = Object.fromEntries(
-      Object.entries(itemsById.value).filter(([itemId]) => !isRemoved(itemId)),
-    )
-    ids.value = ids.value.filter((itemId) => !isRemoved(itemId))
+    const withoutRemoved = removeKeysFrom({ items: itemsById.value, ids: ids.value }, removedKeys)
+    itemsById.value = withoutRemoved.items
+    ids.value = withoutRemoved.ids
     listGroupIds.value = {
       today: listGroupIds.value.today.filter((itemId) => !isRemoved(itemId)),
       week: listGroupIds.value.week.filter((itemId) => !isRemoved(itemId)),

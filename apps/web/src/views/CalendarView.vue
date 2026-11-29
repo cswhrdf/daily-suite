@@ -15,6 +15,8 @@ import EventEditDialog from '@/components/calendar/EventEditDialog.vue'
 import RescheduleConfirmDialog from '@/components/calendar/RescheduleConfirmDialog.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
+import AppInlineError from '@/components/shared/AppInlineError.vue'
+import { useInitialStates, useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { rangeKey, useEventsStore } from '@/stores/events'
 import { useTagsStore } from '@/stores/tags'
@@ -102,13 +104,11 @@ const recentItems = computed(() => {
 const editingEvent = computed(() =>
   eventsStore.editingId === null ? null : (eventsStore.byId(eventsStore.editingId) ?? null),
 )
-const initialError = computed(() =>
-  currentRequest.value?.error !== null &&
-  currentRequest.value?.error !== undefined &&
-  eventsStore.inRange.length === 0
-    ? currentRequest.value.error
-    : null,
+const { error: initialError } = useInitialStates(
+  currentRequest,
+  () => eventsStore.inRange.length > 0,
 )
+const { execute } = useSafeExecute()
 const refreshing = computed(
   () => currentRequest.value?.status === 'loading' || currentRequest.value?.status === 'refreshing',
 )
@@ -299,11 +299,7 @@ function cancelReschedule(): void {
 }
 
 async function loadTags(): Promise<void> {
-  try {
-    await tagsStore.fetchAll()
-  } catch {
-    // 标签加载失败不阻断日历，筛选按钮保留错误状态与重试能力。
-  }
+  await execute(() => tagsStore.fetchAll())
 }
 
 watch([() => route.query, smAndDown], syncFromRoute, { immediate: true })
@@ -361,36 +357,25 @@ onMounted(() => {
       {{ t('calendar.description') }}
     </p>
 
-    <v-alert
+    <app-inline-error
       v-if="todoLoadError"
       class="mb-4"
       closable
       color="warning"
       density="compact"
-      :text="todoLoadError.message"
-      variant="tonal"
-      @click:close="todoLoadError = null"
-    >
-      <template #append>
-        <v-btn color="warning" size="small" variant="text" @click="loadRange">
-          {{ t('state.retry') }}
-        </v-btn>
-      </template>
-    </v-alert>
-    <v-alert
+      :message="todoLoadError.message"
+      retry-color="warning"
+      @close="todoLoadError = null"
+      @retry="loadRange"
+    />
+    <app-inline-error
       v-if="currentRequest?.error && !initialError"
       class="mb-4"
-      color="error"
       density="compact"
-      :text="currentRequest.error.message"
-      variant="tonal"
-    >
-      <template #append>
-        <v-btn color="error" size="small" variant="text" @click="loadRange">
-          {{ t('state.retry') }}
-        </v-btn>
-      </template>
-    </v-alert>
+      :message="currentRequest.error.message"
+      retry-color="error"
+      @retry="loadRange"
+    />
 
     <app-error-state v-if="initialError" :message="initialError.message" @retry="loadRange" />
     <div v-else class="calendar-view-stage">

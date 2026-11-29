@@ -7,10 +7,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from dateutil.rrule import rrulestr
-from django.utils import timezone
 from rest_framework import serializers
 
 from toolkit.models.event import EVENT_COLOR_CHOICES, Event
@@ -19,10 +18,10 @@ from toolkit.models.tag import TAG_COLOR_CHOICES, Tag
 from toolkit.models.todo import (
     TODO_PRIORITY_CHOICES,
     TODO_STATUS_CHOICES,
-    TODO_STATUS_DONE,
     TODO_STATUS_PENDING,
     Todo,
 )
+from toolkit.services.todo_state import derive_completed_at, status_transition
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -40,37 +39,6 @@ def _ensure_own_tags(tags: list[Tag], owner: User) -> list[Tag]:
         msg = "只能关联当前用户自己的标签。"
         raise serializers.ValidationError(msg)
     return tags
-
-
-def derive_completed_at(status_value: str) -> datetime | None:
-    """按状态派生完成时间：进入已完成记录当前时间，其余状态清空。
-
-    序列化器的创建、更新与视图的移动动作共用本函数，保证「状态 → 完成时间」
-    只有一处派生规则：客户端传入的 ``completed_at`` 一律被忽略。
-    """
-    if status_value == TODO_STATUS_DONE:
-        return timezone.now()
-    return None
-
-
-def next_recurring_window(
-    rule_value: str,
-    starts_at: datetime,
-    due_at: datetime,
-) -> tuple[datetime, datetime] | None:
-    """按重复规则把整段时间段平移到下一次实例，规则用尽时返回 ``None``。
-
-    参考时刻取「当前时间」与「本段时间段结束」两者中的较大者：任务长期无人处理、
-    本段早已过期时直接跳到有效的下一次，而不是从过期时刻开始逐个补算。
-    时间段长度保持不变，返回值依次为下一次的 ``starts_at`` 与 ``due_at``。
-    序列化器的更新与视图的移动动作共用本函数，保证滚动规则只有一处实现。
-    """
-    duration = due_at - starts_at
-    occurrences = rrulestr(rule_value, dtstart=starts_at)
-    next_start: datetime | None = occurrences.after(max(timezone.now(), due_at))
-    if next_start is None:
-        return None
-    return next_start, next_start + duration
 
 
 def ensure_one_level_parent(todo: Todo | None, parent: Todo | None) -> None:
@@ -152,7 +120,37 @@ class TagSerializer(serializers.ModelSerializer[Tag]):
         return value
 
 
-class StickyNoteSerializer(serializers.ModelSerializer[StickyNote]):
+class TagRelatedFieldsMixin(serializers.Serializer[Any]):
+    """标签关联字段的共用声明。
+
+    便签、待办、日程三个序列化器都以 ``tag_ids`` 接收标签主键列表、以 ``tags``
+    返回标签摘要，并在写入前按归属校验标签；三者的字段声明与错误文案完全一致，
+    收敛到本混入类后，各序列化器只需在 ``Meta.fields`` 中按原位列出这两个字段。
+
+    本类必须继承 ``Serializer`` 而非纯 ``object``：DRF 的序列化器元类只从带
+    ``_declared_fields`` 的基类收集声明字段，纯混入类的字段会被静默丢弃，
+    最终报成「字段名不是模型字段」。
+    """
+
+    # 写入用扁平主键列表，读出用嵌套摘要：两者共用 ``tags`` 关联，但方向互斥。
+    tag_ids = serializers.PrimaryKeyRelatedField(
+        many=True,
+        queryset=Tag.objects.all(),
+        write_only=True,
+        source="tags",
+        allow_empty=True,
+        required=False,
+        error_messages={"does_not_exist": "标签不存在。"},
+    )
+    tags = TagSummarySerializer(many=True, read_only=True)
+
+    def validate_tag_ids(self, value: list[Tag]) -> list[Tag]:
+        """只允许关联当前用户自己的标签。"""
+        owner = self.context["request"].user
+        return _ensure_own_tags(value, owner)
+
+
+class StickyNoteSerializer(TagRelatedFieldsMixin, serializers.ModelSerializer[StickyNote]):
     """便签的读写序列化器。
 
     写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组；
@@ -167,17 +165,6 @@ class StickyNoteSerializer(serializers.ModelSerializer[StickyNote]):
         required=False,
         error_messages={"invalid_choice": "底色不在受控色板内，请选择允许的颜色值。"},
     )
-    # 写入用扁平主键列表，读出用嵌套摘要：两者共用 ``tags`` 关联，但方向互斥。
-    tag_ids = serializers.PrimaryKeyRelatedField(
-        many=True,
-        queryset=Tag.objects.all(),
-        write_only=True,
-        source="tags",
-        allow_empty=True,
-        required=False,
-        error_messages={"does_not_exist": "标签不存在。"},
-    )
-    tags = TagSummarySerializer(many=True, read_only=True)
 
     class Meta:
         """序列化器配置：暴露字段与只读约束。"""
@@ -198,13 +185,8 @@ class StickyNoteSerializer(serializers.ModelSerializer[StickyNote]):
         )
         read_only_fields = ("id", "position", "created_at", "updated_at")
 
-    def validate_tag_ids(self, value: list[Tag]) -> list[Tag]:
-        """只允许关联当前用户自己的标签。"""
-        owner = self.context["request"].user
-        return _ensure_own_tags(value, owner)
 
-
-class TodoSerializer(serializers.ModelSerializer[Todo]):
+class TodoSerializer(TagRelatedFieldsMixin, serializers.ModelSerializer[Todo]):
     """待办读写序列化器。
 
     写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
@@ -236,16 +218,6 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
         allow_null=True,
         error_messages={"invalid": "开始时间格式不正确，请使用 ISO 8601 格式。"},
     )
-    tag_ids = serializers.PrimaryKeyRelatedField(
-        many=True,
-        queryset=Tag.objects.all(),
-        write_only=True,
-        source="tags",
-        allow_empty=True,
-        required=False,
-        error_messages={"does_not_exist": "标签不存在。"},
-    )
-    tags = TagSummarySerializer(many=True, read_only=True)
     # 父任务对外统一用 ``parent_id`` 表达，既能写入也能读出，避免暴露嵌套模型字段名。
     parent_id = serializers.PrimaryKeyRelatedField(
         source="parent",
@@ -293,11 +265,6 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
             "created_at",
             "updated_at",
         )
-
-    def validate_tag_ids(self, value: list[Tag]) -> list[Tag]:
-        """只允许关联当前用户自己的标签。"""
-        owner = self.context["request"].user
-        return _ensure_own_tags(value, owner)
 
     def validate_parent_id(self, value: Todo | None) -> Todo | None:
         """只允许把待办挂到当前用户自己的一层父任务下面。"""
@@ -347,29 +314,25 @@ class TodoSerializer(serializers.ModelSerializer[Todo]):
         return super().create(validated_data)
 
     def update(self, instance: Todo, validated_data: dict[str, Any]) -> Todo:
-        """更新待办；重复任务被标记完成时滚动到下一次实例。
+        """更新待办；状态变化时同步完成时间，重复任务完成后滚动到下一次。
 
         单次任务沿用「状态派生完成时间」：进入已完成记录当前时间，离开已完成清空。
         重复任务的「完成」理解为「完成本次实例」：完成时间记录本次时刻、状态回到
         待处理，整段时间段按规则平移到下一次；规则已无下一次时按普通任务完成，
-        停在已完成状态。
+        停在已完成状态。派生规则与视图的移动动作共用
+        :func:`toolkit.services.todo_state.status_transition`。
         """
-        status_value: str | None = validated_data.get("status")
-        rule_value: str = validated_data.get("rrule", instance.rrule)
-        if status_value != TODO_STATUS_DONE or not rule_value:
-            if "status" in validated_data:
-                validated_data["completed_at"] = derive_completed_at(validated_data["status"])
-            return super().update(instance, validated_data)
-
-        # 同一次请求可能同时改动时间段，滚动基于改动后的值计算；
-        # 起止时间的必填性已由 ``validate`` 保证，这里的 cast 仅用于收窄类型。
-        starts_at = cast("datetime", validated_data.get("starts_at", instance.starts_at))
-        due_at = cast("datetime", validated_data.get("due_at", instance.due_at))
-        window = next_recurring_window(rule_value, starts_at, due_at)
-        validated_data["completed_at"] = timezone.now()
-        if window is not None:
-            validated_data["starts_at"], validated_data["due_at"] = window
-            validated_data["status"] = TODO_STATUS_PENDING
+        if "status" in validated_data:
+            # 同一次请求可能同时改动时间段，滚动基于改动后的值计算；
+            # 起止时间的必填性已由 ``validate`` 保证。
+            validated_data.update(
+                status_transition(
+                    validated_data["status"],
+                    rule_value=validated_data.get("rrule", instance.rrule),
+                    starts_at=validated_data.get("starts_at", instance.starts_at),
+                    due_at=validated_data.get("due_at", instance.due_at),
+                ),
+            )
         return super().update(instance, validated_data)
 
 
@@ -385,7 +348,7 @@ class OffsetDateTimeField(serializers.DateTimeField):
         return self.enforce_timezone(value).isoformat()
 
 
-class EventSerializer(serializers.ModelSerializer[Event]):
+class EventSerializer(TagRelatedFieldsMixin, serializers.ModelSerializer[Event]):
     """日程读写序列化器。
 
     结束时刻必须晚于开始时刻，违反时错误定位到 ``ends_at``。
@@ -412,16 +375,6 @@ class EventSerializer(serializers.ModelSerializer[Event]):
         required=False,
         error_messages={"invalid_choice": "颜色不在受控色板内，请选择允许的颜色值。"},
     )
-    tag_ids = serializers.PrimaryKeyRelatedField(
-        many=True,
-        queryset=Tag.objects.all(),
-        write_only=True,
-        source="tags",
-        allow_empty=True,
-        required=False,
-        error_messages={"does_not_exist": "标签不存在。"},
-    )
-    tags = TagSummarySerializer(many=True, read_only=True)
 
     class Meta:
         """序列化器配置：暴露字段与只读约束。"""
@@ -442,11 +395,6 @@ class EventSerializer(serializers.ModelSerializer[Event]):
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
-
-    def validate_tag_ids(self, value: list[Tag]) -> list[Tag]:
-        """只允许关联当前用户自己的标签。"""
-        owner = self.context["request"].user
-        return _ensure_own_tags(value, owner)
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         """校验起止时间必填与先后顺序。

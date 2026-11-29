@@ -21,7 +21,12 @@ import {
   isCalendarView,
   localDayKey,
 } from '@/utils/calendar'
-import { mutationPendingIds as createMutationPendingIds } from '@/utils/normalize'
+import {
+  mutationPendingIds as createMutationPendingIds,
+  removeKeysFrom,
+  summarizeTags,
+  upsertInto,
+} from '@/utils/normalize'
 
 const CREATE_PENDING_KEY = 'create'
 const VIEW_MODE_STORAGE_KEY = 'daily-suite.calendar.view-mode'
@@ -97,10 +102,7 @@ export const useEventsStore = defineStore('events', () => {
   const byId = computed(() => (id: Event['id']) => itemsById.value[entityKey(id)])
 
   function summaries(tagIds: readonly number[]): Event['tags'] {
-    return tagIds.flatMap((id) => {
-      const tag = tagsStore.byId(id)
-      return tag === undefined ? [] : [{ id: tag.id, name: tag.name, color: tag.color }]
-    })
+    return summarizeTags(tagIds, tagsStore.byId)
   }
 
   function optimisticPatch(event: Event, patch: EventPatch): Event {
@@ -113,17 +115,11 @@ export const useEventsStore = defineStore('events', () => {
   }
 
   function upsertMany(events: readonly Event[]): void {
-    const nextItems = { ...itemsById.value }
-    const nextIds = [...ids.value]
-    for (const event of events) {
-      const key = entityKey(event.id)
-      if (nextItems[key] === undefined) {
-        nextIds.push(key)
-      }
-      nextItems[key] = event
-    }
-    itemsById.value = nextItems
-    ids.value = nextIds
+    const next = upsertInto({ items: itemsById.value, ids: ids.value }, events, (event) =>
+      entityKey(event.id),
+    )
+    itemsById.value = next.items
+    ids.value = next.ids
   }
 
   function setViewMode(mode: CalendarView): void {
@@ -260,10 +256,9 @@ export const useEventsStore = defineStore('events', () => {
     }
     mutationPendingIds.value.add(key)
     const previousIndex = ids.value.indexOf(key)
-    itemsById.value = Object.fromEntries(
-      Object.entries(itemsById.value).filter(([itemId]) => itemId !== key),
-    )
-    ids.value = ids.value.filter((itemId) => itemId !== key)
+    const withoutRemoved = removeKeysFrom({ items: itemsById.value, ids: ids.value }, [key])
+    itemsById.value = withoutRemoved.items
+    ids.value = withoutRemoved.ids
     try {
       await removeEvent(id)
       return true

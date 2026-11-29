@@ -12,8 +12,10 @@ import {
   type TodoPriority,
   type TodoStatus,
 } from '@/api/todos'
+import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import CollapsedChipsSelect from '@/components/shared/CollapsedChipsSelect.vue'
 import SubtaskList from '@/components/todos/SubtaskList.vue'
+import { useDirtyGuard, useSnapshotDirty } from '@/composables/useDirtyGuard'
 import type { TodoMovePayload } from '@/types/todo'
 import {
   buildTodoRecurrence,
@@ -82,21 +84,6 @@ const recurrenceMonthDays = ref<number[]>([])
 const tagIds = ref<number[]>([])
 const attempted = ref(false)
 const confirmOpen = ref(false)
-const discardOpen = ref(false)
-const initialSnapshot = ref('')
-const visible = computed({
-  get: () => props.modelValue,
-  set: (value: boolean) => {
-    if (props.saving || props.deleting) {
-      return
-    }
-    if (!value && isDirty.value) {
-      discardOpen.value = true
-      return
-    }
-    emit('update:modelValue', value)
-  },
-})
 const busy = computed(() => props.saving || props.deleting)
 const invalid = computed(() => title.value.trim() === '')
 const tagOptions = computed(() => props.tags.map((tag) => ({ title: tag.name, value: tag.id })))
@@ -146,9 +133,15 @@ function formSnapshot(): string {
   })
 }
 
-const isDirty = computed(
-  () => initialSnapshot.value !== '' && formSnapshot() !== initialSnapshot.value,
-)
+const { isDirty, resetBaseline } = useSnapshotDirty(formSnapshot)
+const { discardOpen, visible, requestClose, cancelDiscard, confirmDiscard } = useDirtyGuard({
+  isOpen: () => props.modelValue,
+  isDirty: () => isDirty.value,
+  isBusy: () => busy.value,
+  onChange: (value) => {
+    emit('update:modelValue', value)
+  },
+})
 
 function toLocalInput(value: string | null): string {
   if (value === null) {
@@ -240,20 +233,7 @@ function reset(): void {
   attempted.value = false
   confirmOpen.value = false
   discardOpen.value = false
-  initialSnapshot.value = formSnapshot()
-}
-
-function requestClose(): void {
-  visible.value = false
-}
-
-function cancelDiscard(): void {
-  discardOpen.value = false
-}
-
-function confirmDiscard(): void {
-  discardOpen.value = false
-  emit('update:modelValue', false)
+  resetBaseline()
 }
 
 function submit(): void {
@@ -358,6 +338,10 @@ function clearRecurrence(): void {
   recurrenceInterval.value = recurrence.interval
   recurrenceWeekdays.value = recurrence.weekdays
   recurrenceMonthDays.value = recurrence.monthDays
+}
+
+function cancelRemove(): void {
+  confirmOpen.value = false
 }
 
 function confirmRemove(): void {
@@ -764,42 +748,30 @@ defineExpose({
     </v-card>
   </v-dialog>
 
-  <v-dialog v-model="confirmOpen" max-width="440">
-    <v-card rounded="lg">
-      <v-card-title>{{ t('todos.edit.deleteTitle') }}</v-card-title>
-      <v-card-text>{{ t('todos.edit.deleteMessage', { title: todo?.title ?? '' }) }}</v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn data-test="todo-delete-cancel" variant="text" @click="confirmOpen = false">
-          {{ t('todos.edit.deleteCancel') }}
-        </v-btn>
-        <v-btn
-          color="error"
-          data-test="todo-delete-confirm"
-          :loading="deleting"
-          @click="confirmRemove"
-        >
-          {{ t('todos.edit.deleteConfirm') }}
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+  <app-confirm-dialog
+    v-model="confirmOpen"
+    cancel-data-test="todo-delete-cancel"
+    :cancel-text="t('todos.edit.deleteCancel')"
+    confirm-data-test="todo-delete-confirm"
+    :confirm-text="t('todos.edit.deleteConfirm')"
+    :loading="deleting"
+    :message="t('todos.edit.deleteMessage', { title: todo?.title ?? '' })"
+    :title="t('todos.edit.deleteTitle')"
+    @cancel="cancelRemove"
+    @confirm="confirmRemove"
+  />
 
-  <v-dialog v-model="discardOpen" max-width="440">
-    <v-card rounded="lg">
-      <v-card-title>{{ t('todos.edit.discardTitle') }}</v-card-title>
-      <v-card-text>{{ t('todos.edit.discardMessage') }}</v-card-text>
-      <v-card-actions>
-        <v-spacer />
-        <v-btn data-test="todo-discard-cancel" variant="text" @click="cancelDiscard">
-          {{ t('todos.edit.keepEditing') }}
-        </v-btn>
-        <v-btn color="error" data-test="todo-discard-confirm" @click="confirmDiscard">
-          {{ t('todos.edit.discard') }}
-        </v-btn>
-      </v-card-actions>
-    </v-card>
-  </v-dialog>
+  <app-confirm-dialog
+    v-model="discardOpen"
+    cancel-data-test="todo-discard-cancel"
+    :cancel-text="t('todos.edit.keepEditing')"
+    confirm-data-test="todo-discard-confirm"
+    :confirm-text="t('todos.edit.discard')"
+    :message="t('todos.edit.discardMessage')"
+    :title="t('todos.edit.discardTitle')"
+    @cancel="cancelDiscard"
+    @confirm="confirmDiscard"
+  />
 </template>
 
 <style scoped>

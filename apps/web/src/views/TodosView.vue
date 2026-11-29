@@ -20,11 +20,13 @@ import {
 } from '@/api/todos'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
+import AppInlineError from '@/components/shared/AppInlineError.vue'
 import TagManageDialog from '@/components/tags/TagManageDialog.vue'
 import TodoBoardView from '@/components/todos/TodoBoardView.vue'
 import TodoEditPanel from '@/components/todos/TodoEditPanel.vue'
 import TodoListView from '@/components/todos/TodoListView.vue'
 import TodoToolbar from '@/components/todos/TodoToolbar.vue'
+import { useInitialStates, useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { DEFAULT_TODO_FILTERS, useTodosStore, type TodoFilters } from '@/stores/todos'
 import { useTagsStore } from '@/stores/tags'
@@ -57,13 +59,18 @@ const panelSiblings = computed(() => {
     ? store.ordered.filter((item) => item.status === todo.status)
     : store.subtasksOf(todo.parent_id)
 })
-const initialLoading = computed(
-  () => store.listRequest.status === 'loading' && store.allOrdered.length === 0,
+const { error: initialError, loading: initialLoading } = useInitialStates(
+  () => store.listRequest,
+  () => store.allOrdered.length > 0,
 )
-const initialError = computed(() =>
-  store.listRequest.error !== null && store.allOrdered.length === 0
-    ? store.listRequest.error
-    : null,
+const { execute } = useSafeExecute()
+const hasFilters = computed(
+  () =>
+    store.filters.view !== 'all' ||
+    store.filters.status !== null ||
+    store.filters.priority !== null ||
+    store.filters.tag !== null ||
+    store.filters.search !== '',
 )
 const visibleListGroups = computed(() => todoGroupsForView(store.filters.view))
 const listCounts = computed<Record<TodoTimeGroup, number>>(() => ({
@@ -90,14 +97,6 @@ const subtitleCounts = computed(() =>
         inbox: store.inbox.length,
         later: 0,
       },
-)
-const hasFilters = computed(
-  () =>
-    store.filters.view !== 'all' ||
-    store.filters.status !== null ||
-    store.filters.priority !== null ||
-    store.filters.tag !== null ||
-    store.filters.search !== '',
 )
 
 function firstQueryValue(
@@ -153,12 +152,10 @@ function openFromQuery(): void {
 }
 
 async function loadFromRoute(): Promise<void> {
-  try {
+  await execute(async () => {
     await store.fetchList(filtersFromQuery(route.query))
     openFromQuery()
-  } catch {
-    // 请求错误由页面错误态和重试按钮呈现。
-  }
+  })
 }
 
 function updateFilters(patch: Partial<TodoFilters>): void {
@@ -392,20 +389,14 @@ onMounted(() => {
       data-test="todos-refreshing"
       indeterminate
     />
-    <v-alert
+    <app-inline-error
       v-if="store.listRequest.error !== null && !initialError"
       class="mb-4"
       closable
-      color="error"
-      :text="store.listRequest.error.message"
-      variant="tonal"
-    >
-      <template #append>
-        <v-btn color="error" size="small" variant="text" @click="loadFromRoute">
-          {{ t('state.retry') }}
-        </v-btn>
-      </template>
-    </v-alert>
+      :message="store.listRequest.error.message"
+      retry-color="error"
+      @retry="loadFromRoute"
+    />
     <app-error-state v-if="initialError" :message="initialError.message" @retry="loadFromRoute" />
     <template v-else-if="initialLoading">
       <todo-board-view

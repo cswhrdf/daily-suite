@@ -1,5 +1,7 @@
 import { toApiError } from '@/api/errors'
 import http from '@/api/http'
+import { fetchAllPages } from '@/api/pagination'
+import { compactParams } from '@/api/params'
 import type { components, operations } from '@/api/schema'
 
 // 类型直接取自 OpenAPI 生成结果，读接口仅收窄序列化器允许缺省的业务必填字段。
@@ -32,15 +34,8 @@ export type EventPage = Omit<components['schemas']['PaginatedEventList'], 'resul
   results: Event[]
 }
 
-function queryParams(query: EventRangeQuery): Record<string, string> {
-  const params: Record<string, string> = {}
-  if (query.start !== undefined) {
-    params['start'] = query.start
-  }
-  if (query.end !== undefined) {
-    params['end'] = query.end
-  }
-  return params
+function queryParams(query: EventRangeQuery): Record<string, string | number | boolean> {
+  return compactParams({ start: query.start, end: query.end })
 }
 
 async function requestPage(url: string, query?: EventRangeQuery): Promise<EventPage> {
@@ -51,20 +46,10 @@ async function requestPage(url: string, query?: EventRangeQuery): Promise<EventP
   return response.data
 }
 
-async function fetchAll(query: EventRangeQuery): Promise<Event[]> {
-  const events: Event[] = []
-  let nextPage: string | null = '/events/'
-  let firstPage = true
-  while (nextPage !== null) {
-    // 显式标注可避免分页游标参与类型推断时形成循环推断。
-    const page: EventPage = firstPage
-      ? await requestPage(nextPage, query)
-      : await requestPage(nextPage)
-    events.push(...page.results)
-    nextPage = page.next ?? null
-    firstPage = false
-  }
-  return events
+function fetchAll(query: EventRangeQuery): Promise<Event[]> {
+  return fetchAllPages<Event>('/events/', (url, first) =>
+    first ? requestPage(url, query) : requestPage(url),
+  )
 }
 
 /** 获取全部日程并自动跟随分页游标。 */

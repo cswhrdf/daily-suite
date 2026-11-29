@@ -9,6 +9,7 @@ import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppSkeleton from '@/components/shared/AppSkeleton.vue'
 import TagChipList from '@/components/tags/TagChipList.vue'
+import { useInitialStates, useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
 import {
   DEFAULT_TAG_COLOR,
@@ -55,12 +56,11 @@ const formTitle = computed(() =>
 const nameErrors = computed(() =>
   showValidation.value && name.value.trim() === '' ? [t('tags.form.nameRequired')] : [],
 )
-const loadingInitialList = computed(
-  () => tagsStore.listRequest.status === 'loading' && tagsStore.ordered.length === 0,
+const { failed: initialListError, loading: loadingInitialList } = useInitialStates(
+  () => tagsStore.listRequest,
+  () => tagsStore.ordered.length > 0,
 )
-const initialListError = computed(
-  () => tagsStore.listRequest.error !== null && tagsStore.ordered.length === 0,
-)
+const { execute } = useSafeExecute()
 
 function colorStyle(tagColor: TagColor): CSSProperties {
   return { '--tag-color': tagColor }
@@ -89,11 +89,7 @@ function close(): void {
 }
 
 async function loadTags(): Promise<void> {
-  try {
-    await tagsStore.fetchAll()
-  } catch {
-    // 请求状态已保存到 Store，由对话框内错误组件提供重试。
-  }
+  await execute(() => tagsStore.fetchAll())
 }
 
 function showFailure(error: unknown): void {

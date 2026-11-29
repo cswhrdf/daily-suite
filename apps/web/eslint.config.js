@@ -85,6 +85,10 @@ export default defineConfig(
       // 注意：正确规则名是 vue/block-lang，不存在 vue/block-lang-argument。
       'vue/block-lang': ['error', { script: { lang: 'ts' } }],
 
+      // 模板内组件标签统一 kebab-case：与 Vuetify 的 v-* 标签保持一致；
+      // 组件文件与 <script> 导入仍用 PascalCase（Vue 会自动解析 kebab 标签）。
+      'vue/component-name-in-template-casing': ['error', 'kebab-case'],
+
       // ==========================================
       // 2. TypeScript 严格类型与异步逻辑规则
       // ==========================================
