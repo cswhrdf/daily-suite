@@ -6,6 +6,12 @@ import type { Tag, TagInput } from '@/api/tags'
 import { useTagsStore } from '@/stores/tags'
 
 import { tagFixtures } from '../fixtures/entities'
+beforeEach(() => {
+  void allure.epic('标签')
+  void allure.feature('stores/tags')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import allure
 import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
@@ -25,6 +26,13 @@ from toolkit.models.todo import (
     Todo,
 )
 from toolkit.serializers import TodoSerializer
+
+pytestmark = [
+    allure.epic("便签"),
+    allure.feature("CRUD 与排序"),
+    allure.label("layer", "integration"),
+    allure.severity(allure.severity_level.NORMAL),
+]
 
 PRIMARY_COLOR = STICKY_NOTE_COLOR_CHOICES[0]
 SECONDARY_COLOR = STICKY_NOTE_COLOR_CHOICES[1]

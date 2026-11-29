@@ -2,6 +2,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useThemeStore } from '@/stores/theme'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('stores/theme')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const themeName = vi.hoisted(() => ({ value: 'light' }))
 

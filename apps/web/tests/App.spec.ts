@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import App from '@/App.vue'
 import { setAccessToken } from '@/api/token'
@@ -8,6 +8,12 @@ import GlobalQuickAdd from '@/components/global/GlobalQuickAdd.vue'
 import vuetify from '@/plugins/vuetify'
 import router from '@/router'
 import { useUiStore } from '@/stores/ui'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('App')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 afterEach(() => {
   setAccessToken(null)

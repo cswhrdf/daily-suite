@@ -8,6 +8,12 @@ import StickyNoteEditDialog from '@/components/sticky-notes/StickyNoteEditDialog
 
 import { copyStickyNoteFixtures, tagFixtures } from '../fixtures/entities'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('便签')
+  void allure.feature('components/StickyNoteDialogs')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({ smAndDown: false }))
 

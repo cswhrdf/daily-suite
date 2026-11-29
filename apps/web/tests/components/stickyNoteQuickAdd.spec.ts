@@ -8,6 +8,12 @@ import StickyNoteToolbar from '@/components/sticky-notes/StickyNoteToolbar.vue'
 import TagFilterMenu from '@/components/tags/TagFilterMenu.vue'
 
 import { tagFixtures } from '../fixtures/entities'
+beforeEach(() => {
+  void allure.epic('便签')
+  void allure.feature('components/StickyNoteQuickAdd')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({ isMacPlatform: false, smAndDown: false }))
 

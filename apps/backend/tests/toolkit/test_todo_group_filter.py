@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+import allure
 import pytest
 from django.utils import timezone
 from freezegun import freeze_time
@@ -18,6 +19,13 @@ from toolkit.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING, Todo
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
+
+pytestmark = [
+    allure.epic("待办"),
+    allure.feature("时间分组筛选"),
+    allure.label("layer", "integration"),
+    allure.severity(allure.severity_level.NORMAL),
+]
 
 # 固定「现在」为 2026-03-04（周三）12:00 UTC：本周起点是 03-02（周一）零点，
 # 下周一零点是 03-09，昨天 03-03 属于本周内更早的日期。

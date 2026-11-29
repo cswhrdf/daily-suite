@@ -13,6 +13,12 @@ import AppNavigationDrawer from '@/components/layout/AppNavigationDrawer.vue'
 import DefaultLayout from '@/layouts/DefaultLayout.vue'
 import type { NavItem } from '@/router/nav'
 import { useUiStore } from '@/stores/ui'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('components/Layout')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const display = vi.hoisted(() => ({ smAndDown: true, mdAndUp: false }))
 

@@ -4,6 +4,12 @@ import { fetchDashboard } from '@/api/dashboard'
 import { search } from '@/api/search'
 
 import { dashboardFixture, searchResponseFixture } from '../fixtures/dashboard'
+beforeEach(() => {
+  void allure.epic('聚合与搜索')
+  void allure.feature('api/dashboardSearch')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({ get: vi.fn() }))
 

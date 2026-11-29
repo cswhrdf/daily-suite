@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test'
+import { epic, feature, layer, severity } from 'allure-js-commons'
 
 import { mockUnauthenticated } from './support'
+
+test.beforeEach(async () => {
+  await epic('认证')
+  await feature('e2e/session')
+  await layer('e2e')
+  await severity('critical')
+})
 
 /**
  * 登录与会话初态。

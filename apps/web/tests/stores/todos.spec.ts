@@ -11,6 +11,12 @@ import { TODO_TIME_GROUPS, todoTimeGroup } from '@/utils/todos'
 import { tagFixtures } from '../fixtures/entities'
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at, required } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('待办')
+  void allure.feature('stores/todos')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),

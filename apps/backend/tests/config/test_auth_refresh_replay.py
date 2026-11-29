@@ -4,10 +4,18 @@
 主流程覆盖仍在 test_auth.py，这里只做最小回归保护。
 """
 
+import allure
 import pytest
 from django.contrib.auth import get_user_model
 from django.test import Client
 from django.urls import reverse
+
+pytestmark = [
+    allure.epic("认证"),
+    allure.feature("刷新令牌轮换"),
+    allure.label("layer", "integration"),
+    allure.severity(allure.severity_level.CRITICAL),
+]
 
 COOKIE_NAME = "daily_suite_refresh"
 

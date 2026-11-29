@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
+import allure
 import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
@@ -27,6 +28,13 @@ from toolkit.views import TodoViewSet
 
 if TYPE_CHECKING:
     from rest_framework.serializers import BaseSerializer
+
+pytestmark = [
+    allure.epic("待办"),
+    allure.feature("CRUD 与子任务"),
+    allure.label("layer", "integration"),
+    allure.severity(allure.severity_level.NORMAL),
+]
 
 TAG_COLOR = TAG_COLOR_CHOICES[0]
 IN_PROGRESS = TODO_STATUS_CHOICES[1][0]

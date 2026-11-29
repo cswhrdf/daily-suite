@@ -1,9 +1,15 @@
 import { mount } from '@vue/test-utils'
 import { VChip, VSelect, VTooltip } from 'vuetify/components'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import CollapsedChipsSelect from '@/components/shared/CollapsedChipsSelect.vue'
 import type { ChipSelectItem } from '@/types/chipSelect'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('components/CollapsedChipsSelect')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const weekdayItems: ChipSelectItem<string>[] = [
   { title: '周一', value: 'MO' },

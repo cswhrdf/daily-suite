@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import CalendarItemBlock from '@/components/calendar/CalendarItemBlock.vue'
 import CalendarSidebar from '@/components/calendar/CalendarSidebar.vue'
@@ -9,6 +9,12 @@ import { toCalendarItems } from '@/utils/calendar'
 import { eventAt } from '../fixtures/events'
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('日程')
+  void allure.feature('components/CalendarItemBlock')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 function todoItem(): TodoCalendarItem {
   const item = toCalendarItems(

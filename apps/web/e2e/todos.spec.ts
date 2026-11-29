@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test'
+import { epic, feature, layer, severity } from 'allure-js-commons'
 
 import { DESKTOP_VIEWPORT, mockTopLevelTodo } from './support'
+
+test.beforeEach(async () => {
+  await epic('待办')
+  await feature('e2e/todos')
+  await layer('e2e')
+  await severity('normal')
+})
 
 /**
  * 待办页交互。

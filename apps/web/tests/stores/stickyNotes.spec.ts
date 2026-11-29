@@ -8,6 +8,12 @@ import { useTagsStore } from '@/stores/tags'
 
 import { copyStickyNoteFixtures, tagFixtures, tagSummaryFixtures } from '../fixtures/entities'
 import { at, required } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('便签')
+  void allure.feature('stores/stickyNotes')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),

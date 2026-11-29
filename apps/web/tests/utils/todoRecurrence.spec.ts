@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
   buildTodoRecurrence,
@@ -6,6 +6,12 @@ import {
   nextRecurrenceDate,
   parseTodoRecurrence,
 } from '@/utils/todoRecurrence'
+beforeEach(() => {
+  void allure.epic('待办')
+  void allure.feature('utils/todoRecurrence')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 describe('todo recurrence utils', () => {
   it('默认生成每天规则，空值不属于重复任务', () => {

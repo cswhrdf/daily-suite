@@ -1,6 +1,12 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { isMacPlatform } from '@/utils/platform'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('utils/platform')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()

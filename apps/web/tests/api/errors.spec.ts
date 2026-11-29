@@ -1,7 +1,13 @@
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import { ApiError, toApiError } from '@/api/errors'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('api/errors')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 function axiosStatusError(status: number): AxiosError {
   const config: InternalAxiosRequestConfig = { headers: new AxiosHeaders() }

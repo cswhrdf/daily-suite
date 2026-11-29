@@ -4,6 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { create, fetchRange, get, list, remove, update } from '@/api/events'
 
 import { eventAt } from '../fixtures/events'
+beforeEach(() => {
+  void allure.epic('日程')
+  void allure.feature('api/events')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),

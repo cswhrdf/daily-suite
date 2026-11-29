@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setAccessToken } from '@/api/token'
 import router from '@/router'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('router/protected-routes')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),

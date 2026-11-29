@@ -23,6 +23,12 @@ import { toCalendarItems } from '@/utils/calendar'
 import { eventAt } from '../fixtures/events'
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('views/placeholders')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   fetchEvents: vi.fn(),

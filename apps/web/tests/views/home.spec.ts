@@ -20,6 +20,12 @@ import HomeView from '@/views/HomeView.vue'
 
 import { dashboardFixture } from '../fixtures/dashboard'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('聚合与搜索')
+  void allure.feature('views/HomeView')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   fetchDashboard: vi.fn(),

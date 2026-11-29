@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import allure
 import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
@@ -11,6 +12,13 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from toolkit.models.tag import TAG_COLOR_CHOICES, Tag
+
+pytestmark = [
+    allure.epic("标签"),
+    allure.feature("CRUD 与筛选"),
+    allure.label("layer", "integration"),
+    allure.severity(allure.severity_level.NORMAL),
+]
 
 PRIMARY_COLOR = TAG_COLOR_CHOICES[0]
 SECONDARY_COLOR = TAG_COLOR_CHOICES[1]

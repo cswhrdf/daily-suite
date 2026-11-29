@@ -1,0 +1,156 @@
+---
+description: 'daily-suite 的 Allure 报告约定：标签四层模型与闭集、前后端各自怎么写、allurerc.mjs 的作用、CI 数据流与"改一处要同步哪几处"'
+applyTo: '**/allurerc.js, **/allurerc.mjs, **/allurerc.ts, **/allurerc.mts, **/allurerc.cts, **/conftest.py, **/pytest.ini, **/pyproject.toml, **/tests/**/*.py, **/tests/**/*.ts, **/e2e/**/*.ts, **/vite.config.ts, **/playwright.config.ts, **/.github/workflows/*.yml, **/.github/workflows/*.yaml'
+---
+
+# Allure 报告约定（daily-suite）
+
+本仓库用 Allure 3 汇总后端（pytest）、前端单测（vitest）与前端 E2E（playwright）
+三类结果，生成一份报告。本文只写本仓库适用的约定：标签怎么打、`allurerc.mjs` 里有什么、
+CI 数据流怎么走、改一处要同步改哪几处。
+
+## 1. 标签四层模型（闭集）
+
+每个测试模块都要声明**四层标签 + 一个严重等级**。缺一层、多一个等级都会让报告
+出现 `no_severity` 桶或畸形分类，新增用例时照抄同目录现有文件的写法即可。
+
+- **epic（业务域，闭集）**：`待办`、`便签`、`日程`、`标签`、`认证`、`聚合与搜索`、
+  `基础设施`、`可访问性`。**不得新增**；新业务域要先改本文件闭集，再同步所有相关用例。
+- **feature（与生产模块一一对应）**：
+  - 后端：按行为面命名，如 `登录/刷新/登出`、`CRUD 与筛选`、`首页聚合与全局搜索`；
+  - 前端：用被测生产模块路径，如 `api/todos`、`stores/todos`、`components/TodoList`、
+    `views/TodosView`、`utils/todos`；
+  - 前端 E2E：用 `e2e/<文件名去 .spec.ts>`，如 `e2e/calendar`、`e2e/todos`。
+- **story（可选，更细粒度）**：本仓库暂不强制，按 `describe` 块或行为分组补充。
+- **layer（闭集）**：`unit` / `integration` / `e2e` / `performance` / `security`。
+  - 后端 DRF 接口测试一律 `integration`；
+  - 前端 vitest 测试一律 `unit`；
+  - 前端 playwright 测试手写 `layer('e2e')`（写法见第 4 节）。
+- **severity（闭集，恰好一个）**：`blocker` / `critical` / `normal` / `minor` / `trivial`。
+  - 认证类用例（后端 `test_auth*.py`、前端 `views/login`、`stores/auth`、`router/guard`、
+    E2E `e2e/session`）用 `critical`；
+  - 其余一律 `normal`。
+
+## 2. 后端怎么写（allure-pytest）
+
+每个测试模块顶部加 `import allure`，并在 import 区之后声明 `pytestmark`：
+
+```python
+import allure
+import pytest
+
+pytestmark = [
+    allure.epic("待办"),
+    allure.feature("CRUD 与子任务"),
+    allure.label("layer", "integration"),
+    allure.severity(allure.severity_level.NORMAL),
+]
+```
+
+注意：`layer` 必须用 `allure.label("layer", ...)`——allure-pytest 没有 `allure.layer`
+装饰器；`allure.severity` 用 `allure.severity_level.*` 枚举。
+
+`pytestmark` 里这些装饰器本质是 `pytest.mark.allure_label(*values, label_type=...)`，
+已实测能写进结果 JSON（`epic` / `feature` / `layer` / `severity` 各成一条 label）。
+
+## 3. 前端怎么写（allure-vitest）
+
+vitest 的 reporter 会在 `beforeEach` 注入全局 `allure` 对象（`tests/allure.d.ts` 已声明其
+类型），在 `it` 或 `beforeEach` 内直接调用即可。方法返回 `Promise`，必须用 `void` 前缀
+或 `await`，否则 `no-floating-promises` 门禁会红：
+
+```ts
+import { beforeEach, describe, expect, it } from 'vitest'
+
+describe('api/todos', () => {
+  beforeEach(() => {
+    void allure.epic('待办')
+    void allure.feature('api/todos')
+    void allure.layer('unit')
+    void allure.severity('normal')
+  })
+  // ...
+})
+```
+
+新增 spec 文件时，按被测模块所属业务域选 epic、按生产模块路径写 feature、`layer` 写
+`unit`、认证相关写 `severity('critical')` 否则 `severity('normal')`。
+
+## 4. 前端 E2E 怎么写（allure-playwright + allure-js-commons）
+
+E2E 用例（`apps/web/e2e/*.spec.ts`）用 `allure-js-commons` 的现代 API 打标——**不要
+用 `allure-playwright` 导出的 legacy `allure` 对象**，它已标记 `@deprecated`，会被
+`no-deprecated` 门禁拦下。`allure-js-commons` 是直接 devDependency，版本必须与
+`allure-vitest` / `allure-playwright` 同为 3.15.0。
+
+每个 spec 文件顶部 import 后加一个顶层 `test.beforeEach`；函数返回 `PromiseLike`，
+必须 `await`：
+
+```ts
+import { expect, test } from '@playwright/test'
+import { epic, feature, layer, severity } from 'allure-js-commons'
+
+test.beforeEach(async () => {
+  await epic('日程')
+  await feature('e2e/calendar')
+  await layer('e2e')
+  await severity('normal')
+})
+```
+
+新增 e2e 文件时：epic 按业务域闭集选、feature 写 `e2e/<文件名去 .spec.ts>`、layer 恒为
+`e2e`、认证会话类写 `severity('critical')` 否则 `severity('normal')`。
+
+## 5. allurerc.mjs（仓库根，配置唯一真相）
+
+仓库根的 `allurerc.mjs` 是 Allure 3 配置唯一来源，CI 与本地都只跑
+`npx allure@3 generate <结果目录> --output <报告目录> --clean`，CLI 从 cwd 读它；
+**换目录执行会静默退回默认配置**，所以要么在仓库根执行，要么显式 `--config allurerc.mjs`。
+
+- `name`：报告标题 `Daily Suite`；
+- `categories`：失败归类（只影响呈现，不影响门禁）。本仓库只按状态分三桶
+  （断言失败 / 执行损坏 / 用例跳过）；要按后端/前端细分时用 `messageRegex` / `traceRegex`
+  匹配失败栈，**不要**新增 `labels` 字段——当前 Allure 3 的 `Category` 结构没有该字段；
+- `variables`：报告顶部稳定事实，只写跨运行不变的阈值（后端 100%、前端 100%）。
+- **单平台**：本仓库只有一个环境，**不声明** `environments` / `allowedEnvironments`，
+  结果全落 `default`，照样能看用例；也不要写 `qualityGate.environmentsTested`。
+
+## 6. CI 数据流（结果怎么产出、怎么合并）
+
+- `backend.yml`：`uv run pytest --alluredir=allure-results --clean-alluredir`，上传
+  `backend-allure-results` 产物。
+- `frontend.yml`：vitest 经 `vite.config.ts` 里注册的 `allure-vitest/reporter` 写
+  `apps/web/allure-results`；playwright 经 `playwright.config.ts` 里注册的
+  `allure-playwright` 写同一目录；合并后上传 `frontend-allure-results` 产物。
+- `report.yml`：下载两份产物 → 合并到 `merged/` → `npx --yes allure@3 generate merged
+  --config allurerc.mjs --clean --output allure-report` → 上传 `allure-report` 产物。
+- 三类结果靠各自自动写的 `framework` 标签区分：`pytest`（后端）、`vitest`（前端单测）、
+  `playwright`（前端 E2E）。
+
+## 7. 改一处要同步改哪几处
+
+- **改 epic 闭集**：改本文件第 1 节闭集 + 改所有用到该 epic 的测试文件（前端 53 个 spec、
+  后端 9 个 test 文件、E2E 8 个 spec 按 feature 映射定位）+ 改 `allurerc.mjs` 的
+  `variables` 说明。
+- **改覆盖率阈值**：改项目配置里的 `fail_under` / coverage 阈值 → 同步 `allurerc.mjs`
+  的 `variables` → 同步本文件里的阈值描述。
+- **新增一个 `generate` 调用点**：那个作业要先装 Node 与 CLI、在仓库根执行、**一律带
+  `--clean`**。
+- **改分类规则**：只动 `allurerc.mjs` 的 `categories`，并同步本文件第 5 节的说明。
+
+## 8. 本地怎么看
+
+```shell
+# 后端（apps/backend）
+uv run pytest --alluredir=allure-results
+# 前端（apps/web，先 export PATH 使 pnpm 可用）
+pnpm exec vitest run --allure # 或按需跑单个 spec
+# 仓库根生成并打开
+npx allure@3 generate merged --config allurerc.mjs --clean --output allure-report
+npx allure@3 open allure-report --port 8080
+```
+
+- 报告必须经 HTTP 打开（`file://` 会被跨域拦掉），`allure open` 的目录是必填参数。
+- 本地只有单一环境，属于预期行为，不设环境维度；改配置后先跑一遍生成命令确认不报
+  `Internal Error`（常见原因是 `allowedEnvironments` 与 `environments` 键集合不一致，
+  本仓库不声明二者，故不会触发）。

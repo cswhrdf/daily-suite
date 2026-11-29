@@ -11,6 +11,12 @@ import { toCalendarItems } from '@/utils/calendar'
 import { eventAt } from '../fixtures/events'
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('日程')
+  void allure.feature('components/CalendarViews')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const display = vi.hoisted(() => ({ smAndDown: false }))
 const fullCalendar = vi.hoisted(() => ({ gotoDate: vi.fn() }))

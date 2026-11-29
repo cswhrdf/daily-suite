@@ -10,6 +10,12 @@ import GlobalSearchDialog from '@/components/global/GlobalSearchDialog.vue'
 import { useUiStore } from '@/stores/ui'
 
 import { searchNoteFixture, searchResponseFixture } from '../fixtures/dashboard'
+beforeEach(() => {
+  void allure.epic('聚合与搜索')
+  void allure.feature('components/GlobalSearch')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({ search: vi.fn(), push: vi.fn() }))
 const display = vi.hoisted(() => ({ smAndDown: false }))

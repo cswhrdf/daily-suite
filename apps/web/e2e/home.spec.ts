@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test'
+import { epic, feature, layer, severity } from 'allure-js-commons'
 
 import { DESKTOP_VIEWPORT } from './support'
+
+test.beforeEach(async () => {
+  await epic('聚合与搜索')
+  await feature('e2e/home')
+  await layer('e2e')
+  await severity('normal')
+})
 
 /** 首页聚合面板与全局快捷新建入口。 */
 test.describe('首页', () => {

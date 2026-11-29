@@ -24,6 +24,12 @@ import { useUiStore, type StickyNoteIntent } from '@/stores/ui'
 import { copyStickyNoteFixtures, tagFixtures } from '../fixtures/entities'
 import { at, required } from '../utils/data'
 import { PlainVirtualScrollStub } from '../utils/stubs'
+beforeEach(() => {
+  void allure.epic('便签')
+  void allure.feature('components/GlobalStickyNoteDrawer')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),

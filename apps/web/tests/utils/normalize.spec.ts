@@ -1,8 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import { createRequestState } from '@/types/request'
 import { ids, itemsById, mutationPendingIds } from '@/utils/normalize'
 import { noteFixtures } from '../fixtures/entities'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('utils/normalize')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const keyFn = (entity: { id: string }): string => entity.id
 

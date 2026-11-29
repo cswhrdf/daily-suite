@@ -1,11 +1,17 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { describe, it, vi } from 'vitest'
+import { beforeEach, describe, it, vi } from 'vitest'
 
 import HomeView from '@/views/HomeView.vue'
 
 import { dashboardFixture } from '../fixtures/dashboard'
 import { componentAxeOptions, expectNoA11yViolations } from './axe-helper'
+beforeEach(() => {
+  void allure.epic('聚合与搜索')
+  void allure.feature('a11y/HomeView')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({ fetchDashboard: vi.fn() }))
 

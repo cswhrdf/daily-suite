@@ -14,6 +14,12 @@ import {
 
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at, required } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('待办')
+  void allure.feature('utils/todos')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 beforeEach(() => {
   vi.useFakeTimers()

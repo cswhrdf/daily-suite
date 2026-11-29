@@ -1,9 +1,15 @@
 import { defineComponent } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { RouteRecordRaw } from 'vue-router'
 
 import router from '@/router'
 import { collectNavItems } from '@/router/nav'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('router/nav')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const page = defineComponent({ template: '<div />' })
 

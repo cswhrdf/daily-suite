@@ -9,6 +9,12 @@ import { eventReschedulePatch, localDayKey } from '@/utils/calendar'
 
 import { tagFixtures } from '../fixtures/entities'
 import { eventAt } from '../fixtures/events'
+beforeEach(() => {
+  void allure.epic('日程')
+  void allure.feature('stores/events')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   fetchRange: vi.fn(),

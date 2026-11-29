@@ -11,6 +11,12 @@ import TodoListItem from '@/components/todos/TodoListItem.vue'
 
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('待办')
+  void allure.feature('components/TodoBoard')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({ smAndDown: false }))
 

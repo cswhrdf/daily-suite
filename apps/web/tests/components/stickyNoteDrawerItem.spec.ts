@@ -1,10 +1,16 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import StickyNoteDrawerItem from '@/components/sticky-notes/StickyNoteDrawerItem.vue'
 
 import { copyStickyNoteFixtures } from '../fixtures/entities'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('便签')
+  void allure.feature('components/StickyNoteDrawerItem')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const MenuStub = {
   template: '<div><slot name="activator" :props="{}" /><slot /></div>',

@@ -1,6 +1,14 @@
 import { expect, test } from '@playwright/test'
+import { epic, feature, layer, severity } from 'allure-js-commons'
 
 import { DESKTOP_VIEWPORT, openStickyNoteDrawer } from './support'
+
+test.beforeEach(async () => {
+  await epic('便签')
+  await feature('e2e/sticky-notes')
+  await layer('e2e')
+  await severity('normal')
+})
 
 /**
  * 便签抽屉交互。

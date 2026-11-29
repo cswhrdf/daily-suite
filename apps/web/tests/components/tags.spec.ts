@@ -13,6 +13,12 @@ import { useSnackbarState } from '@/composables/useSnackbar'
 import { useTagsStore } from '@/stores/tags'
 
 import { tagFixtures } from '../fixtures/entities'
+beforeEach(() => {
+  void allure.epic('标签')
+  void allure.feature('components/Tags')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),

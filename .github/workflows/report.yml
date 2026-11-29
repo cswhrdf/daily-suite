@@ -93,7 +93,9 @@ jobs:
       - name: 生成 Allure 报告
         # Allure 3 CLI：`allure generate <resultsDir> --output <dir>`
         # （包名是 allure，不是 @allure/allure；npx 会按需下载，无需 Java）。
-        run: npx --yes allure@3 generate merged --output allure-report
+        # 显式 --config 读仓库根 allurerc.mjs（换 cwd 也不丢配置）；
+        # --clean 防止生成器残留旧输出与本次清单对不上。
+        run: npx --yes allure@3 generate merged --config allurerc.mjs --clean --output allure-report
 
       - name: 上传聚合报告
         uses: actions/upload-artifact@v7

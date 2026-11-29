@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import http, { refreshHttp, setUnauthorizedHandler } from '@/api/http'
 import { getAccessToken, setAccessToken } from '@/api/token'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('api/http')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 function okResponse<T>(data: T, config: InternalAxiosRequestConfig): AxiosResponse<T> {
   return { data, status: 200, statusText: 'OK', headers: {}, config }

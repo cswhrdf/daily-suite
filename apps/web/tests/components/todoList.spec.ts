@@ -13,6 +13,12 @@ import { formatTodoDate, TODO_TIME_GROUPS } from '@/utils/todos'
 import { tagFixtures } from '../fixtures/entities'
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('待办')
+  void allure.feature('components/TodoList')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 beforeEach(() => {
   vi.useFakeTimers()

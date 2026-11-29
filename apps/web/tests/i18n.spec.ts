@@ -1,8 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import { isAppLocale, toVuetifyLocale } from '@/i18n'
 import en from '@/i18n/locales/en'
 import zhCN from '@/i18n/locales/zh-CN'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('i18n')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 describe('i18n locale 映射', () => {
   it('支持应用语言并将未知语言回退到简体中文', () => {

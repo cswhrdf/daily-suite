@@ -1,5 +1,13 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { epic, feature, layer, severity } from 'allure-js-commons'
+
+test.beforeEach(async () => {
+  await epic('可访问性')
+  await feature('e2e/a11y')
+  await layer('e2e')
+  await severity('normal')
+})
 
 /** 扫描真实渲染结果，并确保规则确实执行而不是扫到空页面。 */
 async function expectNoBlockingViolations(page: Page): Promise<void> {

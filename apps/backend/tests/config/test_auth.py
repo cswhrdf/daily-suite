@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import allure
 import jwt
 import pytest
 from django.conf import settings
@@ -11,6 +12,13 @@ from django.contrib.auth import get_user_model
 from django.test import Client, override_settings
 from django.urls import reverse
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
+
+pytestmark = [
+    allure.epic("认证"),
+    allure.feature("登录/刷新/登出"),
+    allure.label("layer", "integration"),
+    allure.severity(allure.severity_level.CRITICAL),
+]
 
 if TYPE_CHECKING:
     # 只在类型检查时存在：django-stubs 用它标注测试客户端的响应类型。

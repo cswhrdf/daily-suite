@@ -4,6 +4,12 @@ import type { RouteLocationNormalized } from 'vue-router'
 
 import { setAccessToken } from '@/api/token'
 import { authGuard } from '@/router/guard'
+beforeEach(() => {
+  void allure.epic('认证')
+  void allure.feature('router/guard')
+  void allure.layer('unit')
+  void allure.severity('critical')
+})
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),

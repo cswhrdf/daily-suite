@@ -9,6 +9,12 @@ import { useStickyNotesStore } from '@/stores/stickyNotes'
 import { useTodosStore } from '@/stores/todos'
 
 import { dashboardFixture } from '../fixtures/dashboard'
+beforeEach(() => {
+  void allure.epic('聚合与搜索')
+  void allure.feature('stores/dashboard')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({ fetchDashboard: vi.fn() }))
 

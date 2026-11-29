@@ -11,6 +11,12 @@ import TodayTodoPanel from '@/components/dashboard/TodayTodoPanel.vue'
 import { eventAt } from '../fixtures/events'
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('聚合与搜索')
+  void allure.feature('components/Dashboard')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 beforeEach(() => {
   vi.useFakeTimers()

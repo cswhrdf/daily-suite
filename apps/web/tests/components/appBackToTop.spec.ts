@@ -1,7 +1,13 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AppBackToTop from '@/components/shared/AppBackToTop.vue'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('components/AppBackToTop')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 afterEach(() => {
   setScrollY(0)

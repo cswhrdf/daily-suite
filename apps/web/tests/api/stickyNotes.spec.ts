@@ -16,6 +16,12 @@ import { DEFAULT_STICKY_NOTE_FILTERS } from '@/stores/stickyNotes'
 
 import { stickyNoteFixtures } from '../fixtures/entities'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('便签')
+  void allure.feature('api/stickyNotes')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),

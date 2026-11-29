@@ -2,6 +2,12 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { useUiStore } from '@/stores/ui'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('stores/ui')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 beforeEach(() => {
   setActivePinia(createPinia())

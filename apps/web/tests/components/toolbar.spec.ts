@@ -10,6 +10,12 @@ import TagToolbar from '@/components/tags/TagToolbar.vue'
 import { useTagsStore } from '@/stores/tags'
 
 import { tagFixtures } from '../fixtures/entities'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('components/Toolbar')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),

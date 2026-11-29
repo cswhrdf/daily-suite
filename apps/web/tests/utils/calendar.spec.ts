@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   calendarRange,
@@ -15,6 +15,12 @@ import {
 import { eventAt } from '../fixtures/events'
 import { copyTodoFixtures } from '../fixtures/todos'
 import { at } from '../utils/data'
+beforeEach(() => {
+  void allure.epic('日程')
+  void allure.feature('utils/calendar')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 describe('calendar utils', () => {
   it.each([

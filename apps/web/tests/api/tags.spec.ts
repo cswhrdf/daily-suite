@@ -4,6 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { create, list, remove, update } from '@/api/tags'
 
 import { tagFixtures } from '../fixtures/entities'
+beforeEach(() => {
+  void allure.epic('标签')
+  void allure.feature('api/tags')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(),

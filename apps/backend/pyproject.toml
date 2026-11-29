@@ -232,3 +232,9 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["dateutil", "dateutil.*"]
 ignore_missing_imports = true
+
+# allure-python-commons 未随包发布 py.typed：仅测试文件用它给用例打 Allure 标签，
+# 标签值都是字符串字面量，故跳过该包的导入分析（视作 Any），其余包仍按 strict 校验。
+[[tool.mypy.overrides]]
+module = ["allure", "allure.*"]
+follow_imports = "skip"

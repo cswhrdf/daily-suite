@@ -8,6 +8,12 @@ import RescheduleConfirmDialog from '@/components/calendar/RescheduleConfirmDial
 import type { EventReschedulePayload } from '@/types/calendar'
 
 import { eventAt } from '../fixtures/events'
+beforeEach(() => {
+  void allure.epic('日程')
+  void allure.feature('components/CalendarDialogs')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const display = vi.hoisted(() => ({ smAndDown: false }))
 

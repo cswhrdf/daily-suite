@@ -1,10 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
   DEFAULT_STICKY_NOTE_COLOR,
   STICKY_NOTE_COLOR_LABEL_KEYS,
   STICKY_NOTE_COLORS,
 } from '@/constants/stickyNoteColors'
+beforeEach(() => {
+  void allure.epic('便签')
+  void allure.feature('components/StickyNoteColors')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 describe('便签受限色板', () => {
   it('固定镜像后端四色并使用暖黄默认值', () => {

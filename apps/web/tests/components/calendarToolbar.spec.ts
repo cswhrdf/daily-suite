@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
 import TagFilterMenu from '@/components/tags/TagFilterMenu.vue'
+beforeEach(() => {
+  void allure.epic('日程')
+  void allure.feature('components/CalendarToolbar')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const display = vi.hoisted(() => ({ smAndDown: false }))
 

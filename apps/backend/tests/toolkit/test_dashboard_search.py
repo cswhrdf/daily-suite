@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
+import allure
 import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
@@ -23,6 +24,13 @@ from toolkit.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING, Todo
 
 if TYPE_CHECKING:
     from pytest_django.fixtures import DjangoAssertNumQueries
+
+pytestmark = [
+    allure.epic("聚合与搜索"),
+    allure.feature("首页聚合与全局搜索"),
+    allure.label("layer", "integration"),
+    allure.severity(allure.severity_level.NORMAL),
+]
 
 # 响应 JSON 的通用形状：键固定为字符串，值随字段而变，测试内直接按路径断言。
 type JsonObject = dict[str, Any]

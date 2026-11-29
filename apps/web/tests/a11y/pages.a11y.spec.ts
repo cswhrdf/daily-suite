@@ -12,6 +12,12 @@ import { tagFixtures } from '../fixtures/entities'
 import { copyTodoFixtures } from '../fixtures/todos'
 import { componentAxeOptions, expectNoA11yViolations } from './axe-helper'
 import { todoTimeGroup } from '@/utils/todos'
+beforeEach(() => {
+  void allure.epic('可访问性')
+  void allure.feature('a11y/pages')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({
   listTodos: vi.fn(),

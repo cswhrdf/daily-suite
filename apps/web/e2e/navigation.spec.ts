@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { epic, feature, layer, severity } from 'allure-js-commons'
 
 import {
   DESKTOP_VIEWPORT,
@@ -6,6 +7,13 @@ import {
   STICKY_NOTE_DRAWER,
   openStickyNoteDrawer,
 } from './support'
+
+test.beforeEach(async () => {
+  await epic('基础设施')
+  await feature('e2e/navigation')
+  await layer('e2e')
+  await severity('normal')
+})
 
 /** 主导航：桌面侧边栏、移动底部导航与顶栏全局动作。 */
 test.describe('主导航', () => {

@@ -8,6 +8,12 @@ import { useUiStore } from '@/stores/ui'
 
 import { copyStickyNoteFixtures, tagFixtures } from '../fixtures/entities'
 import { componentAxeOptions, expectNoA11yViolations } from './axe-helper'
+beforeEach(() => {
+  void allure.epic('便签')
+  void allure.feature('a11y/GlobalStickyNoteDrawer')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const mocks = vi.hoisted(() => ({ listNotes: vi.fn(), listTags: vi.fn() }))
 

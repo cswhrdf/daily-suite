@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
+import allure
 import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
@@ -20,6 +21,13 @@ from toolkit.models.tag import TAG_COLOR_CHOICES, Tag
 
 if TYPE_CHECKING:
     from rest_framework.response import Response
+
+pytestmark = [
+    allure.epic("日程"),
+    allure.feature("CRUD 与范围查询"),
+    allure.label("layer", "integration"),
+    allure.severity(allure.severity_level.NORMAL),
+]
 
 TAG_COLOR = TAG_COLOR_CHOICES[0]
 SECOND_COLOR = EVENT_COLOR_CHOICES[1]

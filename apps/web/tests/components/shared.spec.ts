@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { VSkeletonLoader, VSnackbar } from 'vuetify/components'
 
@@ -8,6 +8,12 @@ import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppSkeleton from '@/components/shared/AppSkeleton.vue'
 import GlobalSnackbar from '@/components/shared/GlobalSnackbar.vue'
 import { useSnackbar, useSnackbarState } from '@/composables/useSnackbar'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('components/shared')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 const { dismiss } = useSnackbarState()
 

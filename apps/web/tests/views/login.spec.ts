@@ -2,6 +2,12 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import LoginView from '@/views/LoginView.vue'
+beforeEach(() => {
+  void allure.epic('认证')
+  void allure.feature('views/LoginView')
+  void allure.layer('unit')
+  void allure.severity('critical')
+})
 
 const mocks = vi.hoisted(() => ({
   login: vi.fn(),
