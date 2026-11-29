@@ -62,22 +62,28 @@ function itemTime(item: CalendarItem): string {
       <h3 class="text-subtitle-2 mb-3">{{ t('calendar.legend.title') }}</h3>
       <ul class="calendar-legend">
         <li>
-          <v-icon color="secondary" icon="mdi-calendar-blank-outline" size="18" />{{
-            t('calendar.legend.event')
-          }}
+          <v-icon
+            aria-hidden="true"
+            color="secondary"
+            icon="mdi-calendar-blank-outline"
+            size="18"
+          />{{ t('calendar.legend.event') }}
         </li>
         <li>
-          <v-icon color="primary" icon="mdi-checkbox-marked-outline" size="18" />{{
-            t('calendar.legend.todo')
-          }}
+          <v-icon
+            aria-hidden="true"
+            color="primary"
+            icon="mdi-checkbox-marked-outline"
+            size="18"
+          />{{ t('calendar.legend.todo') }}
         </li>
         <li>
-          <v-icon color="error" icon="mdi-alert-circle-outline" size="18" />{{
+          <v-icon aria-hidden="true" color="error" icon="mdi-alert-circle-outline" size="18" />{{
             t('calendar.legend.overdue')
           }}
         </li>
         <li>
-          <v-icon color="success" icon="mdi-check-circle-outline" size="18" />{{
+          <v-icon aria-hidden="true" color="success" icon="mdi-check-circle-outline" size="18" />{{
             t('calendar.legend.completed')
           }}
         </li>

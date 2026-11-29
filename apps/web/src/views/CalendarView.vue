@@ -13,6 +13,7 @@ import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
 import CalendarWeekView from '@/components/calendar/CalendarWeekView.vue'
 import EventEditDialog from '@/components/calendar/EventEditDialog.vue'
 import RescheduleConfirmDialog from '@/components/calendar/RescheduleConfirmDialog.vue'
+import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { rangeKey, useEventsStore } from '@/stores/events'
@@ -27,6 +28,7 @@ import type {
 import {
   calendarRange,
   createReschedulePayload,
+  eventIntersectsRange,
   formatCalendarTitle,
   localDayKey,
   resolveCalendarQuery,
@@ -59,19 +61,35 @@ const currentRequest = computed(() => eventsStore.rangeRequests[rangeKey(range.v
 const title = computed(() =>
   formatCalendarTitle(currentDate.value, currentView.value, locale.value),
 )
-const items = computed<CalendarItem[]>(() => {
+const projectedTodos = computed(() => {
   const start = new Date(range.value.start).getTime()
   const end = new Date(range.value.end).getTime()
   const now = Date.now()
-  const projectedTodos = todosStore.allOrdered.filter((todo) => {
+  return todosStore.allOrdered.filter((todo) => {
     if (todo.due_at === null) {
       return false
     }
     const due = new Date(todo.due_at).getTime()
     return (due >= start && due < end) || (todo.status !== 'done' && due < now && due < start)
   })
-  return toCalendarItems(eventsStore.inRange, projectedTodos, eventsStore.filters.tag)
 })
+const items = computed<CalendarItem[]>(() =>
+  toCalendarItems(eventsStore.inRange, projectedTodos.value, eventsStore.filters.tag),
+)
+const unfilteredItems = computed<CalendarItem[]>(() =>
+  toCalendarItems(
+    eventsStore.ordered.filter((event) => eventIntersectsRange(event, range.value)),
+    projectedTodos.value,
+    null,
+  ),
+)
+const showEmpty = computed(() => {
+  const loadedAt = currentRequest.value?.lastLoadedAt
+  return loadedAt !== null && loadedAt !== undefined && items.value.length === 0
+})
+const filteredEmpty = computed(
+  () => showEmpty.value && eventsStore.filters.tag !== null && unfilteredItems.value.length > 0,
+)
 const recentItems = computed(() => {
   const now = Date.now()
   return items.value.filter((item) => {
@@ -241,12 +259,14 @@ function requestReschedule(drop: CalendarDrop): void {
 function undoReschedule(payload: EventReschedulePayload): void {
   void (async (): Promise<void> => {
     // 全天互转可能被服务端规范化，撤销必须提交完整原始快照而非依赖当前时长。
-    await eventsStore.update(payload.id, {
+    const restored = await eventsStore.update(payload.id, {
       starts_at: payload.previousStartsAt,
       ends_at: payload.previousEndsAt,
       all_day: payload.previousAllDay,
     })
-    snackbar.success(t('calendar.feedback.undone'))
+    if (restored !== undefined) {
+      snackbar.success(t('calendar.feedback.undone'))
+    }
   })().catch(showFailure)
 }
 
@@ -350,7 +370,27 @@ onMounted(() => {
       :text="todoLoadError.message"
       variant="tonal"
       @click:close="todoLoadError = null"
-    />
+    >
+      <template #append>
+        <v-btn color="warning" size="small" variant="text" @click="loadRange">
+          {{ t('state.retry') }}
+        </v-btn>
+      </template>
+    </v-alert>
+    <v-alert
+      v-if="currentRequest?.error && !initialError"
+      class="mb-4"
+      color="error"
+      density="compact"
+      :text="currentRequest.error.message"
+      variant="tonal"
+    >
+      <template #append>
+        <v-btn color="error" size="small" variant="text" @click="loadRange">
+          {{ t('state.retry') }}
+        </v-btn>
+      </template>
+    </v-alert>
 
     <app-error-state v-if="initialError" :message="initialError.message" @retry="loadRange" />
     <div v-else class="calendar-view-stage">
@@ -363,6 +403,29 @@ onMounted(() => {
       />
       <div class="calendar-workspace" :class="{ 'calendar-workspace-mobile': smAndDown }">
         <div class="calendar-main-panel">
+          <app-empty-state
+            v-if="showEmpty"
+            class="calendar-view-empty"
+            :description="
+              t(filteredEmpty ? 'calendar.empty.filteredDescription' : 'calendar.empty.description')
+            "
+            icon="mdi-calendar-blank-outline"
+            :title="t(filteredEmpty ? 'calendar.empty.filteredTitle' : 'calendar.empty.title')"
+          >
+            <template #action>
+              <v-btn
+                v-if="filteredEmpty"
+                color="primary"
+                variant="outlined"
+                @click="eventsStore.filters.tag = null"
+              >
+                {{ t('tags.filter.clear') }}
+              </v-btn>
+              <v-btn v-else color="primary" prepend-icon="mdi-plus" @click="openCreate()">
+                {{ t('calendar.page.new') }}
+              </v-btn>
+            </template>
+          </app-empty-state>
           <calendar-month-view
             v-if="currentView === 'month'"
             :date="currentDate"
@@ -480,5 +543,9 @@ onMounted(() => {
 
 .calendar-main-panel {
   min-width: 0;
+}
+
+.calendar-view-empty {
+  margin-block-end: 16px;
 }
 </style>

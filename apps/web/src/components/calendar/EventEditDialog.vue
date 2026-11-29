@@ -34,6 +34,8 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
 const deleteOpen = ref(false)
+const discardOpen = ref(false)
+const initialSnapshot = ref('')
 const form = reactive({
   title: '',
   description: '',
@@ -47,11 +49,34 @@ const errors = reactive({ title: '', startsAt: '', endsAt: '' })
 const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => {
+    if (props.saving || props.deleting) {
+      return
+    }
+    if (!value && isDirty.value) {
+      discardOpen.value = true
+      return
+    }
     emit('update:modelValue', value)
   },
 })
 const dialogTitle = computed(() =>
   t(props.event === null ? 'calendar.edit.createTitle' : 'calendar.edit.title'),
+)
+
+function formSnapshot(): string {
+  return JSON.stringify({
+    title: form.title,
+    description: form.description,
+    location: form.location,
+    startsAt: form.startsAt,
+    endsAt: form.endsAt,
+    allDay: form.allDay,
+    tagIds: form.tagIds,
+  })
+}
+
+const isDirty = computed(
+  () => initialSnapshot.value !== '' && formSnapshot() !== initialSnapshot.value,
 )
 
 function defaultStart(): Date {
@@ -81,6 +106,8 @@ function resetForm(): void {
   errors.startsAt = ''
   errors.endsAt = ''
   deleteOpen.value = false
+  discardOpen.value = false
+  initialSnapshot.value = formSnapshot()
 }
 
 watch(() => [props.modelValue, props.event, props.initialDate] as const, resetForm, {
@@ -122,8 +149,21 @@ function validate(): boolean {
   return errors.title === '' && errors.startsAt === '' && errors.endsAt === ''
 }
 
+function requestClose(): void {
+  visible.value = false
+}
+
+function cancelDiscard(): void {
+  discardOpen.value = false
+}
+
+function confirmDiscard(): void {
+  discardOpen.value = false
+  emit('update:modelValue', false)
+}
+
 function submit(): void {
-  if (props.saving || !validate()) {
+  if (props.saving || props.deleting || !validate()) {
     return
   }
   const input: EventInput = {
@@ -139,10 +179,18 @@ function submit(): void {
   }
   emit('save', props.event?.id ?? null, input)
 }
+
+defineExpose({ cancelDiscard, changeAllDay, confirmDiscard, isDirty, requestClose, submit })
 </script>
 
 <template>
-  <v-dialog v-model="visible" max-width="680" :persistent="saving || deleting">
+  <v-dialog
+    v-model="visible"
+    :fullscreen="smAndDown"
+    max-width="680"
+    :persistent="saving || deleting"
+    scrollable
+  >
     <v-card :rounded="smAndDown ? '0' : 'lg'">
       <v-card-title class="d-flex align-center justify-space-between">
         <span>{{ dialogTitle }}</span>
@@ -151,7 +199,7 @@ function submit(): void {
           :disabled="saving || deleting"
           icon="mdi-close"
           variant="text"
-          @click="visible = false"
+          @click="requestClose"
         />
       </v-card-title>
       <v-form @submit.prevent="submit">
@@ -240,7 +288,7 @@ function submit(): void {
             {{ t('calendar.edit.delete') }}
           </v-btn>
           <v-spacer />
-          <v-btn :disabled="saving || deleting" @click="visible = false">
+          <v-btn :disabled="saving || deleting" @click="requestClose">
             {{ t('calendar.edit.cancel') }}
           </v-btn>
           <v-btn color="primary" data-test="event-edit-save" :loading="saving" type="submit">
@@ -252,7 +300,7 @@ function submit(): void {
   </v-dialog>
 
   <v-dialog v-model="deleteOpen" max-width="440">
-    <v-card :rounded="smAndDown ? '0' : 'lg'">
+    <v-card rounded="lg">
       <v-card-title>{{ t('calendar.edit.deleteTitle') }}</v-card-title>
       <v-card-text>{{
         t('calendar.edit.deleteMessage', { title: event?.title ?? '' })
@@ -269,6 +317,22 @@ function submit(): void {
           @click="event && emit('remove', event.id)"
         >
           {{ t('calendar.edit.deleteConfirm') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
+  <v-dialog v-model="discardOpen" max-width="440">
+    <v-card rounded="lg">
+      <v-card-title>{{ t('calendar.edit.discardTitle') }}</v-card-title>
+      <v-card-text>{{ t('calendar.edit.discardMessage') }}</v-card-text>
+      <v-card-actions>
+        <v-spacer />
+        <v-btn data-test="event-discard-cancel" variant="text" @click="cancelDiscard">
+          {{ t('calendar.edit.keepEditing') }}
+        </v-btn>
+        <v-btn color="error" data-test="event-discard-confirm" @click="confirmDiscard">
+          {{ t('calendar.edit.discard') }}
         </v-btn>
       </v-card-actions>
     </v-card>

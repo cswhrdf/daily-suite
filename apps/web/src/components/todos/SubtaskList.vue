@@ -91,6 +91,7 @@ defineExpose({ add, emitOrder, move })
         @keydown.enter.prevent="add"
       />
       <v-btn
+        :aria-label="t('todos.subtasks.add')"
         color="primary"
         data-test="subtask-add"
         :disabled="disabled || title.trim() === '' || pendingIds.has('create')"

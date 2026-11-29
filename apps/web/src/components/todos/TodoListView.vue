@@ -151,10 +151,17 @@ defineExpose({ loadNext, scrollTarget })
           <template #loading>
             <div
               v-if="todos[group].length > 0 && hasMore(group)"
+              aria-live="polite"
               class="todo-list-group-loading"
               :data-test="`todo-list-loading-more-${group}`"
+              role="status"
             >
-              <v-progress-circular indeterminate size="24" width="2" />
+              <v-progress-circular
+                :aria-label="t('todos.load.more')"
+                indeterminate
+                size="24"
+                width="2"
+              />
               <span class="text-body-2 text-medium-emphasis">
                 {{ t('todos.load.more') }}
               </span>

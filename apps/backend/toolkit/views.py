@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from django.db import transaction
 from django.db.models import Max
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -92,6 +92,40 @@ def _next_todo_position(owner: User, status: str, parent_id: int | None) -> int:
     return 0 if highest is None else int(highest) + 1
 
 
+@extend_schema_view(
+    list=extend_schema(
+        summary="列出标签",
+        responses=OpenApiResponse(
+            response=TagSerializer(many=True),
+            description="分页返回当前用户的标签列表。",
+        ),
+    ),
+    create=extend_schema(
+        summary="新建标签",
+        responses=OpenApiResponse(response=TagSerializer, description="返回新建的标签。"),
+    ),
+    retrieve=extend_schema(
+        summary="获取标签详情",
+        responses=OpenApiResponse(response=TagSerializer, description="返回指定标签。"),
+    ),
+    update=extend_schema(
+        summary="整体更新标签",
+        responses=OpenApiResponse(response=TagSerializer, description="返回更新后的标签。"),
+    ),
+    partial_update=extend_schema(
+        summary="局部更新标签",
+        responses=OpenApiResponse(response=TagSerializer, description="返回更新后的标签。"),
+    ),
+    destroy=extend_schema(
+        summary="删除标签",
+        responses={
+            204: OpenApiResponse(
+                response=None,
+                description="标签已删除，关联的便签、待办、日程不受影响。",
+            ),
+        },
+    ),
+)
 class TagViewSet(viewsets.ModelViewSet[Tag]):
     """全局标签的增删改查视图集。
 
@@ -119,6 +153,40 @@ class TagViewSet(viewsets.ModelViewSet[Tag]):
         serializer.save(owner=self.request.user)
 
 
+@extend_schema_view(
+    list=extend_schema(
+        summary="列出便签",
+        responses=OpenApiResponse(
+            response=StickyNoteSerializer(many=True),
+            description="分页返回当前用户的便签列表。",
+        ),
+    ),
+    create=extend_schema(
+        summary="新建便签",
+        responses=OpenApiResponse(response=StickyNoteSerializer, description="返回新建的便签。"),
+    ),
+    retrieve=extend_schema(
+        summary="获取便签详情",
+        responses=OpenApiResponse(response=StickyNoteSerializer, description="返回指定便签。"),
+    ),
+    update=extend_schema(
+        summary="整体更新便签",
+        responses=OpenApiResponse(response=StickyNoteSerializer, description="返回更新后的便签。"),
+    ),
+    partial_update=extend_schema(
+        summary="局部更新便签",
+        responses=OpenApiResponse(response=StickyNoteSerializer, description="返回更新后的便签。"),
+    ),
+    destroy=extend_schema(
+        summary="删除便签",
+        responses={
+            204: OpenApiResponse(
+                response=None,
+                description="便签已删除，关联标签与来源记录的引用不受影响。",
+            ),
+        },
+    ),
+)
 class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
     """便签的增删改查视图集，附带整体重排与转待办两个动作。
 
@@ -158,8 +226,12 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
             serializer.save(owner=owner, position=_next_sticky_note_position(owner))
 
     @extend_schema(
+        summary="整体重排便签顺序",
         request=StickyNoteReorderSerializer,
-        responses=StickyNoteSerializer(many=True),
+        responses=OpenApiResponse(
+            response=StickyNoteSerializer(many=True),
+            description="返回重排后的便签列表。",
+        ),
     )
     @action(detail=False, methods=["post"], url_path="reorder")
     def reorder(self, request: Request) -> Response:
@@ -186,8 +258,12 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
         return Response(self.get_serializer(ordered_notes, many=True).data)
 
     @extend_schema(
+        summary="便签转为待办",
         request=StickyNoteConvertToTodoSerializer,
-        responses=StickyNoteConvertToTodoResultSerializer,
+        responses=OpenApiResponse(
+            response=StickyNoteConvertToTodoResultSerializer,
+            description="返回更新后的便签与新建的待办。",
+        ),
     )
     @action(detail=True, methods=["post"], url_path="convert-to-todo")
     def convert_to_todo(
@@ -229,6 +305,40 @@ class StickyNoteViewSet(viewsets.ModelViewSet[StickyNote]):
         return Response(StickyNoteConvertToTodoResultSerializer(result).data)
 
 
+@extend_schema_view(
+    list=extend_schema(
+        summary="列出待办",
+        responses=OpenApiResponse(
+            response=TodoSerializer(many=True),
+            description="分页返回当前用户的待办列表。",
+        ),
+    ),
+    create=extend_schema(
+        summary="新建待办",
+        responses=OpenApiResponse(response=TodoSerializer, description="返回新建的待办。"),
+    ),
+    retrieve=extend_schema(
+        summary="获取待办详情",
+        responses=OpenApiResponse(response=TodoSerializer, description="返回指定待办。"),
+    ),
+    update=extend_schema(
+        summary="整体更新待办",
+        responses=OpenApiResponse(response=TodoSerializer, description="返回更新后的待办。"),
+    ),
+    partial_update=extend_schema(
+        summary="局部更新待办",
+        responses=OpenApiResponse(response=TodoSerializer, description="返回更新后的待办。"),
+    ),
+    destroy=extend_schema(
+        summary="删除待办",
+        responses={
+            204: OpenApiResponse(
+                response=None,
+                description="待办已删除，其子任务的指向上级引用随之解除。",
+            ),
+        },
+    ),
+)
 class TodoViewSet(viewsets.ModelViewSet[Todo]):
     """待办的增删改查视图集，附带跨状态列的移动动作。
 
@@ -278,8 +388,12 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
         super().perform_update(serializer)
 
     @extend_schema(
+        summary="移动待办到目标状态列",
         request=TodoMoveSerializer,
-        responses=TodoSerializer(many=True),
+        responses=OpenApiResponse(
+            response=TodoSerializer(many=True),
+            description="返回移动后的目标列待办列表。",
+        ),
     )
     @action(detail=True, methods=["post"], url_path="move")
     def move(self, request: Request, pk: str | None = None) -> Response:  # noqa: ARG002 - pk 由路由注入
@@ -329,6 +443,40 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
         return Response(self.get_serializer(ordered, many=True).data)
 
 
+@extend_schema_view(
+    list=extend_schema(
+        summary="列出日程",
+        responses=OpenApiResponse(
+            response=EventSerializer(many=True),
+            description="分页返回当前用户的日程列表。",
+        ),
+    ),
+    create=extend_schema(
+        summary="新建日程",
+        responses=OpenApiResponse(response=EventSerializer, description="返回新建的日程。"),
+    ),
+    retrieve=extend_schema(
+        summary="获取日程详情",
+        responses=OpenApiResponse(response=EventSerializer, description="返回指定日程。"),
+    ),
+    update=extend_schema(
+        summary="整体更新日程",
+        responses=OpenApiResponse(response=EventSerializer, description="返回更新后的日程。"),
+    ),
+    partial_update=extend_schema(
+        summary="局部更新日程",
+        responses=OpenApiResponse(response=EventSerializer, description="返回更新后的日程。"),
+    ),
+    destroy=extend_schema(
+        summary="删除日程",
+        responses={
+            204: OpenApiResponse(
+                response=None,
+                description="日程已删除，日历中的对应标记随之移除。",
+            ),
+        },
+    ),
+)
 class EventViewSet(viewsets.ModelViewSet[Event]):
     """日程的增删改查视图集。
 

@@ -47,6 +47,8 @@ describe('共享状态组件', () => {
 
     expect(skeleton.props('height')).toBe(120)
     expect(skeleton.props('type')).toBe('article')
+    expect(skeleton.attributes('role')).toBe('progressbar')
+    expect(skeleton.attributes('aria-label')).toBe('正在加载…')
   })
 })
 
@@ -86,6 +88,14 @@ describe('GlobalSnackbar', () => {
 
     expect(document.body.textContent).toContain('已保存')
     expect(document.querySelectorAll('button')).toHaveLength(1)
+    const content = document.querySelector('.v-snackbar__content')
+    expect(content?.getAttribute('role')).toBe('status')
+    expect(content?.getAttribute('aria-live')).toBe('polite')
+
+    useSnackbar().rollback('保存失败，已回滚')
+    await nextTick()
+    expect(document.querySelector('.v-snackbar__content')?.getAttribute('role')).toBe('status')
+    expect(document.querySelector('.v-snackbar__content')?.getAttribute('aria-live')).toBe('polite')
     wrapper.unmount()
   })
 

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
 from django.db.models import Q
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -149,7 +149,7 @@ class DashboardView(APIView):
         tags=["dashboard"],
         summary="首页聚合数据",
         parameters=[DashboardQuerySerializer],
-        responses=DashboardSerializer,
+        responses=OpenApiResponse(response=DashboardSerializer, description="首页聚合数据"),
     )
     def get(self, request: Request) -> Response:
         """返回基准日期的首页聚合数据。

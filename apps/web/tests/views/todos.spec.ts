@@ -197,6 +197,23 @@ describe('TodosView', () => {
     wrapper.unmount()
   })
 
+  it('看板移动成功提交目标列完整顺序并保留乐观结果', async () => {
+    const { wrapper, store } = await mountView()
+    mocks.move.mockResolvedValueOnce(undefined)
+
+    wrapper.findComponent(TodoBoardView).vm.$emit('move', {
+      todoId: 1,
+      targetStatus: 'done',
+      orderedIds: [3, 1],
+    })
+    await flushPromises()
+
+    expect(mocks.move).toHaveBeenCalledWith(1, { status: 'done', ordered_ids: [3, 1] })
+    expect(store.byId(1)?.status).toBe('done')
+    expect(store.mutationPendingIds.has('move')).toBe(false)
+    wrapper.unmount()
+  })
+
   it('看板移动载荷进入 Store，失败提示已回滚', async () => {
     const { wrapper, store } = await mountView()
     mocks.move.mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '移动失败', null))
@@ -679,6 +696,51 @@ describe('TodosView', () => {
     const { wrapper, tagsStore } = await mountView()
     expect(tagsStore.listRequest.status).toBe('error')
     expect(wrapper.findComponent(TodoBoardView).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('看板真空态与筛选空态提供新建或清除入口', async () => {
+    mocks.listPage.mockResolvedValue(todoPage([]))
+    const empty = await mountView()
+    expect(empty.wrapper.findComponent(TodoBoardView).exists()).toBe(false)
+    expect(empty.wrapper.text()).toContain('还没有待办')
+    await empty.wrapper.find('.app-empty-state .v-btn').trigger('click')
+    await flushPromises()
+    expect(empty.wrapper.findComponent(TodoEditPanel).props('todo')).toBeNull()
+    empty.wrapper.unmount()
+
+    const filtered = await mountView('/todos?priority=high')
+    expect(filtered.wrapper.findComponent(TodoBoardView).exists()).toBe(false)
+    expect(filtered.wrapper.text()).toContain('没有匹配的待办')
+    await filtered.wrapper.find('.app-empty-state .v-btn').trigger('click')
+    await flushPromises()
+    expect(filtered.router.currentRoute.value.query).toEqual({})
+    filtered.wrapper.unmount()
+  })
+
+  it('后台刷新显示进度并保留看板，失败可重试', async () => {
+    const { wrapper, store } = await mountView()
+    const originalTodos = wrapper.findComponent(TodoBoardView).props('todos') as readonly Todo[]
+    const request = deferred<TodoPage>()
+    mocks.listPage.mockReturnValueOnce(request.promise)
+
+    const refreshing = store.fetchList().catch(() => undefined)
+    await nextTick()
+    expect(wrapper.find('[data-test="todos-refreshing"]').exists()).toBe(true)
+    expect(wrapper.findComponent(TodoBoardView).props('todos')).toEqual(originalTodos)
+    request.reject(new ApiError('network', 'apiErrors.network', '后台刷新失败', null))
+    await refreshing
+    await flushPromises()
+    expect(wrapper.find('[data-test="todos-refreshing"]').exists()).toBe(false)
+    expect(wrapper.findComponent(TodoBoardView).props('todos')).toEqual(originalTodos)
+    expect(wrapper.text()).toContain('后台刷新失败')
+
+    const retry = wrapper
+      .findAll('.v-alert button')
+      .find((button) => button.text().includes('重试'))
+    await retry?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('后台刷新失败')
     wrapper.unmount()
   })
 

@@ -104,6 +104,7 @@ export interface paths {
             cookie?: never;
         };
         /**
+         * 列出日程
          * @description 日程的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
@@ -113,6 +114,7 @@ export interface paths {
         get: operations["events_list"];
         put?: never;
         /**
+         * 新建日程
          * @description 日程的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
@@ -134,6 +136,7 @@ export interface paths {
             cookie?: never;
         };
         /**
+         * 获取日程详情
          * @description 日程的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
@@ -142,6 +145,7 @@ export interface paths {
          */
         get: operations["events_retrieve"];
         /**
+         * 整体更新日程
          * @description 日程的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
@@ -151,6 +155,7 @@ export interface paths {
         put: operations["events_update"];
         post?: never;
         /**
+         * 删除日程
          * @description 日程的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
@@ -161,6 +166,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
+         * 局部更新日程
          * @description 日程的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
@@ -201,6 +207,7 @@ export interface paths {
             cookie?: never;
         };
         /**
+         * 列出便签
          * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
@@ -209,6 +216,7 @@ export interface paths {
         get: operations["sticky_notes_list"];
         put?: never;
         /**
+         * 新建便签
          * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
@@ -229,6 +237,7 @@ export interface paths {
             cookie?: never;
         };
         /**
+         * 获取便签详情
          * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
@@ -236,6 +245,7 @@ export interface paths {
          */
         get: operations["sticky_notes_retrieve"];
         /**
+         * 整体更新便签
          * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
@@ -244,6 +254,7 @@ export interface paths {
         put: operations["sticky_notes_update"];
         post?: never;
         /**
+         * 删除便签
          * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
@@ -253,6 +264,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
+         * 局部更新便签
          * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
@@ -271,6 +283,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
+         * 便签转为待办
          * @description 把便签复制成一条待办，便签本身保留。
          *
          *     ``due_at``/``priority``/``status`` 均可选，非法取值在写入前即返回 400；
@@ -293,6 +306,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
+         * 整体重排便签顺序
          * @description 按 ``ordered_ids`` 的顺序整体重写当前用户未归档便签的 ``position``。
          *
          *     先把三类非法入参（重复 ID、数量不符、含他人 ID）全部校验完，再在单个事务里
@@ -313,6 +327,7 @@ export interface paths {
             cookie?: never;
         };
         /**
+         * 列出标签
          * @description 全局标签的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
@@ -321,6 +336,7 @@ export interface paths {
         get: operations["tags_list"];
         put?: never;
         /**
+         * 新建标签
          * @description 全局标签的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
@@ -341,6 +357,7 @@ export interface paths {
             cookie?: never;
         };
         /**
+         * 获取标签详情
          * @description 全局标签的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
@@ -348,6 +365,7 @@ export interface paths {
          */
         get: operations["tags_retrieve"];
         /**
+         * 整体更新标签
          * @description 全局标签的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
@@ -356,6 +374,7 @@ export interface paths {
         put: operations["tags_update"];
         post?: never;
         /**
+         * 删除标签
          * @description 全局标签的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
@@ -365,6 +384,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
+         * 局部更新标签
          * @description 全局标签的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
@@ -381,6 +401,7 @@ export interface paths {
             cookie?: never;
         };
         /**
+         * 列出待办
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
@@ -390,6 +411,7 @@ export interface paths {
         get: operations["todos_list"];
         put?: never;
         /**
+         * 新建待办
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
@@ -411,6 +433,7 @@ export interface paths {
             cookie?: never;
         };
         /**
+         * 获取待办详情
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
@@ -419,6 +442,7 @@ export interface paths {
          */
         get: operations["todos_retrieve"];
         /**
+         * 整体更新待办
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
@@ -428,6 +452,7 @@ export interface paths {
         put: operations["todos_update"];
         post?: never;
         /**
+         * 删除待办
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
@@ -438,6 +463,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
+         * 局部更新待办
          * @description 待办的增删改查视图集，附带跨状态列的移动动作。
          *
          *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
@@ -457,6 +483,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
+         * 移动待办到目标状态列
          * @description 把待办移动到目标状态列，并按 ``ordered_ids`` 重写目标列的组内顺序。
          *
          *     排序范围是「目标状态 + 被移动待办的父任务」这一组：顶级任务与子任务
@@ -1062,6 +1089,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description 首页聚合数据 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1116,6 +1144,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description 分页返回当前用户的日程列表。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1141,6 +1170,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回新建的日程。 */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1163,6 +1193,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description 返回指定日程。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1191,6 +1222,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回更新后的日程。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1213,7 +1245,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No response body */
+            /** @description 日程已删除，日历中的对应标记随之移除。 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1240,6 +1272,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回更新后的日程。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1264,6 +1297,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description 全局搜索结果 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1292,6 +1326,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description 分页返回当前用户的便签列表。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1317,6 +1352,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回新建的便签。 */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1339,6 +1375,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description 返回指定便签。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1367,6 +1404,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回更新后的便签。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1389,7 +1427,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No response body */
+            /** @description 便签已删除，关联标签与来源记录的引用不受影响。 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1416,6 +1454,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回更新后的便签。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1444,6 +1483,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回更新后的便签与新建的待办。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1456,16 +1496,7 @@ export interface operations {
     };
     sticky_notes_reorder_create: {
         parameters: {
-            query?: {
-                is_archived?: boolean;
-                /** @description 用于排序结果的字段。 */
-                ordering?: string;
-                /** @description 分页结果集中的页码。 */
-                page?: number;
-                /** @description 搜索关键词。 */
-                search?: string;
-                tag?: number;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: never;
@@ -1478,6 +1509,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回重排后的便签列表。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1504,6 +1536,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description 分页返回当前用户的标签列表。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1529,6 +1562,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回新建的标签。 */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1551,6 +1585,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description 返回指定标签。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1579,6 +1614,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回更新后的标签。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1601,7 +1637,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No response body */
+            /** @description 标签已删除，关联的便签、待办、日程不受影响。 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1628,6 +1664,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回更新后的标签。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1668,6 +1705,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description 分页返回当前用户的待办列表。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1693,6 +1731,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回新建的待办。 */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -1715,6 +1754,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description 返回指定待办。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1743,6 +1783,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回更新后的待办。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1765,7 +1806,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description No response body */
+            /** @description 待办已删除，其子任务的指向上级引用随之解除。 */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -1792,6 +1833,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回更新后的待办。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1804,28 +1846,7 @@ export interface operations {
     };
     todos_move_create: {
         parameters: {
-            query?: {
-                due_after?: string;
-                due_before?: string;
-                /**
-                 * @description * `today` - today
-                 *     * `week` - week
-                 *     * `inbox` - inbox
-                 *     * `later` - later
-                 */
-                group?: "inbox" | "later" | "today" | "week";
-                /** @description 用于排序结果的字段。 */
-                ordering?: string;
-                overdue?: boolean;
-                /** @description 分页结果集中的页码。 */
-                page?: number;
-                parent_id?: number;
-                priority?: string;
-                /** @description 搜索关键词。 */
-                search?: string;
-                status?: string;
-                tag?: number;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description 标识此 待办 的 唯一整数值。 */
@@ -1841,6 +1862,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 返回移动后的目标列待办列表。 */
             200: {
                 headers: {
                     [name: string]: unknown;

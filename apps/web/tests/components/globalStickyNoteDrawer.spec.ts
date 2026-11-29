@@ -238,9 +238,48 @@ describe('GlobalStickyNoteDrawer', () => {
     const loading = store.fetchList()
     await nextTick()
     expect(store.listRequest.status).toBe('refreshing')
+    expect(wrapper.find('[data-test="sticky-notes-refreshing"]').exists()).toBe(true)
     expect(wrapper.findAllComponents(StickyNoteDrawerItem)).toHaveLength(2)
     refresh.resolve(stickyPage(copyStickyNoteFixtures()))
     await loading
+    await nextTick()
+    expect(wrapper.find('[data-test="sticky-notes-refreshing"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('后台刷新失败保留卡片并显示内联错误，重试后恢复', async () => {
+    const { wrapper, store } = await mountDrawer({ open: true })
+    mocks.listPage.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '刷新失败', null),
+    )
+
+    await store.fetchList().catch(() => undefined)
+    await flushPromises()
+    expect(wrapper.findAllComponents(StickyNoteDrawerItem)).toHaveLength(2)
+    expect(wrapper.findComponent(AppErrorState).exists()).toBe(false)
+    expect(wrapper.text()).toContain('刷新失败')
+
+    const retry = wrapper
+      .findAll('.v-alert button')
+      .find((button) => button.text().includes('重试'))
+    await retry?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('刷新失败')
+    expect(wrapper.findAllComponents(StickyNoteDrawerItem)).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('上下移动失败恢复原顺序并显示回滚提示', async () => {
+    const { wrapper, store } = await mountDrawer({ open: true })
+    mocks.reorder.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '排序失败', null),
+    )
+
+    wrapper.findAllComponents(StickyNoteDrawerItem)[1]?.vm.$emit('move', 2, -1)
+    await flushPromises()
+
+    expect(store.visible.map((note) => note.id)).toEqual([1, 2])
+    expect(useSnackbarState().state.message).toContain('排序失败')
     wrapper.unmount()
   })
 

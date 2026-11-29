@@ -77,6 +77,9 @@ const listEmpty = computed(() =>
     (group) => store.byListGroup[group].length === 0 && !store.hasListMore(group),
   ),
 )
+const boardEmpty = computed(
+  () => store.visible.length === 0 && !TODO_STATUSES.some((status) => store.hasMore(status)),
+)
 // 列表显示当前筛选下各桶的服务端总数；看板只能统计已加载部分。
 const subtitleCounts = computed(() =>
   store.viewMode === 'list'
@@ -382,6 +385,13 @@ onMounted(() => {
       @update:view-mode="updateViewMode"
     />
 
+    <v-progress-linear
+      v-if="store.listRequest.status === 'refreshing'"
+      :aria-label="t('state.loading')"
+      class="mb-4"
+      data-test="todos-refreshing"
+      indeterminate
+    />
     <v-alert
       v-if="store.listRequest.error !== null && !initialError"
       class="mb-4"
@@ -428,7 +438,7 @@ onMounted(() => {
       />
     </template>
     <todo-board-view
-      v-else-if="store.viewMode === 'board'"
+      v-else-if="store.viewMode === 'board' && !boardEmpty"
       :key="store.listRevision"
       :has-more="store.hasMore"
       :load-more="store.loadMore"
@@ -443,7 +453,7 @@ onMounted(() => {
     />
     <template v-else>
       <app-empty-state
-        v-if="listEmpty"
+        v-if="store.viewMode === 'board' ? boardEmpty : listEmpty"
         :description="t(hasFilters ? 'todos.empty.filtered' : 'todos.empty.description')"
         icon="mdi-checkbox-marked-circle-outline"
         :title="t(hasFilters ? 'todos.empty.filteredTitle' : 'todos.empty.title')"

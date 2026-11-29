@@ -31,6 +31,7 @@ const currentMonth = computed(() => dashboard.miniCalendarMonth)
 const initialLoading = computed(
   () => dashboard.request.status === 'loading' && !dashboard.hasCachedContent,
 )
+const initialError = computed(() => (!dashboard.hasCachedContent ? dashboard.request.error : null))
 
 async function loadDashboard(date?: string): Promise<void> {
   try {
@@ -94,12 +95,31 @@ onMounted(() => {
       @search="searchOpen = true"
     />
 
+    <v-progress-linear
+      v-if="dashboard.request.status === 'refreshing'"
+      :aria-label="t('state.loading')"
+      data-test="dashboard-refreshing"
+      indeterminate
+    />
     <app-error-state
-      v-if="dashboard.request.error !== null"
+      v-if="initialError"
       class="home-dashboard-error"
-      :message="dashboard.request.error.message"
+      :message="initialError.message"
       @retry="loadDashboard()"
     />
+    <v-alert
+      v-else-if="dashboard.request.error !== null"
+      class="home-dashboard-error"
+      color="error"
+      :text="dashboard.request.error.message"
+      variant="tonal"
+    >
+      <template #append>
+        <v-btn color="error" size="small" variant="text" @click="loadDashboard()">
+          {{ t('state.retry') }}
+        </v-btn>
+      </template>
+    </v-alert>
 
     <v-row v-if="initialLoading" class="home-dashboard-grid" data-test="dashboard-loading">
       <v-col cols="12" lg="8" xl="9">
@@ -112,7 +132,7 @@ onMounted(() => {
       </v-col>
     </v-row>
 
-    <v-row v-else align="start" class="home-dashboard-grid">
+    <v-row v-else-if="!initialError" align="start" class="home-dashboard-grid">
       <v-col class="home-dashboard-main" cols="12" lg="8" xl="9">
         <section aria-labelledby="home-focus-title" class="home-dashboard-section">
           <div class="home-dashboard-section-heading">

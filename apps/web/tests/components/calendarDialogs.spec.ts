@@ -1,12 +1,20 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { VCard, VDialog } from 'vuetify/components'
 
 import EventEditDialog from '@/components/calendar/EventEditDialog.vue'
 import RescheduleConfirmDialog from '@/components/calendar/RescheduleConfirmDialog.vue'
 import type { EventReschedulePayload } from '@/types/calendar'
 
 import { eventAt } from '../fixtures/events'
+
+const display = vi.hoisted(() => ({ smAndDown: false }))
+
+vi.mock('vuetify', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vuetify')>()
+  return { ...actual, useDisplay: () => ({ smAndDown: display.smAndDown }) }
+})
 
 const payload: EventReschedulePayload = {
   id: 1,
@@ -28,6 +36,7 @@ function setInput(selector: string, value: string): void {
 }
 
 beforeEach(() => {
+  display.smAndDown = false
   document.body.innerHTML = ''
 })
 
@@ -114,6 +123,98 @@ describe('EventEditDialog', () => {
       ],
     ])
     wrapper.unmount()
+  })
+
+  it('未保存关闭需确认，可继续编辑或明确放弃', async () => {
+    const wrapper = mount(EventEditDialog, {
+      props: {
+        modelValue: true,
+        event: eventAt(0),
+        initialDate: '2026-11-28',
+        tags: [],
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const exposed = wrapper.vm as unknown as {
+      requestClose: () => void
+      cancelDiscard: () => void
+      confirmDiscard: () => void
+      isDirty: boolean
+    }
+
+    exposed.requestClose()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+    setInput('[data-test="event-edit-title"] input', '未保存标题')
+    await nextTick()
+    expect(exposed.isDirty).toBe(true)
+    exposed.requestClose()
+    await nextTick()
+    expect(document.body.textContent).toContain('放弃未保存的修改？')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+
+    exposed.cancelDiscard()
+    await nextTick()
+    expect(wrapper.findAllComponents(VDialog)[2]?.props('modelValue')).toBe(false)
+    expect(
+      document.querySelector<HTMLInputElement>('[data-test="event-edit-title"] input')?.value,
+    ).toBe('未保存标题')
+    exposed.requestClose()
+    exposed.confirmDiscard()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[false], [false]])
+    wrapper.unmount()
+  })
+
+  it('保存与删除期间禁止关闭和重复提交', async () => {
+    const wrapper = mount(EventEditDialog, {
+      props: {
+        modelValue: true,
+        event: eventAt(0),
+        initialDate: '2026-11-28',
+        tags: [],
+        saving: true,
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const exposed = wrapper.vm as unknown as { requestClose: () => void; submit: () => void }
+
+    exposed.requestClose()
+    exposed.submit()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('save')).toBeUndefined()
+    expect(wrapper.findComponent(VDialog).props('persistent')).toBe(true)
+
+    await wrapper.setProps({ saving: false, deleting: true })
+    exposed.requestClose()
+    exposed.submit()
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    expect(wrapper.emitted('save')).toBeUndefined()
+    await wrapper.setProps({ deleting: false })
+    exposed.requestClose()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+    wrapper.unmount()
+  })
+
+  it('移动端编辑与改期对话框均全屏且无圆角', async () => {
+    display.smAndDown = true
+    const editor = mount(EventEditDialog, {
+      props: { modelValue: true, event: null, initialDate: '2026-11-28', tags: [] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(editor.findComponent(VDialog).props('fullscreen')).toBe(true)
+    expect(editor.findComponent(VCard).props('rounded')).toBe('0')
+    editor.unmount()
+
+    const reschedule = mount(RescheduleConfirmDialog, {
+      props: { modelValue: true, payload },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(reschedule.findComponent(VDialog).props('fullscreen')).toBe(true)
+    expect(reschedule.findComponent(VCard).props('rounded')).toBe('0')
+    reschedule.unmount()
   })
 
   it('编辑已有全天日程回显包含式结束日期，未修改时原样保存', async () => {

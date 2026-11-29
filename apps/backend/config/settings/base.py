@@ -295,8 +295,10 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": "/api",
-    # 全局安全方案：前端把 Access Token 放在 Authorization: Bearer <token> 请求头里。
-    # scheme 名 jwtAuth 由 drf-spectacular 依据 simplejwt 的 JWTAuthentication 自动生成，
-    # 此处只声明「默认需要该方案」，避免每个视图重复标注导致 schema 校验告警。
-    "SECURITY": [{"jwtAuth": []}],
+    # API 以 JWT 为主：前端把 Access Token 放在 Authorization: Bearer <token> 请求头里，
+    # 安全方案名 jwtAuth 由 drf-spectacular 依据 simplejwt 的 JWTAuthentication 自动生成。
+    # Session 认证只保留给 admin 后台使用，不在 OpenAPI 中暴露 session cookie 安全方案，
+    # 因此这里把参与安全方案推导的认证类收窄为 JWTAuthentication（白名单方式），
+    # 而不是再额外声明全局 SECURITY，避免同一操作出现重复的 jwtAuth 条目。
+    "AUTHENTICATION_WHITELIST": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
 }

@@ -50,7 +50,13 @@ function confirm(): void {
 </script>
 
 <template>
-  <v-dialog v-model="visible" max-width="580" :persistent="pending">
+  <v-dialog
+    v-model="visible"
+    :fullscreen="smAndDown"
+    max-width="580"
+    :persistent="pending"
+    scrollable
+  >
     <v-card v-if="payload" class="calendar-reschedule-dialog" :rounded="smAndDown ? '0' : 'lg'">
       <v-card-title class="d-flex align-center justify-space-between">
         <span>{{ t('calendar.reschedule.title') }}</span>

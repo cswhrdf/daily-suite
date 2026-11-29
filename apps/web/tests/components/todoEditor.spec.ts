@@ -623,6 +623,41 @@ describe('TodoEditPanel', () => {
     wrapper.unmount()
   })
 
+  it('未保存关闭需确认，可继续编辑或明确放弃', async () => {
+    const todo = at(copyTodoFixtures(), 0)
+    const wrapper = mount(TodoEditPanel, {
+      props: { modelValue: true, todo, tags: [], pendingIds: new Set<string>() },
+      attachTo: document.body,
+    })
+    const exposed = wrapper.vm as unknown as {
+      requestClose: () => void
+      cancelDiscard: () => void
+      confirmDiscard: () => void
+      isDirty: boolean
+    }
+
+    exposed.requestClose()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+    setInput('[data-test="todo-edit-title"] input', '未保存标题')
+    await nextTick()
+    expect(exposed.isDirty).toBe(true)
+    exposed.requestClose()
+    await nextTick()
+    expect(document.body.textContent).toContain('放弃未保存的修改？')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[false]])
+
+    exposed.cancelDiscard()
+    await nextTick()
+    expect(wrapper.findAllComponents(VDialog)[2]?.props('modelValue')).toBe(false)
+    expect(
+      document.querySelector<HTMLInputElement>('[data-test="todo-edit-title"] input')?.value,
+    ).toBe('未保存标题')
+    exposed.requestClose()
+    exposed.confirmDiscard()
+    expect(wrapper.emitted('update:modelValue')).toEqual([[false], [false]])
+    wrapper.unmount()
+  })
+
   it('非法日期回退空值，提交时不带截止时间', () => {
     const todo = { ...at(copyTodoFixtures(), 0), due_at: '无法解析', rrule: '' }
     const wrapper = mount(TodoEditPanel, {

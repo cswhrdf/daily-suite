@@ -23,7 +23,6 @@ paths:
               $ref: '#/components/schemas/Login'
         required: true
       security:
-      - jwtAuth: []
       - {}
       responses:
         '200':
@@ -39,7 +38,6 @@ paths:
       tags:
       - auth
       security:
-      - jwtAuth: []
       - {}
       responses:
         '204':
@@ -51,7 +49,6 @@ paths:
       tags:
       - auth
       security:
-      - jwtAuth: []
       - {}
       responses:
         '200':
@@ -88,15 +85,13 @@ paths:
       - dashboard
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Dashboard'
-          description: ''
+          description: 首页聚合数据
   /api/echo/:
     post:
       operationId: echo_create
@@ -117,8 +112,6 @@ paths:
         required: true
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       - {}
       responses:
         '200':
@@ -136,6 +129,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
         列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
         本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 列出日程
       parameters:
       - in: query
         name: end
@@ -173,15 +167,13 @@ paths:
       - events
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedEventList'
-          description: ''
+          description: 分页返回当前用户的日程列表。
     post:
       operationId: events_create
       description: |-
@@ -190,6 +182,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
         列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
         本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 新建日程
       tags:
       - events
       requestBody:
@@ -206,15 +199,13 @@ paths:
         required: true
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '201':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Event'
-          description: ''
+          description: 返回新建的日程。
   /api/events/{id}/:
     get:
       operationId: events_retrieve
@@ -224,6 +215,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
         列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
         本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 获取日程详情
       parameters:
       - in: path
         name: id
@@ -235,15 +227,13 @@ paths:
       - events
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Event'
-          description: ''
+          description: 返回指定日程。
     put:
       operationId: events_update
       description: |-
@@ -252,6 +242,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
         列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
         本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 整体更新日程
       parameters:
       - in: path
         name: id
@@ -275,15 +266,13 @@ paths:
         required: true
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Event'
-          description: ''
+          description: 返回更新后的日程。
     patch:
       operationId: events_partial_update
       description: |-
@@ -292,6 +281,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
         列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
         本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 局部更新日程
       parameters:
       - in: path
         name: id
@@ -314,15 +304,13 @@ paths:
               $ref: '#/components/schemas/PatchedEvent'
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Event'
-          description: ''
+          description: 返回更新后的日程。
     delete:
       operationId: events_destroy
       description: |-
@@ -331,6 +319,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
         列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
         本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 删除日程
       parameters:
       - in: path
         name: id
@@ -342,11 +331,9 @@ paths:
       - events
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '204':
-          description: No response body
+          description: 日程已删除，日历中的对应标记随之移除。
   /api/search/:
     get:
       operationId: search_retrieve
@@ -374,15 +361,13 @@ paths:
       - search
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SearchResponse'
-          description: ''
+          description: 全局搜索结果
   /api/sticky-notes/:
     get:
       operationId: sticky_notes_list
@@ -391,6 +376,7 @@ paths:
 
         查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
         列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 列出便签
       parameters:
       - in: query
         name: is_archived
@@ -422,15 +408,13 @@ paths:
       - sticky-notes
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedStickyNoteList'
-          description: ''
+          description: 分页返回当前用户的便签列表。
     post:
       operationId: sticky_notes_create
       description: |-
@@ -438,6 +422,7 @@ paths:
 
         查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
         列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 新建便签
       tags:
       - sticky-notes
       requestBody:
@@ -453,15 +438,13 @@ paths:
               $ref: '#/components/schemas/StickyNote'
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '201':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/StickyNote'
-          description: ''
+          description: 返回新建的便签。
   /api/sticky-notes/{id}/:
     get:
       operationId: sticky_notes_retrieve
@@ -470,6 +453,7 @@ paths:
 
         查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
         列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 获取便签详情
       parameters:
       - in: path
         name: id
@@ -481,15 +465,13 @@ paths:
       - sticky-notes
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/StickyNote'
-          description: ''
+          description: 返回指定便签。
     put:
       operationId: sticky_notes_update
       description: |-
@@ -497,6 +479,7 @@ paths:
 
         查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
         列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 整体更新便签
       parameters:
       - in: path
         name: id
@@ -519,15 +502,13 @@ paths:
               $ref: '#/components/schemas/StickyNote'
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/StickyNote'
-          description: ''
+          description: 返回更新后的便签。
     patch:
       operationId: sticky_notes_partial_update
       description: |-
@@ -535,6 +516,7 @@ paths:
 
         查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
         列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 局部更新便签
       parameters:
       - in: path
         name: id
@@ -557,15 +539,13 @@ paths:
               $ref: '#/components/schemas/PatchedStickyNote'
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/StickyNote'
-          description: ''
+          description: 返回更新后的便签。
     delete:
       operationId: sticky_notes_destroy
       description: |-
@@ -573,6 +553,7 @@ paths:
 
         查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
         列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 删除便签
       parameters:
       - in: path
         name: id
@@ -584,11 +565,9 @@ paths:
       - sticky-notes
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '204':
-          description: No response body
+          description: 便签已删除，关联标签与来源记录的引用不受影响。
   /api/sticky-notes/{id}/convert-to-todo/:
     post:
       operationId: sticky_notes_convert_to_todo_create
@@ -597,6 +576,7 @@ paths:
 
         ``due_at``/``priority``/``status`` 均可选，非法取值在写入前即返回 400；
         便签的标签复制到待办上，来源便签写入 ``source_sticky_note`` 便于回查。
+      summary: 便签转为待办
       parameters:
       - in: path
         name: id
@@ -619,15 +599,13 @@ paths:
               $ref: '#/components/schemas/StickyNoteConvertToTodo'
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/StickyNoteConvertToTodoResult'
-          description: ''
+          description: 返回更新后的便签与新建的待办。
   /api/sticky-notes/reorder/:
     post:
       operationId: sticky_notes_reorder_create
@@ -636,33 +614,7 @@ paths:
 
         先把三类非法入参（重复 ID、数量不符、含他人 ID）全部校验完，再在单个事务里
         写入，因此任一条校验失败都返回 400 且数据库中位置保持不变。
-      parameters:
-      - in: query
-        name: is_archived
-        schema:
-          type: boolean
-      - name: ordering
-        required: false
-        in: query
-        description: 用于排序结果的字段。
-        schema:
-          type: string
-      - name: page
-        required: false
-        in: query
-        description: 分页结果集中的页码。
-        schema:
-          type: integer
-      - name: search
-        required: false
-        in: query
-        description: 搜索关键词。
-        schema:
-          type: string
-      - in: query
-        name: tag
-        schema:
-          type: integer
+      summary: 整体重排便签顺序
       tags:
       - sticky-notes
       requestBody:
@@ -679,15 +631,13 @@ paths:
         required: true
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedStickyNoteList'
-          description: ''
+          description: 返回重排后的便签列表。
   /api/tags/:
     get:
       operationId: tags_list
@@ -696,6 +646,7 @@ paths:
 
         查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
         不依赖额外的对象级权限类。
+      summary: 列出标签
       parameters:
       - name: ordering
         required: false
@@ -719,15 +670,13 @@ paths:
       - tags
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedTagList'
-          description: ''
+          description: 分页返回当前用户的标签列表。
     post:
       operationId: tags_create
       description: |-
@@ -735,6 +684,7 @@ paths:
 
         查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
         不依赖额外的对象级权限类。
+      summary: 新建标签
       tags:
       - tags
       requestBody:
@@ -751,15 +701,13 @@ paths:
         required: true
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '201':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Tag'
-          description: ''
+          description: 返回新建的标签。
   /api/tags/{id}/:
     get:
       operationId: tags_retrieve
@@ -768,6 +716,7 @@ paths:
 
         查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
         不依赖额外的对象级权限类。
+      summary: 获取标签详情
       parameters:
       - in: path
         name: id
@@ -779,15 +728,13 @@ paths:
       - tags
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Tag'
-          description: ''
+          description: 返回指定标签。
     put:
       operationId: tags_update
       description: |-
@@ -795,6 +742,7 @@ paths:
 
         查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
         不依赖额外的对象级权限类。
+      summary: 整体更新标签
       parameters:
       - in: path
         name: id
@@ -818,15 +766,13 @@ paths:
         required: true
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Tag'
-          description: ''
+          description: 返回更新后的标签。
     patch:
       operationId: tags_partial_update
       description: |-
@@ -834,6 +780,7 @@ paths:
 
         查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
         不依赖额外的对象级权限类。
+      summary: 局部更新标签
       parameters:
       - in: path
         name: id
@@ -856,15 +803,13 @@ paths:
               $ref: '#/components/schemas/PatchedTag'
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Tag'
-          description: ''
+          description: 返回更新后的标签。
     delete:
       operationId: tags_destroy
       description: |-
@@ -872,6 +817,7 @@ paths:
 
         查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
         不依赖额外的对象级权限类。
+      summary: 删除标签
       parameters:
       - in: path
         name: id
@@ -883,11 +829,9 @@ paths:
       - tags
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '204':
-          description: No response body
+          description: 标签已删除，关联的便签、待办、日程不受影响。
   /api/todos/:
     get:
       operationId: todos_list
@@ -897,6 +841,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
         ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
         顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 列出待办
       parameters:
       - in: query
         name: due_after
@@ -964,15 +909,13 @@ paths:
       - todos
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedTodoList'
-          description: ''
+          description: 分页返回当前用户的待办列表。
     post:
       operationId: todos_create
       description: |-
@@ -981,6 +924,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
         ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
         顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 新建待办
       tags:
       - todos
       requestBody:
@@ -997,15 +941,13 @@ paths:
         required: true
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '201':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Todo'
-          description: ''
+          description: 返回新建的待办。
   /api/todos/{id}/:
     get:
       operationId: todos_retrieve
@@ -1015,6 +957,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
         ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
         顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 获取待办详情
       parameters:
       - in: path
         name: id
@@ -1026,15 +969,13 @@ paths:
       - todos
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Todo'
-          description: ''
+          description: 返回指定待办。
     put:
       operationId: todos_update
       description: |-
@@ -1043,6 +984,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
         ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
         顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 整体更新待办
       parameters:
       - in: path
         name: id
@@ -1066,15 +1008,13 @@ paths:
         required: true
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Todo'
-          description: ''
+          description: 返回更新后的待办。
     patch:
       operationId: todos_partial_update
       description: |-
@@ -1083,6 +1023,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
         ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
         顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 局部更新待办
       parameters:
       - in: path
         name: id
@@ -1105,15 +1046,13 @@ paths:
               $ref: '#/components/schemas/PatchedTodo'
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Todo'
-          description: ''
+          description: 返回更新后的待办。
     delete:
       operationId: todos_destroy
       description: |-
@@ -1122,6 +1061,7 @@ paths:
         查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
         ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
         顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 删除待办
       parameters:
       - in: path
         name: id
@@ -1133,11 +1073,9 @@ paths:
       - todos
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '204':
-          description: No response body
+          description: 待办已删除，其子任务的指向上级引用随之解除。
   /api/todos/{id}/move/:
     post:
       operationId: todos_move_create
@@ -1148,75 +1086,14 @@ paths:
         各自成组，互不要求对方的主键。所有校验在事务内完成后才写入：
         ``ordered_ids`` 不得重复、必须全部属于当前用户，并且必须恰好是目标组
         （含被移动的待办）的全部主键；任一条不满足都返回 400，且数据库不留任何改动。
+      summary: 移动待办到目标状态列
       parameters:
-      - in: query
-        name: due_after
-        schema:
-          type: string
-          format: date-time
-      - in: query
-        name: due_before
-        schema:
-          type: string
-          format: date-time
-      - in: query
-        name: group
-        schema:
-          type: string
-          enum:
-          - inbox
-          - later
-          - today
-          - week
-        description: |-
-          * `today` - today
-          * `week` - week
-          * `inbox` - inbox
-          * `later` - later
       - in: path
         name: id
         schema:
           type: integer
         description: 标识此 待办 的 唯一整数值。
         required: true
-      - name: ordering
-        required: false
-        in: query
-        description: 用于排序结果的字段。
-        schema:
-          type: string
-      - in: query
-        name: overdue
-        schema:
-          type: boolean
-      - name: page
-        required: false
-        in: query
-        description: 分页结果集中的页码。
-        schema:
-          type: integer
-      - in: query
-        name: parent_id
-        schema:
-          type: integer
-      - in: query
-        name: priority
-        schema:
-          type: string
-      - name: search
-        required: false
-        in: query
-        description: 搜索关键词。
-        schema:
-          type: string
-      - in: query
-        name: status
-        schema:
-          type: string
-      - in: query
-        name: tag
-        schema:
-          type: integer
       tags:
       - todos
       requestBody:
@@ -1233,15 +1110,13 @@ paths:
         required: true
       security:
       - jwtAuth: []
-      - cookieAuth: []
-      - jwtAuth: []
       responses:
         '200':
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedTodoList'
-          description: ''
+          description: 返回移动后的目标列待办列表。
 components:
   schemas:
     AccessToken:
@@ -2077,10 +1952,6 @@ components:
       - items
       - total
   securitySchemes:
-    cookieAuth:
-      type: apiKey
-      in: cookie
-      name: sessionid
     jwtAuth:
       type: http
       scheme: bearer

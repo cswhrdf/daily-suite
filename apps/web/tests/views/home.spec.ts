@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
+import type { DashboardResponse } from '@/api/dashboard'
 import { ApiError } from '@/api/errors'
 import DashboardHeader from '@/components/dashboard/DashboardHeader.vue'
 import MiniCalendar from '@/components/dashboard/MiniCalendar.vue'
@@ -11,6 +12,7 @@ import TodayEventTimeline from '@/components/dashboard/TodayEventTimeline.vue'
 import TodayTodoPanel from '@/components/dashboard/TodayTodoPanel.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
+import { useSnackbarState } from '@/composables/useSnackbar'
 import { useDashboardStore } from '@/stores/dashboard'
 import { useUiStore } from '@/stores/ui'
 import HomeView from '@/views/HomeView.vue'
@@ -38,6 +40,20 @@ vi.mock('vuetify', async (importOriginal) => {
 })
 
 const page = { template: '<div />' }
+
+function deferred<T>(): {
+  promise: Promise<T>
+  resolve: (value: T | PromiseLike<T>) => void
+  reject: (reason?: unknown) => void
+} {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
 
 async function testRouter(): Promise<Router> {
   const router = createRouter({
@@ -72,6 +88,7 @@ beforeEach(() => {
   mocks.smAndDown = false
   mocks.fetchDashboard.mockReset().mockResolvedValue(dashboardFixture())
   mocks.updateTodo.mockReset()
+  useSnackbarState().dismiss()
 })
 
 afterEach(() => {
@@ -155,20 +172,77 @@ describe('HomeView', () => {
     wrapper.unmount()
   })
 
-  it('聚合失败与面板空态并存时，页面仍保留统一重试入口', async () => {
+  it('首次聚合失败只显示错误态，原地重试成功后再呈现面板', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
-    mocks.fetchDashboard.mockRejectedValue(
+    mocks.fetchDashboard.mockRejectedValueOnce(
       new ApiError('network', 'apiErrors.network', '首页加载失败，请重试。', null),
     )
     const wrapper = await mountHome(pinia)
 
     expect(wrapper.findComponent(AppErrorState).text()).toContain('首页加载失败')
-    expect(wrapper.findAllComponents(AppEmptyState)).toHaveLength(2)
+    expect(wrapper.findAllComponents(AppEmptyState)).toHaveLength(0)
+    expect(wrapper.find('.home-dashboard-grid').exists()).toBe(false)
     await wrapper.findComponent(AppErrorState).find('.v-btn').trigger('click')
     await flushPromises()
     expect(mocks.fetchDashboard).toHaveBeenCalledTimes(2)
-    expect(useDashboardStore().todayTodoIds).toEqual([])
+    expect(wrapper.findComponent(AppErrorState).exists()).toBe(false)
+    expect(wrapper.find('.home-dashboard-grid').exists()).toBe(true)
+    expect(useDashboardStore().todayTodoIds).not.toEqual([])
+    wrapper.unmount()
+  })
+
+  it('后台刷新保留旧面板并显示轻量进度，失败可原地重试', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const initial = dashboardFixture()
+    mocks.fetchDashboard.mockResolvedValue(initial)
+    const wrapper = await mountHome(pinia)
+    const store = useDashboardStore()
+    const request = deferred<DashboardResponse>()
+    mocks.fetchDashboard.mockReturnValueOnce(request.promise)
+
+    const refreshing = store.fetchDashboard().catch(() => undefined)
+    await nextTick()
+    expect(wrapper.find('[data-test="dashboard-refreshing"]').exists()).toBe(true)
+    expect(wrapper.findComponent(TodayTodoPanel).props('todos')).toEqual(initial.today_todos)
+
+    request.reject(new ApiError('network', 'apiErrors.network', '刷新失败', null))
+    await refreshing
+    await flushPromises()
+    expect(wrapper.find('[data-test="dashboard-refreshing"]').exists()).toBe(false)
+    expect(wrapper.findComponent(TodayTodoPanel).props('todos')).toEqual(initial.today_todos)
+    expect(wrapper.findComponent(AppErrorState).exists()).toBe(false)
+    expect(wrapper.text()).toContain('刷新失败')
+
+    const retry = wrapper
+      .findAll('.v-alert button')
+      .find((button) => button.text().includes('重试'))
+    await retry?.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('刷新失败')
+    expect(wrapper.findComponent(TodayTodoPanel).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('今日待办保存失败恢复勾选状态并提示', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const response = dashboardFixture()
+    const todo = at(response.today_todos, 0)
+    mocks.fetchDashboard.mockResolvedValue(response)
+    mocks.updateTodo.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '保存失败', null),
+    )
+    const wrapper = await mountHome(pinia)
+
+    wrapper.findComponent(TodayTodoPanel).vm.$emit('toggle', todo, true)
+    await flushPromises()
+
+    expect(useDashboardStore().todayTodos.find((item) => item.id === todo.id)?.status).toBe(
+      todo.status,
+    )
+    expect(useSnackbarState().state.message).toContain('保存失败')
     wrapper.unmount()
   })
 

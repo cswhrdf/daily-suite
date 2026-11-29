@@ -82,12 +82,19 @@ const recurrenceMonthDays = ref<number[]>([])
 const tagIds = ref<number[]>([])
 const attempted = ref(false)
 const confirmOpen = ref(false)
+const discardOpen = ref(false)
+const initialSnapshot = ref('')
 const visible = computed({
   get: () => props.modelValue,
   set: (value: boolean) => {
-    if (!props.saving && !props.deleting) {
-      emit('update:modelValue', value)
+    if (props.saving || props.deleting) {
+      return
     }
+    if (!value && isDirty.value) {
+      discardOpen.value = true
+      return
+    }
+    emit('update:modelValue', value)
   },
 })
 const busy = computed(() => props.saving || props.deleting)
@@ -119,6 +126,28 @@ const monthDayItems = computed(() =>
 )
 const siblingIndex = computed(() =>
   props.todo === null ? -1 : props.siblings.findIndex((todo) => todo.id === props.todo?.id),
+)
+
+function formSnapshot(): string {
+  return JSON.stringify({
+    title: title.value,
+    description: description.value,
+    status: status.value,
+    priority: priority.value,
+    taskKind: taskKind.value,
+    singleDueAt: singleDueAt.value,
+    startsAt: startsAt.value,
+    dueAt: dueAt.value,
+    recurrenceFrequency: recurrenceFrequency.value,
+    recurrenceInterval: recurrenceInterval.value,
+    recurrenceWeekdays: recurrenceWeekdays.value,
+    recurrenceMonthDays: recurrenceMonthDays.value,
+    tagIds: tagIds.value,
+  })
+}
+
+const isDirty = computed(
+  () => initialSnapshot.value !== '' && formSnapshot() !== initialSnapshot.value,
 )
 
 function toLocalInput(value: string | null): string {
@@ -210,10 +239,21 @@ function reset(): void {
   tagIds.value = props.todo?.tags.map((tag) => tag.id) ?? []
   attempted.value = false
   confirmOpen.value = false
+  discardOpen.value = false
+  initialSnapshot.value = formSnapshot()
 }
 
 function requestClose(): void {
   visible.value = false
+}
+
+function cancelDiscard(): void {
+  discardOpen.value = false
+}
+
+function confirmDiscard(): void {
+  discardOpen.value = false
+  emit('update:modelValue', false)
 }
 
 function submit(): void {
@@ -349,7 +389,10 @@ watch(
 )
 
 defineExpose({
+  cancelDiscard,
   clearDue,
+  confirmDiscard,
+  isDirty,
   move,
   requestClose,
   reset,
@@ -737,6 +780,22 @@ defineExpose({
           @click="confirmRemove"
         >
           {{ t('todos.edit.deleteConfirm') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
+  <v-dialog v-model="discardOpen" max-width="440">
+    <v-card rounded="lg">
+      <v-card-title>{{ t('todos.edit.discardTitle') }}</v-card-title>
+      <v-card-text>{{ t('todos.edit.discardMessage') }}</v-card-text>
+      <v-card-actions>
+        <v-spacer />
+        <v-btn data-test="todo-discard-cancel" variant="text" @click="cancelDiscard">
+          {{ t('todos.edit.keepEditing') }}
+        </v-btn>
+        <v-btn color="error" data-test="todo-discard-confirm" @click="confirmDiscard">
+          {{ t('todos.edit.discard') }}
         </v-btn>
       </v-card-actions>
     </v-card>

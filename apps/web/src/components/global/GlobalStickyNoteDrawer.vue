@@ -349,6 +349,26 @@ onBeforeUnmount(() => {
           />
         </div>
 
+        <v-progress-linear
+          v-if="store.listRequest.status === 'refreshing'"
+          :aria-label="t('state.loading')"
+          data-test="sticky-notes-refreshing"
+          indeterminate
+        />
+        <v-alert
+          v-if="store.listRequest.error !== null && !initialError"
+          color="error"
+          density="compact"
+          :text="store.listRequest.error.message"
+          variant="tonal"
+        >
+          <template #append>
+            <v-btn color="error" size="small" variant="text" @click="loadNotes()">
+              {{ t('state.retry') }}
+            </v-btn>
+          </template>
+        </v-alert>
+
         <div
           ref="listRegion"
           class="global-sticky-note-drawer-list-region"

@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from django.db.models import Q
-from drf_spectacular.utils import OpenApiParameter, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -192,7 +192,7 @@ class SearchView(APIView):
         tags=["search"],
         summary="全局搜索",
         parameters=[SearchQuerySerializer, TYPES_PARAMETER],
-        responses=SearchResponseSerializer,
+        responses=OpenApiResponse(response=SearchResponseSerializer, description="全局搜索结果"),
     )
     def get(self, request: Request) -> Response:
         """按关键字搜索当前用户的便签、待办与日程。

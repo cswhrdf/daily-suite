@@ -132,6 +132,7 @@ function selectPriority(value: unknown): void {
       <div class="todo-toolbar-controls">
         <v-btn
           v-if="hasFilters"
+          :aria-label="t('todos.toolbar.clear')"
           data-test="todo-clear-filters"
           icon="mdi-filter-off-outline"
           :title="t('todos.toolbar.clear')"
