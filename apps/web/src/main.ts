@@ -1,5 +1,6 @@
 import '@mdi/font/css/materialdesignicons.css'
 import 'vuetify/styles'
+import './styles/calendar.css'
 
 import { createPinia } from 'pinia'
 import { createApp, watch } from 'vue'

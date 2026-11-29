@@ -55,6 +55,7 @@
 - **postgres 18+ 的 PGDATA 在 `/var/lib/postgresql/<major>/docker`**，命名卷要挂父目录 `/var/lib/postgresql`，否则数据写进匿名卷。
 - **Django 6.0 + django-celery-beat 2.9 是刻意降级**（beat 2.1.0 与 Celery 5.7 zoneinfo 不兼容）。升级 Django 6.1 前先看 `apps/backend/pyproject.toml` 顶部 TODO 与 celery 仓库 issue #1079。
 - **登录端点必须带尾斜杠** `/api/auth/login/`，不带会 301，浏览器把 POST 降级成 GET 得到 405。
+- **对话框与卡片圆角必须统一**：使用 `rounded="lg"`，移动端全屏面板使用 `'0'`；禁止使用 `rounded="xl"` 等过大圆角，避免观感突兀，新增弹窗也沿用该约定。
 - **pnpm 需在 PATH**（本机 WSL 若未装，参考 `.vscode/tasks.json` 里的绝对路径）；安装必须 `--frozen-lockfile`。
 
 ## 基础镜像更新自动化

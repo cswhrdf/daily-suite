@@ -72,6 +72,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        get: operations["events_list"];
+        put?: never;
+        /**
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        post: operations["events_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        get: operations["events_retrieve"];
+        /**
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        put: operations["events_update"];
+        post?: never;
+        /**
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        delete: operations["events_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        patch: operations["events_partial_update"];
+        trace?: never;
+    };
     "/api/sticky-notes/": {
         parameters: {
             query?: never;
@@ -362,6 +436,55 @@ export interface components {
         Echo: {
             message: string;
         };
+        /**
+         * @description 日程读写序列化器。
+         *
+         *     结束时刻必须晚于开始时刻，违反时错误定位到 ``ends_at``。
+         *     全天事件的边界规则在此固定：写入时按本地日历日规整为半开区间
+         *     ``[当天 00:00, 次日 00:00)``——``starts_at`` 取所在自然日的 00:00，
+         *     ``ends_at`` 取其所在自然日的 00:00 作为不含上界的边界，两者落在同一自然日时
+         *     顺延到开始日的次日 00:00；因此库中保存的始终是规整后的具体时刻，范围查询与
+         *     相交判断无需再按展示形态分支。``USE_TZ=True`` 下库中存 UTC 时刻，
+         *     读回为带偏移的 ISO 8601 字符串。
+         *     写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组。
+         */
+        Event: {
+            readonly id: number;
+            /** 标题 */
+            title: string;
+            /** 描述 */
+            description?: string;
+            /** 地点 */
+            location?: string;
+            /** Format: date-time */
+            starts_at?: string;
+            /** Format: date-time */
+            ends_at?: string;
+            /** 是否全天 */
+            all_day?: boolean;
+            color?: components["schemas"]["EventColorEnum"];
+            readonly tags: components["schemas"]["TagSummary"][];
+            tag_ids?: number[];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+        };
+        /**
+         * @description * `#1867C0` - #1867C0
+         *     * `#C2410C` - #C2410C
+         *     * `#217A46` - #217A46
+         *     * `#8A5A00` - #8A5A00
+         *     * `#BA1A1A` - #BA1A1A
+         * @enum {string}
+         */
+        EventColorEnum: "#1867C0" | "#C2410C" | "#217A46" | "#8A5A00" | "#BA1A1A";
         /** @description 登录请求体：用户名 + 密码。 */
         Login: {
             /**
@@ -374,6 +497,21 @@ export interface components {
              * @description 账号对应的密码。
              */
             password: string;
+        };
+        PaginatedEventList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["Event"][];
         };
         PaginatedStickyNoteList: {
             /** @example 123 */
@@ -419,6 +557,46 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Todo"][];
+        };
+        /**
+         * @description 日程读写序列化器。
+         *
+         *     结束时刻必须晚于开始时刻，违反时错误定位到 ``ends_at``。
+         *     全天事件的边界规则在此固定：写入时按本地日历日规整为半开区间
+         *     ``[当天 00:00, 次日 00:00)``——``starts_at`` 取所在自然日的 00:00，
+         *     ``ends_at`` 取其所在自然日的 00:00 作为不含上界的边界，两者落在同一自然日时
+         *     顺延到开始日的次日 00:00；因此库中保存的始终是规整后的具体时刻，范围查询与
+         *     相交判断无需再按展示形态分支。``USE_TZ=True`` 下库中存 UTC 时刻，
+         *     读回为带偏移的 ISO 8601 字符串。
+         *     写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组。
+         */
+        PatchedEvent: {
+            readonly id?: number;
+            /** 标题 */
+            title?: string;
+            /** 描述 */
+            description?: string;
+            /** 地点 */
+            location?: string;
+            /** Format: date-time */
+            starts_at?: string;
+            /** Format: date-time */
+            ends_at?: string;
+            /** 是否全天 */
+            all_day?: boolean;
+            color?: components["schemas"]["EventColorEnum"];
+            readonly tags?: components["schemas"]["TagSummary"][];
+            tag_ids?: number[];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at?: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at?: string;
         };
         /**
          * @description 便签的读写序列化器。
@@ -789,6 +967,159 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Echo"];
+                };
+            };
+        };
+    };
+    events_list: {
+        parameters: {
+            query?: {
+                end?: string;
+                /** @description 用于排序结果的字段。 */
+                ordering?: string;
+                /** @description 分页结果集中的页码。 */
+                page?: number;
+                /** @description 搜索关键词。 */
+                search?: string;
+                start?: string;
+                tag?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedEventList"];
+                };
+            };
+        };
+    };
+    events_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Event"];
+                "application/x-www-form-urlencoded": components["schemas"]["Event"];
+                "multipart/form-data": components["schemas"]["Event"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+        };
+    };
+    events_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 日程 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+        };
+    };
+    events_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 日程 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Event"];
+                "application/x-www-form-urlencoded": components["schemas"]["Event"];
+                "multipart/form-data": components["schemas"]["Event"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+        };
+    };
+    events_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 日程 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    events_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 日程 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedEvent"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedEvent"];
+                "multipart/form-data": components["schemas"]["PatchedEvent"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
                 };
             };
         };

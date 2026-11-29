@@ -29,6 +29,11 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
+    "@fullcalendar/core": "^6.1.20",
+    "@fullcalendar/daygrid": "^6.1.20",
+    "@fullcalendar/interaction": "^6.1.20",
+    "@fullcalendar/timegrid": "^6.1.20",
+    "@fullcalendar/vue3": "^6.1.20",
     "@mdi/font": "^7.4.47",
     "axios": "^1.21.1",
     "pinia": "^4.1.0",

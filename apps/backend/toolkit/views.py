@@ -15,11 +15,13 @@ from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from toolkit.filters import StickyNoteFilterSet, TodoFilterSet
+from toolkit.filters import EventFilterSet, StickyNoteFilterSet, TodoFilterSet
+from toolkit.models.event import Event
 from toolkit.models.sticky_note import StickyNote
 from toolkit.models.tag import Tag
 from toolkit.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING, Todo
 from toolkit.serializers import (
+    EventSerializer,
     StickyNoteConvertToTodoResultSerializer,
     StickyNoteConvertToTodoSerializer,
     StickyNoteReorderSerializer,
@@ -45,6 +47,9 @@ STICKY_NOTE_DEFAULT_ORDERING: tuple[str, ...] = ("-is_pinned", "position")
 
 # 待办列表的默认排序：先按状态分组，组内按手工位置升序。
 TODO_DEFAULT_ORDERING: tuple[str, ...] = ("status", "position")
+
+# 日程列表的默认排序：按开始时间升序，日历按时间轴渲染时无需前端重排。
+EVENT_DEFAULT_ORDERING: tuple[str, ...] = ("starts_at",)
 
 # 便签标题与内容都为空时，转出的待办所用的兜底标题。
 TODO_TITLE_FALLBACK = "未命名待办"
@@ -322,6 +327,34 @@ class TodoViewSet(viewsets.ModelViewSet[Todo]):
 
         ordered = [todos[todo_id] for todo_id in ordered_ids]
         return Response(self.get_serializer(ordered, many=True).data)
+
+
+class EventViewSet(viewsets.ModelViewSet[Event]):
+    """日程的增删改查视图集。
+
+    查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+    列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+    本期只提供 CRUD 与范围查询，不设自定义动作。
+    """
+
+    serializer_class = EventSerializer
+    # 空查询集仅用于 schema 生成时推导模型与路径参数类型；
+    # 实际查询始终由 ``get_queryset`` 按当前用户提供。
+    queryset = Event.objects.none()
+    filterset_class = EventFilterSet
+    # 显式白名单：只允许按这三个字段排序，避免客户端借助任意字段探测内部结构。
+    ordering_fields = ("starts_at", "created_at", "updated_at")
+    ordering = EVENT_DEFAULT_ORDERING
+
+    def get_queryset(self) -> QuerySet[Event]:
+        """只返回当前登录用户拥有的日程。"""
+        # 全局 ``IsAuthenticated`` 已保证存在登录用户，这里的 cast 仅用于收窄类型。
+        owner = cast("User", self.request.user)
+        return Event.objects.filter(owner=owner)
+
+    def perform_create(self, serializer: BaseSerializer[Event]) -> None:
+        """落库时把日程归属设为当前登录用户。"""
+        serializer.save(owner=self.request.user)
 
 
 def _ensure_reorderable(ordered_ids: list[int], owned_ids: list[int]) -> None:
