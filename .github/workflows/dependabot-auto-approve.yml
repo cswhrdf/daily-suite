@@ -54,7 +54,7 @@ jobs:
     steps:
       - name: 读取 Dependabot 元数据（含兼容性评分）
         id: dependabot-metadata
-        uses: dependabot/fetch-metadata@v2
+        uses: dependabot/fetch-metadata@v3
         with:
           github-token: ${{ secrets.DEPENDABOT_PAT || secrets.GITHUB_TOKEN }}
           # compat-lookup 必须显式开启，否则 compatibility-score 恒为 0。
