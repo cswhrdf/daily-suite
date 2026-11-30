@@ -57,6 +57,41 @@ paths:
               schema:
                 $ref: '#/components/schemas/AccessToken'
           description: ''
+  /api/dashboard/:
+    get:
+      operationId: dashboard_retrieve
+      description: |-
+        返回基准日期的首页聚合数据。
+
+        时间区间统一用「时区内的半开区间」表达：
+        当天为 ``[当天 00:00, 次日 00:00)``，当月为 ``[当月 1 日 00:00, 次月 1 日 00:00)``，
+        相邻两天、相邻两月的边界值因此不会重复命中。
+      summary: 首页聚合数据
+      parameters:
+      - in: query
+        name: date
+        schema:
+          type: string
+          format: date
+        description: 统计基准日期，格式 YYYY-MM-DD，缺省为时区内的当天。
+      - in: query
+        name: timezone
+        schema:
+          type: string
+          maxLength: 64
+          minLength: 1
+        description: IANA 时区名（如 Asia/Shanghai），缺省为服务器配置的时区。
+      tags:
+      - dashboard
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dashboard'
+          description: 首页聚合数据
   /api/echo/:
     post:
       operationId: echo_create
@@ -77,7 +112,6 @@ paths:
         required: true
       security:
       - jwtAuth: []
-      - cookieAuth: []
       - {}
       responses:
         '200':
@@ -86,6 +120,1003 @@ paths:
               schema:
                 $ref: '#/components/schemas/Echo'
           description: ''
+  /api/events/:
+    get:
+      operationId: events_list
+      description: |-
+        日程的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+        列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+        本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 列出日程
+      parameters:
+      - in: query
+        name: end
+        schema:
+          type: string
+          format: date-time
+      - name: ordering
+        required: false
+        in: query
+        description: 用于排序结果的字段。
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 分页结果集中的页码。
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: 搜索关键词。
+        schema:
+          type: string
+      - in: query
+        name: start
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: tag
+        schema:
+          type: integer
+      tags:
+      - events
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedEventList'
+          description: 分页返回当前用户的日程列表。
+    post:
+      operationId: events_create
+      description: |-
+        日程的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+        列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+        本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 新建日程
+      tags:
+      - events
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Event'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Event'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Event'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+          description: 返回新建的日程。
+  /api/events/{id}/:
+    get:
+      operationId: events_retrieve
+      description: |-
+        日程的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+        列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+        本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 获取日程详情
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 日程 的 唯一整数值。
+        required: true
+      tags:
+      - events
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+          description: 返回指定日程。
+    put:
+      operationId: events_update
+      description: |-
+        日程的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+        列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+        本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 整体更新日程
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 日程 的 唯一整数值。
+        required: true
+      tags:
+      - events
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Event'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Event'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Event'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+          description: 返回更新后的日程。
+    patch:
+      operationId: events_partial_update
+      description: |-
+        日程的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+        列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+        本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 局部更新日程
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 日程 的 唯一整数值。
+        required: true
+      tags:
+      - events
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedEvent'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedEvent'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedEvent'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Event'
+          description: 返回更新后的日程。
+    delete:
+      operationId: events_destroy
+      description: |-
+        日程的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+        列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+        本期只提供 CRUD 与范围查询，不设自定义动作。
+      summary: 删除日程
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 日程 的 唯一整数值。
+        required: true
+      tags:
+      - events
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: 日程已删除，日历中的对应标记随之移除。
+  /api/search/:
+    get:
+      operationId: search_retrieve
+      description: |-
+        按关键字搜索当前用户的便签、待办与日程。
+
+        三个查询集在构造阶段都不访问数据库，只有被 ``types`` 选中的类型才会执行，
+        因此 ``types=todo`` 时其余两组的 ``items`` 与 ``total`` 恒为空值。
+      summary: 全局搜索
+      parameters:
+      - in: query
+        name: q
+        schema:
+          type: string
+          maxLength: 100
+          minLength: 2
+        description: 搜索关键字，至少 2 个字符，在各类记录的主要文本字段上模糊匹配。
+        required: true
+      - in: query
+        name: types
+        schema:
+          type: string
+        description: 限定搜索类型，逗号分隔或重复传参均可，可选 sticky_note、todo、event；缺省时三类全部搜索。
+      tags:
+      - search
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+          description: 全局搜索结果
+  /api/sticky-notes/:
+    get:
+      operationId: sticky_notes_list
+      description: |-
+        便签的增删改查视图集，附带整体重排与转待办两个动作。
+
+        查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+        列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 列出便签
+      parameters:
+      - in: query
+        name: is_archived
+        schema:
+          type: boolean
+      - name: ordering
+        required: false
+        in: query
+        description: 用于排序结果的字段。
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 分页结果集中的页码。
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: 搜索关键词。
+        schema:
+          type: string
+      - in: query
+        name: tag
+        schema:
+          type: integer
+      tags:
+      - sticky-notes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedStickyNoteList'
+          description: 分页返回当前用户的便签列表。
+    post:
+      operationId: sticky_notes_create
+      description: |-
+        便签的增删改查视图集，附带整体重排与转待办两个动作。
+
+        查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+        列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 新建便签
+      tags:
+      - sticky-notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StickyNote'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StickyNote'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StickyNote'
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StickyNote'
+          description: 返回新建的便签。
+  /api/sticky-notes/{id}/:
+    get:
+      operationId: sticky_notes_retrieve
+      description: |-
+        便签的增删改查视图集，附带整体重排与转待办两个动作。
+
+        查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+        列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 获取便签详情
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 便签 的 唯一整数值。
+        required: true
+      tags:
+      - sticky-notes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StickyNote'
+          description: 返回指定便签。
+    put:
+      operationId: sticky_notes_update
+      description: |-
+        便签的增删改查视图集，附带整体重排与转待办两个动作。
+
+        查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+        列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 整体更新便签
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 便签 的 唯一整数值。
+        required: true
+      tags:
+      - sticky-notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StickyNote'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StickyNote'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StickyNote'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StickyNote'
+          description: 返回更新后的便签。
+    patch:
+      operationId: sticky_notes_partial_update
+      description: |-
+        便签的增删改查视图集，附带整体重排与转待办两个动作。
+
+        查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+        列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 局部更新便签
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 便签 的 唯一整数值。
+        required: true
+      tags:
+      - sticky-notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedStickyNote'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedStickyNote'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedStickyNote'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StickyNote'
+          description: 返回更新后的便签。
+    delete:
+      operationId: sticky_notes_destroy
+      description: |-
+        便签的增删改查视图集，附带整体重排与转待办两个动作。
+
+        查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+        列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+      summary: 删除便签
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 便签 的 唯一整数值。
+        required: true
+      tags:
+      - sticky-notes
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: 便签已删除，关联标签与来源记录的引用不受影响。
+  /api/sticky-notes/{id}/convert-to-todo/:
+    post:
+      operationId: sticky_notes_convert_to_todo_create
+      description: |-
+        把便签复制成一条待办，便签本身保留。
+
+        ``due_at``/``priority``/``status`` 均可选，非法取值在写入前即返回 400；
+        便签的标签复制到待办上，来源便签写入 ``source_sticky_note`` 便于回查。
+      summary: 便签转为待办
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 便签 的 唯一整数值。
+        required: true
+      tags:
+      - sticky-notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StickyNoteConvertToTodo'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StickyNoteConvertToTodo'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StickyNoteConvertToTodo'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StickyNoteConvertToTodoResult'
+          description: 返回更新后的便签与新建的待办。
+  /api/sticky-notes/reorder/:
+    post:
+      operationId: sticky_notes_reorder_create
+      description: |-
+        按 ``ordered_ids`` 的顺序整体重写当前用户未归档便签的 ``position``。
+
+        先把三类非法入参（重复 ID、数量不符、含他人 ID）全部校验完，再在单个事务里
+        写入，因此任一条校验失败都返回 400 且数据库中位置保持不变。
+      summary: 整体重排便签顺序
+      tags:
+      - sticky-notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StickyNoteReorder'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/StickyNoteReorder'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/StickyNoteReorder'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedStickyNoteList'
+          description: 返回重排后的便签列表。
+  /api/tags/:
+    get:
+      operationId: tags_list
+      description: |-
+        全局标签的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+        不依赖额外的对象级权限类。
+      summary: 列出标签
+      parameters:
+      - name: ordering
+        required: false
+        in: query
+        description: 用于排序结果的字段。
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 分页结果集中的页码。
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: 搜索关键词。
+        schema:
+          type: string
+      tags:
+      - tags
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTagList'
+          description: 分页返回当前用户的标签列表。
+    post:
+      operationId: tags_create
+      description: |-
+        全局标签的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+        不依赖额外的对象级权限类。
+      summary: 新建标签
+      tags:
+      - tags
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Tag'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Tag'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Tag'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tag'
+          description: 返回新建的标签。
+  /api/tags/{id}/:
+    get:
+      operationId: tags_retrieve
+      description: |-
+        全局标签的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+        不依赖额外的对象级权限类。
+      summary: 获取标签详情
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 标签 的 唯一整数值。
+        required: true
+      tags:
+      - tags
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tag'
+          description: 返回指定标签。
+    put:
+      operationId: tags_update
+      description: |-
+        全局标签的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+        不依赖额外的对象级权限类。
+      summary: 整体更新标签
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 标签 的 唯一整数值。
+        required: true
+      tags:
+      - tags
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Tag'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Tag'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Tag'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tag'
+          description: 返回更新后的标签。
+    patch:
+      operationId: tags_partial_update
+      description: |-
+        全局标签的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+        不依赖额外的对象级权限类。
+      summary: 局部更新标签
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 标签 的 唯一整数值。
+        required: true
+      tags:
+      - tags
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTag'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTag'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTag'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tag'
+          description: 返回更新后的标签。
+    delete:
+      operationId: tags_destroy
+      description: |-
+        全局标签的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+        不依赖额外的对象级权限类。
+      summary: 删除标签
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 标签 的 唯一整数值。
+        required: true
+      tags:
+      - tags
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: 标签已删除，关联的便签、待办、日程不受影响。
+  /api/todos/:
+    get:
+      operationId: todos_list
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+        顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 列出待办
+      parameters:
+      - in: query
+        name: due_after
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: due_before
+        schema:
+          type: string
+          format: date-time
+      - in: query
+        name: group
+        schema:
+          type: string
+          enum:
+          - inbox
+          - later
+          - today
+          - week
+        description: |-
+          * `today` - today
+          * `week` - week
+          * `inbox` - inbox
+          * `later` - later
+      - name: ordering
+        required: false
+        in: query
+        description: 用于排序结果的字段。
+        schema:
+          type: string
+      - in: query
+        name: overdue
+        schema:
+          type: boolean
+      - name: page
+        required: false
+        in: query
+        description: 分页结果集中的页码。
+        schema:
+          type: integer
+      - in: query
+        name: parent_id
+        schema:
+          type: integer
+      - in: query
+        name: priority
+        schema:
+          type: string
+      - name: search
+        required: false
+        in: query
+        description: 搜索关键词。
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+      - in: query
+        name: tag
+        schema:
+          type: integer
+      tags:
+      - todos
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTodoList'
+          description: 分页返回当前用户的待办列表。
+    post:
+      operationId: todos_create
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+        顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 新建待办
+      tags:
+      - todos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Todo'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Todo'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Todo'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+          description: 返回新建的待办。
+  /api/todos/{id}/:
+    get:
+      operationId: todos_retrieve
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+        顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 获取待办详情
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 待办 的 唯一整数值。
+        required: true
+      tags:
+      - todos
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+          description: 返回指定待办。
+    put:
+      operationId: todos_update
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+        顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 整体更新待办
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 待办 的 唯一整数值。
+        required: true
+      tags:
+      - todos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Todo'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Todo'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Todo'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+          description: 返回更新后的待办。
+    patch:
+      operationId: todos_partial_update
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+        顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 局部更新待办
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 待办 的 唯一整数值。
+        required: true
+      tags:
+      - todos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTodo'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTodo'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTodo'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Todo'
+          description: 返回更新后的待办。
+    delete:
+      operationId: todos_destroy
+      description: |-
+        待办的增删改查视图集，附带跨状态列的移动动作。
+
+        查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+        ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+        顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+      summary: 删除待办
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 待办 的 唯一整数值。
+        required: true
+      tags:
+      - todos
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: 待办已删除，其子任务的指向上级引用随之解除。
+  /api/todos/{id}/move/:
+    post:
+      operationId: todos_move_create
+      description: |-
+        把待办移动到目标状态列，并按 ``ordered_ids`` 重写目标列的组内顺序。
+
+        排序范围是「目标状态 + 被移动待办的父任务」这一组：顶级任务与子任务
+        各自成组，互不要求对方的主键。所有校验在事务内完成后才写入：
+        ``ordered_ids`` 不得重复、必须全部属于当前用户，并且必须恰好是目标组
+        （含被移动的待办）的全部主键；任一条不满足都返回 400，且数据库不留任何改动。
+      summary: 移动待办到目标状态列
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 待办 的 唯一整数值。
+        required: true
+      tags:
+      - todos
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TodoMove'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TodoMove'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TodoMove'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTodoList'
+          description: 返回移动后的目标列待办列表。
 components:
   schemas:
     AccessToken:
@@ -97,6 +1128,41 @@ components:
           readOnly: true
       required:
       - access
+    Dashboard:
+      type: object
+      description: |-
+        首页聚合响应。
+
+        ``today_todos`` 是「当天到期」与「未完成且已逾期」的并集，按截止时间升序，
+        逾期项排在前面；``today_events`` 与 ``mini_calendar`` 的判定同样按时区的自然日
+        边界计算，因此客户端不必再做一次时区换算。
+      properties:
+        date:
+          type: string
+          format: date
+          description: 本次统计实际使用的基准日期。
+        today_todos:
+          type: array
+          items:
+            $ref: '#/components/schemas/Todo'
+        today_events:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        recent_sticky_notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/StickyNote'
+        mini_calendar:
+          type: array
+          items:
+            $ref: '#/components/schemas/MiniCalendarDay'
+      required:
+      - date
+      - mini_calendar
+      - recent_sticky_notes
+      - today_events
+      - today_todos
     Echo:
       type: object
       description: 回显输入内容，用于验证 DRF 序列化器往返。
@@ -106,24 +1172,786 @@ components:
           maxLength: 200
       required:
       - message
+    Event:
+      type: object
+      description: |-
+        日程读写序列化器。
+
+        结束时刻必须晚于开始时刻，违反时错误定位到 ``ends_at``。
+        全天事件的日历日边界由客户端按用户本地时区生成，并提交带偏移的 ISO 8601 时刻；
+        后端只原样保存时刻并校验起止先后，不按服务器时区二次规整，因此 ``all_day``
+        仅标记展示形态，不影响起止时刻。``USE_TZ=True`` 下库中存 UTC 时刻，
+        读回为带偏移的 ISO 8601 字符串。
+        写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          title: 标题
+          maxLength: 200
+        description:
+          type: string
+          title: 描述
+        location:
+          type: string
+          title: 地点
+          maxLength: 200
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        all_day:
+          type: boolean
+          title: 是否全天
+        color:
+          $ref: '#/components/schemas/EventColorEnum'
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/TagSummary'
+          readOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+      required:
+      - created_at
+      - id
+      - tags
+      - title
+      - updated_at
+    EventColorEnum:
+      enum:
+      - '#1867C0'
+      - '#C2410C'
+      - '#217A46'
+      - '#8A5A00'
+      - '#BA1A1A'
+      type: string
+      description: |-
+        * `#1867C0` - #1867C0
+        * `#C2410C` - #C2410C
+        * `#217A46` - #217A46
+        * `#8A5A00` - #8A5A00
+        * `#BA1A1A` - #BA1A1A
+    EventSearchGroup:
+      type: object
+      description: 日程搜索结果分组。
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        total:
+          type: integer
+          description: 日程的完整匹配总数，不受 items 上限影响。
+      required:
+      - items
+      - total
     Login:
       type: object
       description: 登录请求体：用户名 + 密码。
       properties:
         username:
           type: string
+          title: 用户名
+          description: 登录使用的账号名。
           maxLength: 150
         password:
           type: string
+          title: 密码
+          description: 账号对应的密码。
           maxLength: 128
       required:
       - password
       - username
+    MiniCalendarDay:
+      type: object
+      description: 月历中单日的标记：是否有日程、是否有未完成待办到期。
+      properties:
+        date:
+          type: string
+          format: date
+          description: 该天的日期，格式 YYYY-MM-DD。
+        has_events:
+          type: boolean
+          description: 该天是否与任一日程相交。
+        has_due_todos:
+          type: boolean
+          description: 该天是否有未完成待办到期。
+      required:
+      - date
+      - has_due_todos
+      - has_events
+    PaginatedEventList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+    PaginatedStickyNoteList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/StickyNote'
+    PaginatedTagList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tag'
+    PaginatedTodoList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Todo'
+    PatchedEvent:
+      type: object
+      description: |-
+        日程读写序列化器。
+
+        结束时刻必须晚于开始时刻，违反时错误定位到 ``ends_at``。
+        全天事件的日历日边界由客户端按用户本地时区生成，并提交带偏移的 ISO 8601 时刻；
+        后端只原样保存时刻并校验起止先后，不按服务器时区二次规整，因此 ``all_day``
+        仅标记展示形态，不影响起止时刻。``USE_TZ=True`` 下库中存 UTC 时刻，
+        读回为带偏移的 ISO 8601 字符串。
+        写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          title: 标题
+          maxLength: 200
+        description:
+          type: string
+          title: 描述
+        location:
+          type: string
+          title: 地点
+          maxLength: 200
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        all_day:
+          type: boolean
+          title: 是否全天
+        color:
+          $ref: '#/components/schemas/EventColorEnum'
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/TagSummary'
+          readOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+    PatchedStickyNote:
+      type: object
+      description: |-
+        便签的读写序列化器。
+
+        写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组；
+        底色必须落在受控色板内，``position`` 与时间戳一律由服务端维护，
+        因此客户端即使传入也会被忽略。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          title: 标题
+          maxLength: 200
+        content:
+          type: string
+          title: 内容
+        color:
+          $ref: '#/components/schemas/StickyNoteColorEnum'
+        is_pinned:
+          type: boolean
+          title: 是否置顶
+        is_archived:
+          type: boolean
+          title: 是否归档
+        position:
+          type: integer
+          readOnly: true
+          title: 排序位置
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/TagSummary'
+          readOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+    PatchedTag:
+      type: object
+      description: |-
+        全局标签的读写序列化器。
+
+        名称唯一性只在当前用户范围内校验，跨用户可重名；
+        颜色必须落在受控色板内，非法取值返回中文字段错误。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 50
+        color:
+          $ref: '#/components/schemas/TagColorEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+    PatchedTodo:
+      type: object
+      description: |-
+        待办读写序列化器。
+
+        写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
+        ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
+        由服务端维护，客户端传入一律忽略。``rrule`` 非空即重复任务，此时 ``starts_at``
+        与 ``due_at`` 共同构成时间段；``rrule`` 为空即单次任务，只有 ``due_at``。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          title: 标题
+          maxLength: 200
+        description:
+          type: string
+          title: 描述
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+        priority:
+          $ref: '#/components/schemas/PriorityEnum'
+        due_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: 截止时间
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+        rrule:
+          type: string
+          maxLength: 500
+        position:
+          type: integer
+          readOnly: true
+          title: 排序位置
+        parent_id:
+          type: integer
+          nullable: true
+        source_sticky_note_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: 完成时间
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/TagSummary'
+          readOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+    PriorityEnum:
+      enum:
+      - low
+      - medium
+      - high
+      type: string
+      description: |-
+        * `low` - 低
+        * `medium` - 中
+        * `high` - 高
+    SearchResponse:
+      type: object
+      description: |-
+        全局搜索响应：便签、待办、日程各一个分组。
+
+        三个分组始终存在：未命中或未选中该类型时返回 ``items: []`` 与 ``total: 0``，
+        前端无需判断分组是否存在。
+      properties:
+        sticky_notes:
+          $ref: '#/components/schemas/StickyNoteSearchGroup'
+        todos:
+          $ref: '#/components/schemas/TodoSearchGroup'
+        events:
+          $ref: '#/components/schemas/EventSearchGroup'
+      required:
+      - events
+      - sticky_notes
+      - todos
+    StatusEnum:
+      enum:
+      - pending
+      - in_progress
+      - done
+      type: string
+      description: |-
+        * `pending` - 待处理
+        * `in_progress` - 进行中
+        * `done` - 已完成
+    StickyNote:
+      type: object
+      description: |-
+        便签的读写序列化器。
+
+        写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组；
+        底色必须落在受控色板内，``position`` 与时间戳一律由服务端维护，
+        因此客户端即使传入也会被忽略。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          title: 标题
+          maxLength: 200
+        content:
+          type: string
+          title: 内容
+        color:
+          $ref: '#/components/schemas/StickyNoteColorEnum'
+        is_pinned:
+          type: boolean
+          title: 是否置顶
+        is_archived:
+          type: boolean
+          title: 是否归档
+        position:
+          type: integer
+          readOnly: true
+          title: 排序位置
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/TagSummary'
+          readOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+      required:
+      - created_at
+      - id
+      - position
+      - tags
+      - updated_at
+    StickyNoteColorEnum:
+      enum:
+      - '#FFF0D9'
+      - '#EAF3FF'
+      - '#EAF5EC'
+      - '#F3F0ED'
+      type: string
+      description: |-
+        * `#FFF0D9` - #FFF0D9
+        * `#EAF3FF` - #EAF3FF
+        * `#EAF5EC` - #EAF5EC
+        * `#F3F0ED` - #F3F0ED
+    StickyNoteConvertToTodo:
+      type: object
+      description: |-
+        便签转待办的请求体。
+
+        三个字段均可选：缺省时沿用待办模型的默认状态与优先级，
+        截止时间按 ISO 8601 解析，非法取值返回中文字段错误。
+      properties:
+        due_at:
+          type: string
+          format: date-time
+        priority:
+          $ref: '#/components/schemas/PriorityEnum'
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+    StickyNoteConvertToTodoResult:
+      type: object
+      description: |-
+        便签转待办的响应体：原便签与新待办的完整序列化结果。
+
+        便于前端在同一个响应里刷新便签卡片状态并插入新待办，不必再发两次读请求。
+      properties:
+        sticky_note:
+          allOf:
+          - $ref: '#/components/schemas/StickyNote'
+          readOnly: true
+        todo:
+          allOf:
+          - $ref: '#/components/schemas/Todo'
+          readOnly: true
+      required:
+      - sticky_note
+      - todo
+    StickyNoteReorder:
+      type: object
+      description: 便签重排的请求体：``ordered_ids`` 为全量便签主键的有序列表。
+      properties:
+        ordered_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - ordered_ids
+    StickyNoteSearchGroup:
+      type: object
+      description: 便签搜索结果分组。
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StickyNote'
+        total:
+          type: integer
+          description: 便签的完整匹配总数，不受 items 上限影响。
+      required:
+      - items
+      - total
+    Tag:
+      type: object
+      description: |-
+        全局标签的读写序列化器。
+
+        名称唯一性只在当前用户范围内校验，跨用户可重名；
+        颜色必须落在受控色板内，非法取值返回中文字段错误。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          maxLength: 50
+        color:
+          $ref: '#/components/schemas/TagColorEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+      required:
+      - color
+      - created_at
+      - id
+      - name
+      - updated_at
+    TagColorEnum:
+      enum:
+      - '#C2410C'
+      - '#1867C0'
+      - '#217A46'
+      - '#8A5A00'
+      - '#BA1A1A'
+      - '#5E35B1'
+      - '#00838F'
+      - '#546E7A'
+      type: string
+      description: |-
+        * `#C2410C` - #C2410C
+        * `#1867C0` - #1867C0
+        * `#217A46` - #217A46
+        * `#8A5A00` - #8A5A00
+        * `#BA1A1A` - #BA1A1A
+        * `#5E35B1` - #5E35B1
+        * `#00838F` - #00838F
+        * `#546E7A` - #546E7A
+    TagSummary:
+      type: object
+      description: |-
+        标签摘要序列化器。
+
+        只暴露前端渲染标签胶囊所需的三个字段，挂在业务实体的读取结果里，
+        避免读接口把整个标签对象（含时间戳）一并返回。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+          title: 名称
+        color:
+          type: string
+          readOnly: true
+          title: 颜色
+      required:
+      - color
+      - id
+      - name
+    Todo:
+      type: object
+      description: |-
+        待办读写序列化器。
+
+        写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
+        ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
+        由服务端维护，客户端传入一律忽略。``rrule`` 非空即重复任务，此时 ``starts_at``
+        与 ``due_at`` 共同构成时间段；``rrule`` 为空即单次任务，只有 ``due_at``。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          title: 标题
+          maxLength: 200
+        description:
+          type: string
+          title: 描述
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+        priority:
+          $ref: '#/components/schemas/PriorityEnum'
+        due_at:
+          type: string
+          format: date-time
+          nullable: true
+          title: 截止时间
+        starts_at:
+          type: string
+          format: date-time
+          nullable: true
+        rrule:
+          type: string
+          maxLength: 500
+        position:
+          type: integer
+          readOnly: true
+          title: 排序位置
+        parent_id:
+          type: integer
+          nullable: true
+        source_sticky_note_id:
+          type: integer
+          readOnly: true
+          nullable: true
+        completed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+          title: 完成时间
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/TagSummary'
+          readOnly: true
+        tag_ids:
+          type: array
+          items:
+            type: integer
+            writeOnly: true
+          writeOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+      required:
+      - completed_at
+      - created_at
+      - id
+      - position
+      - source_sticky_note_id
+      - tags
+      - title
+      - updated_at
+    TodoMove:
+      type: object
+      description: 待办移动的请求体：目标状态与该状态列下全部待办主键的有序列表。
+      properties:
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+        ordered_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - ordered_ids
+      - status
+    TodoSearchGroup:
+      type: object
+      description: 待办搜索结果分组。
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Todo'
+        total:
+          type: integer
+          description: 待办的完整匹配总数，不受 items 上限影响。
+      required:
+      - items
+      - total
   securitySchemes:
-    cookieAuth:
-      type: apiKey
-      in: cookie
-      name: sessionid
     jwtAuth:
       type: http
       scheme: bearer

@@ -4,6 +4,12 @@ import type { RouteLocationNormalized } from 'vue-router'
 
 import { setAccessToken } from '@/api/token'
 import { authGuard } from '@/router/guard'
+beforeEach(() => {
+  void allure.epic('认证')
+  void allure.feature('router/guard')
+  void allure.layer('unit')
+  void allure.severity('critical')
+})
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
@@ -32,7 +38,7 @@ function createRoute(overrides: Partial<RouteLocationNormalized>): RouteLocation
   }
 }
 
-function runGuard(to: RouteLocationNormalized) {
+function runGuard(to: RouteLocationNormalized): ReturnType<typeof authGuard> {
   return authGuard(to, createRoute({ name: 'from' }), () => {
     // 守卫使用返回值式 API，next 仅占位。
   })

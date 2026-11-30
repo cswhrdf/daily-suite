@@ -48,6 +48,8 @@ INSTALLED_APPS = [
     # 前者由 django-celery-beat 提供 admin 可编辑的调度表，后者由 results 后端建表。
     "django_celery_beat",
     "django_celery_results",
+    # 本地应用：承载标签、便签、待办、日程等业务实体的应用。
+    "toolkit",
 ]
 
 MIDDLEWARE = [
@@ -55,6 +57,8 @@ MIDDLEWARE = [
     # Django 6 内置 CSP 中间件
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
+    # 按 Accept-Language 激活语言；必须位于 Session 之后、Common 之前。
+    "django.middleware.locale.LocaleMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
@@ -147,7 +151,18 @@ PASSWORD_HASHERS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/
 
-LANGUAGE_CODE = "en-us"
+# 默认语言为简体中文；其余语言由 LocaleMiddleware 依 Accept-Language 激活。
+LANGUAGE_CODE = "zh-hans"
+
+# 允许激活的语言（与 gettext 的 locale 标识一致）。
+LANGUAGES = [
+    ("zh-hans", "简体中文"),
+    ("en", "English"),
+]
+
+# 翻译文件目录：当前仅预留位置，尚未运行 makemessages 生成 .po/.mo，
+# 因此所有语言暂时都直接返回中文 msgid。
+LOCALE_PATHS = [BASE_DIR / "locale"]
 
 TIME_ZONE = "UTC"
 
@@ -224,12 +239,21 @@ REST_FRAMEWORK = {
         "rest_framework_simplejwt.authentication.JWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
+    # 全局默认要求登录：业务视图不逐个声明权限，匿名访问一律 401。
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    # 过滤链依次执行：先按字段精确过滤，再按 search 关键字模糊搜索，最后按 ordering 排序。
+    # SearchFilter 默认读取 DRF 的 SEARCH_PARAM（search），OrderingFilter 读取 ordering。
     "DEFAULT_FILTER_BACKENDS": [
         "django_filters.rest_framework.DjangoFilterBackend",
+        "rest_framework.filters.SearchFilter",
+        "rest_framework.filters.OrderingFilter",
     ],
+    # 列表接口统一按页码分页，响应结构固定为 count/next/previous/results；
+    # page_size 可在具体视图上通过 pagination_class 覆盖。
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "PAGE_SIZE": 20,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
@@ -271,4 +295,10 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "SCHEMA_PATH_PREFIX": "/api",
+    # API 以 JWT 为主：前端把 Access Token 放在 Authorization: Bearer <token> 请求头里，
+    # 安全方案名 jwtAuth 由 drf-spectacular 依据 simplejwt 的 JWTAuthentication 自动生成。
+    # Session 认证只保留给 admin 后台使用，不在 OpenAPI 中暴露 session cookie 安全方案，
+    # 因此这里把参与安全方案推导的认证类收窄为 JWTAuthentication（白名单方式），
+    # 而不是再额外声明全局 SECURITY，避免同一操作出现重复的 jwtAuth 条目。
+    "AUTHENTICATION_WHITELIST": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
 }

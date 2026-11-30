@@ -55,6 +55,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 首页聚合数据
+         * @description 返回基准日期的首页聚合数据。
+         *
+         *     时间区间统一用「时区内的半开区间」表达：
+         *     当天为 ``[当天 00:00, 次日 00:00)``，当月为 ``[当月 1 日 00:00, 次月 1 日 00:00)``，
+         *     相邻两天、相邻两月的边界值因此不会重复命中。
+         */
+        get: operations["dashboard_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/echo/": {
         parameters: {
             query?: never;
@@ -72,6 +96,408 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出日程
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        get: operations["events_list"];
+        put?: never;
+        /**
+         * 新建日程
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        post: operations["events_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取日程详情
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        get: operations["events_retrieve"];
+        /**
+         * 整体更新日程
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        put: operations["events_update"];
+        post?: never;
+        /**
+         * 删除日程
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        delete: operations["events_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * 局部更新日程
+         * @description 日程的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
+         *     列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
+         *     本期只提供 CRUD 与范围查询，不设自定义动作。
+         */
+        patch: operations["events_partial_update"];
+        trace?: never;
+    };
+    "/api/search/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 全局搜索
+         * @description 按关键字搜索当前用户的便签、待办与日程。
+         *
+         *     三个查询集在构造阶段都不访问数据库，只有被 ``types`` 选中的类型才会执行，
+         *     因此 ``types=todo`` 时其余两组的 ``items`` 与 ``total`` 恒为空值。
+         */
+        get: operations["search_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sticky-notes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出便签
+         * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+         *     列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+         */
+        get: operations["sticky_notes_list"];
+        put?: never;
+        /**
+         * 新建便签
+         * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+         *     列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+         */
+        post: operations["sticky_notes_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sticky-notes/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取便签详情
+         * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+         *     列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+         */
+        get: operations["sticky_notes_retrieve"];
+        /**
+         * 整体更新便签
+         * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+         *     列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+         */
+        put: operations["sticky_notes_update"];
+        post?: never;
+        /**
+         * 删除便签
+         * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+         *     列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+         */
+        delete: operations["sticky_notes_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * 局部更新便签
+         * @description 便签的增删改查视图集，附带整体重排与转待办两个动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人便签在取对象阶段即返回 404；
+         *     列表未显式指定归档条件时只返回未归档便签，归档分组需带 ``is_archived=true``。
+         */
+        patch: operations["sticky_notes_partial_update"];
+        trace?: never;
+    };
+    "/api/sticky-notes/{id}/convert-to-todo/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 便签转为待办
+         * @description 把便签复制成一条待办，便签本身保留。
+         *
+         *     ``due_at``/``priority``/``status`` 均可选，非法取值在写入前即返回 400；
+         *     便签的标签复制到待办上，来源便签写入 ``source_sticky_note`` 便于回查。
+         */
+        post: operations["sticky_notes_convert_to_todo_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sticky-notes/reorder/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 整体重排便签顺序
+         * @description 按 ``ordered_ids`` 的顺序整体重写当前用户未归档便签的 ``position``。
+         *
+         *     先把三类非法入参（重复 ID、数量不符、含他人 ID）全部校验完，再在单个事务里
+         *     写入，因此任一条校验失败都返回 400 且数据库中位置保持不变。
+         */
+        post: operations["sticky_notes_reorder_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tags/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出标签
+         * @description 全局标签的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+         *     不依赖额外的对象级权限类。
+         */
+        get: operations["tags_list"];
+        put?: never;
+        /**
+         * 新建标签
+         * @description 全局标签的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+         *     不依赖额外的对象级权限类。
+         */
+        post: operations["tags_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tags/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取标签详情
+         * @description 全局标签的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+         *     不依赖额外的对象级权限类。
+         */
+        get: operations["tags_retrieve"];
+        /**
+         * 整体更新标签
+         * @description 全局标签的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+         *     不依赖额外的对象级权限类。
+         */
+        put: operations["tags_update"];
+        post?: never;
+        /**
+         * 删除标签
+         * @description 全局标签的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+         *     不依赖额外的对象级权限类。
+         */
+        delete: operations["tags_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * 局部更新标签
+         * @description 全局标签的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
+         *     不依赖额外的对象级权限类。
+         */
+        patch: operations["tags_partial_update"];
+        trace?: never;
+    };
+    "/api/todos/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出待办
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+         */
+        get: operations["todos_list"];
+        put?: never;
+        /**
+         * 新建待办
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+         */
+        post: operations["todos_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/todos/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取待办详情
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+         */
+        get: operations["todos_retrieve"];
+        /**
+         * 整体更新待办
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+         */
+        put: operations["todos_update"];
+        post?: never;
+        /**
+         * 删除待办
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+         */
+        delete: operations["todos_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * 局部更新待办
+         * @description 待办的增删改查视图集，附带跨状态列的移动动作。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人待办在取对象阶段即返回 404；
+         *     ``position`` 是「状态 + 父任务」组内的手工顺序，新建时追加到对应组的末尾，
+         *     顶级任务（``parent`` 为空）与各父任务下的子任务分开排序。
+         */
+        patch: operations["todos_partial_update"];
+        trace?: never;
+    };
+    "/api/todos/{id}/move/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 移动待办到目标状态列
+         * @description 把待办移动到目标状态列，并按 ``ordered_ids`` 重写目标列的组内顺序。
+         *
+         *     排序范围是「目标状态 + 被移动待办的父任务」这一组：顶级任务与子任务
+         *     各自成组，互不要求对方的主键。所有校验在事务内完成后才写入：
+         *     ``ordered_ids`` 不得重复、必须全部属于当前用户，并且必须恰好是目标组
+         *     （含被移动的待办）的全部主键；任一条不满足都返回 400，且数据库不留任何改动。
+         */
+        post: operations["todos_move_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -80,14 +506,503 @@ export interface components {
         AccessToken: {
             readonly access: string;
         };
+        /**
+         * @description 首页聚合响应。
+         *
+         *     ``today_todos`` 是「当天到期」与「未完成且已逾期」的并集，按截止时间升序，
+         *     逾期项排在前面；``today_events`` 与 ``mini_calendar`` 的判定同样按时区的自然日
+         *     边界计算，因此客户端不必再做一次时区换算。
+         */
+        Dashboard: {
+            /**
+             * Format: date
+             * @description 本次统计实际使用的基准日期。
+             */
+            date: string;
+            today_todos: components["schemas"]["Todo"][];
+            today_events: components["schemas"]["Event"][];
+            recent_sticky_notes: components["schemas"]["StickyNote"][];
+            mini_calendar: components["schemas"]["MiniCalendarDay"][];
+        };
         /** @description 回显输入内容，用于验证 DRF 序列化器往返。 */
         Echo: {
             message: string;
         };
+        /**
+         * @description 日程读写序列化器。
+         *
+         *     结束时刻必须晚于开始时刻，违反时错误定位到 ``ends_at``。
+         *     全天事件的日历日边界由客户端按用户本地时区生成，并提交带偏移的 ISO 8601 时刻；
+         *     后端只原样保存时刻并校验起止先后，不按服务器时区二次规整，因此 ``all_day``
+         *     仅标记展示形态，不影响起止时刻。``USE_TZ=True`` 下库中存 UTC 时刻，
+         *     读回为带偏移的 ISO 8601 字符串。
+         *     写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组。
+         */
+        Event: {
+            readonly id: number;
+            /** 标题 */
+            title: string;
+            /** 描述 */
+            description?: string;
+            /** 地点 */
+            location?: string;
+            /** Format: date-time */
+            starts_at?: string;
+            /** Format: date-time */
+            ends_at?: string;
+            /** 是否全天 */
+            all_day?: boolean;
+            color?: components["schemas"]["EventColorEnum"];
+            readonly tags: components["schemas"]["TagSummary"][];
+            tag_ids?: number[];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+        };
+        /**
+         * @description * `#1867C0` - #1867C0
+         *     * `#C2410C` - #C2410C
+         *     * `#217A46` - #217A46
+         *     * `#8A5A00` - #8A5A00
+         *     * `#BA1A1A` - #BA1A1A
+         * @enum {string}
+         */
+        EventColorEnum: "#1867C0" | "#C2410C" | "#217A46" | "#8A5A00" | "#BA1A1A";
+        /** @description 日程搜索结果分组。 */
+        EventSearchGroup: {
+            items: components["schemas"]["Event"][];
+            /** @description 日程的完整匹配总数，不受 items 上限影响。 */
+            total: number;
+        };
         /** @description 登录请求体：用户名 + 密码。 */
         Login: {
+            /**
+             * 用户名
+             * @description 登录使用的账号名。
+             */
             username: string;
+            /**
+             * 密码
+             * @description 账号对应的密码。
+             */
             password: string;
+        };
+        /** @description 月历中单日的标记：是否有日程、是否有未完成待办到期。 */
+        MiniCalendarDay: {
+            /**
+             * Format: date
+             * @description 该天的日期，格式 YYYY-MM-DD。
+             */
+            date: string;
+            /** @description 该天是否与任一日程相交。 */
+            has_events: boolean;
+            /** @description 该天是否有未完成待办到期。 */
+            has_due_todos: boolean;
+        };
+        PaginatedEventList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["Event"][];
+        };
+        PaginatedStickyNoteList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["StickyNote"][];
+        };
+        PaginatedTagList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["Tag"][];
+        };
+        PaginatedTodoList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["Todo"][];
+        };
+        /**
+         * @description 日程读写序列化器。
+         *
+         *     结束时刻必须晚于开始时刻，违反时错误定位到 ``ends_at``。
+         *     全天事件的日历日边界由客户端按用户本地时区生成，并提交带偏移的 ISO 8601 时刻；
+         *     后端只原样保存时刻并校验起止先后，不按服务器时区二次规整，因此 ``all_day``
+         *     仅标记展示形态，不影响起止时刻。``USE_TZ=True`` 下库中存 UTC 时刻，
+         *     读回为带偏移的 ISO 8601 字符串。
+         *     写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组。
+         */
+        PatchedEvent: {
+            readonly id?: number;
+            /** 标题 */
+            title?: string;
+            /** 描述 */
+            description?: string;
+            /** 地点 */
+            location?: string;
+            /** Format: date-time */
+            starts_at?: string;
+            /** Format: date-time */
+            ends_at?: string;
+            /** 是否全天 */
+            all_day?: boolean;
+            color?: components["schemas"]["EventColorEnum"];
+            readonly tags?: components["schemas"]["TagSummary"][];
+            tag_ids?: number[];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at?: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at?: string;
+        };
+        /**
+         * @description 便签的读写序列化器。
+         *
+         *     写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组；
+         *     底色必须落在受控色板内，``position`` 与时间戳一律由服务端维护，
+         *     因此客户端即使传入也会被忽略。
+         */
+        PatchedStickyNote: {
+            readonly id?: number;
+            /** 标题 */
+            title?: string;
+            /** 内容 */
+            content?: string;
+            color?: components["schemas"]["StickyNoteColorEnum"];
+            /** 是否置顶 */
+            is_pinned?: boolean;
+            /** 是否归档 */
+            is_archived?: boolean;
+            /** 排序位置 */
+            readonly position?: number;
+            readonly tags?: components["schemas"]["TagSummary"][];
+            tag_ids?: number[];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at?: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at?: string;
+        };
+        /**
+         * @description 全局标签的读写序列化器。
+         *
+         *     名称唯一性只在当前用户范围内校验，跨用户可重名；
+         *     颜色必须落在受控色板内，非法取值返回中文字段错误。
+         */
+        PatchedTag: {
+            readonly id?: number;
+            name?: string;
+            color?: components["schemas"]["TagColorEnum"];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at?: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at?: string;
+        };
+        /**
+         * @description 待办读写序列化器。
+         *
+         *     写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
+         *     ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
+         *     由服务端维护，客户端传入一律忽略。``rrule`` 非空即重复任务，此时 ``starts_at``
+         *     与 ``due_at`` 共同构成时间段；``rrule`` 为空即单次任务，只有 ``due_at``。
+         */
+        PatchedTodo: {
+            readonly id?: number;
+            /** 标题 */
+            title?: string;
+            /** 描述 */
+            description?: string;
+            status?: components["schemas"]["StatusEnum"];
+            priority?: components["schemas"]["PriorityEnum"];
+            /**
+             * 截止时间
+             * Format: date-time
+             */
+            due_at?: string | null;
+            /** Format: date-time */
+            starts_at?: string | null;
+            rrule?: string;
+            /** 排序位置 */
+            readonly position?: number;
+            parent_id?: number | null;
+            readonly source_sticky_note_id?: number | null;
+            /**
+             * 完成时间
+             * Format: date-time
+             */
+            readonly completed_at?: string | null;
+            readonly tags?: components["schemas"]["TagSummary"][];
+            tag_ids?: number[];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at?: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at?: string;
+        };
+        /**
+         * @description * `low` - 低
+         *     * `medium` - 中
+         *     * `high` - 高
+         * @enum {string}
+         */
+        PriorityEnum: "low" | "medium" | "high";
+        /**
+         * @description 全局搜索响应：便签、待办、日程各一个分组。
+         *
+         *     三个分组始终存在：未命中或未选中该类型时返回 ``items: []`` 与 ``total: 0``，
+         *     前端无需判断分组是否存在。
+         */
+        SearchResponse: {
+            sticky_notes: components["schemas"]["StickyNoteSearchGroup"];
+            todos: components["schemas"]["TodoSearchGroup"];
+            events: components["schemas"]["EventSearchGroup"];
+        };
+        /**
+         * @description * `pending` - 待处理
+         *     * `in_progress` - 进行中
+         *     * `done` - 已完成
+         * @enum {string}
+         */
+        StatusEnum: "pending" | "in_progress" | "done";
+        /**
+         * @description 便签的读写序列化器。
+         *
+         *     写操作接收 ``tag_ids`` 主键列表，读操作返回 ``tags`` 摘要数组；
+         *     底色必须落在受控色板内，``position`` 与时间戳一律由服务端维护，
+         *     因此客户端即使传入也会被忽略。
+         */
+        StickyNote: {
+            readonly id: number;
+            /** 标题 */
+            title?: string;
+            /** 内容 */
+            content?: string;
+            color?: components["schemas"]["StickyNoteColorEnum"];
+            /** 是否置顶 */
+            is_pinned?: boolean;
+            /** 是否归档 */
+            is_archived?: boolean;
+            /** 排序位置 */
+            readonly position: number;
+            readonly tags: components["schemas"]["TagSummary"][];
+            tag_ids?: number[];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+        };
+        /**
+         * @description * `#FFF0D9` - #FFF0D9
+         *     * `#EAF3FF` - #EAF3FF
+         *     * `#EAF5EC` - #EAF5EC
+         *     * `#F3F0ED` - #F3F0ED
+         * @enum {string}
+         */
+        StickyNoteColorEnum: "#FFF0D9" | "#EAF3FF" | "#EAF5EC" | "#F3F0ED";
+        /**
+         * @description 便签转待办的请求体。
+         *
+         *     三个字段均可选：缺省时沿用待办模型的默认状态与优先级，
+         *     截止时间按 ISO 8601 解析，非法取值返回中文字段错误。
+         */
+        StickyNoteConvertToTodo: {
+            /** Format: date-time */
+            due_at?: string;
+            priority?: components["schemas"]["PriorityEnum"];
+            status?: components["schemas"]["StatusEnum"];
+        };
+        /**
+         * @description 便签转待办的响应体：原便签与新待办的完整序列化结果。
+         *
+         *     便于前端在同一个响应里刷新便签卡片状态并插入新待办，不必再发两次读请求。
+         */
+        StickyNoteConvertToTodoResult: {
+            readonly sticky_note: components["schemas"]["StickyNote"];
+            readonly todo: components["schemas"]["Todo"];
+        };
+        /** @description 便签重排的请求体：``ordered_ids`` 为全量便签主键的有序列表。 */
+        StickyNoteReorder: {
+            ordered_ids: number[];
+        };
+        /** @description 便签搜索结果分组。 */
+        StickyNoteSearchGroup: {
+            items: components["schemas"]["StickyNote"][];
+            /** @description 便签的完整匹配总数，不受 items 上限影响。 */
+            total: number;
+        };
+        /**
+         * @description 全局标签的读写序列化器。
+         *
+         *     名称唯一性只在当前用户范围内校验，跨用户可重名；
+         *     颜色必须落在受控色板内，非法取值返回中文字段错误。
+         */
+        Tag: {
+            readonly id: number;
+            name: string;
+            color: components["schemas"]["TagColorEnum"];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+        };
+        /**
+         * @description * `#C2410C` - #C2410C
+         *     * `#1867C0` - #1867C0
+         *     * `#217A46` - #217A46
+         *     * `#8A5A00` - #8A5A00
+         *     * `#BA1A1A` - #BA1A1A
+         *     * `#5E35B1` - #5E35B1
+         *     * `#00838F` - #00838F
+         *     * `#546E7A` - #546E7A
+         * @enum {string}
+         */
+        TagColorEnum: "#C2410C" | "#1867C0" | "#217A46" | "#8A5A00" | "#BA1A1A" | "#5E35B1" | "#00838F" | "#546E7A";
+        /**
+         * @description 标签摘要序列化器。
+         *
+         *     只暴露前端渲染标签胶囊所需的三个字段，挂在业务实体的读取结果里，
+         *     避免读接口把整个标签对象（含时间戳）一并返回。
+         */
+        TagSummary: {
+            readonly id: number;
+            /** 名称 */
+            readonly name: string;
+            /** 颜色 */
+            readonly color: string;
+        };
+        /**
+         * @description 待办读写序列化器。
+         *
+         *     写操作接收 ``tag_ids`` 主键列表与 ``parent_id`` 父任务主键，读操作返回
+         *     ``tags`` 摘要数组与 ``parent_id``；``position``、来源便签、完成时间与时间戳
+         *     由服务端维护，客户端传入一律忽略。``rrule`` 非空即重复任务，此时 ``starts_at``
+         *     与 ``due_at`` 共同构成时间段；``rrule`` 为空即单次任务，只有 ``due_at``。
+         */
+        Todo: {
+            readonly id: number;
+            /** 标题 */
+            title: string;
+            /** 描述 */
+            description?: string;
+            status?: components["schemas"]["StatusEnum"];
+            priority?: components["schemas"]["PriorityEnum"];
+            /**
+             * 截止时间
+             * Format: date-time
+             */
+            due_at?: string | null;
+            /** Format: date-time */
+            starts_at?: string | null;
+            rrule?: string;
+            /** 排序位置 */
+            readonly position: number;
+            parent_id?: number | null;
+            readonly source_sticky_note_id: number | null;
+            /**
+             * 完成时间
+             * Format: date-time
+             */
+            readonly completed_at: string | null;
+            readonly tags: components["schemas"]["TagSummary"][];
+            tag_ids?: number[];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+        };
+        /** @description 待办移动的请求体：目标状态与该状态列下全部待办主键的有序列表。 */
+        TodoMove: {
+            status: components["schemas"]["StatusEnum"];
+            ordered_ids: number[];
+        };
+        /** @description 待办搜索结果分组。 */
+        TodoSearchGroup: {
+            items: components["schemas"]["Todo"][];
+            /** @description 待办的完整匹配总数，不受 items 上限影响。 */
+            total: number;
         };
     };
     responses: never;
@@ -160,6 +1075,31 @@ export interface operations {
             };
         };
     };
+    dashboard_retrieve: {
+        parameters: {
+            query?: {
+                /** @description 统计基准日期，格式 YYYY-MM-DD，缺省为时区内的当天。 */
+                date?: string;
+                /** @description IANA 时区名（如 Asia/Shanghai），缺省为服务器配置的时区。 */
+                timezone?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 首页聚合数据 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
+                };
+            };
+        };
+    };
     echo_create: {
         parameters: {
             query?: never;
@@ -181,6 +1121,754 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Echo"];
+                };
+            };
+        };
+    };
+    events_list: {
+        parameters: {
+            query?: {
+                end?: string;
+                /** @description 用于排序结果的字段。 */
+                ordering?: string;
+                /** @description 分页结果集中的页码。 */
+                page?: number;
+                /** @description 搜索关键词。 */
+                search?: string;
+                start?: string;
+                tag?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页返回当前用户的日程列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedEventList"];
+                };
+            };
+        };
+    };
+    events_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Event"];
+                "application/x-www-form-urlencoded": components["schemas"]["Event"];
+                "multipart/form-data": components["schemas"]["Event"];
+            };
+        };
+        responses: {
+            /** @description 返回新建的日程。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+        };
+    };
+    events_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 日程 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回指定日程。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+        };
+    };
+    events_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 日程 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Event"];
+                "application/x-www-form-urlencoded": components["schemas"]["Event"];
+                "multipart/form-data": components["schemas"]["Event"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的日程。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+        };
+    };
+    events_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 日程 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 日程已删除，日历中的对应标记随之移除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    events_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 日程 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedEvent"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedEvent"];
+                "multipart/form-data": components["schemas"]["PatchedEvent"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的日程。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Event"];
+                };
+            };
+        };
+    };
+    search_retrieve: {
+        parameters: {
+            query: {
+                /** @description 搜索关键字，至少 2 个字符，在各类记录的主要文本字段上模糊匹配。 */
+                q: string;
+                /** @description 限定搜索类型，逗号分隔或重复传参均可，可选 sticky_note、todo、event；缺省时三类全部搜索。 */
+                types?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 全局搜索结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+        };
+    };
+    sticky_notes_list: {
+        parameters: {
+            query?: {
+                is_archived?: boolean;
+                /** @description 用于排序结果的字段。 */
+                ordering?: string;
+                /** @description 分页结果集中的页码。 */
+                page?: number;
+                /** @description 搜索关键词。 */
+                search?: string;
+                tag?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页返回当前用户的便签列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedStickyNoteList"];
+                };
+            };
+        };
+    };
+    sticky_notes_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StickyNote"];
+                "application/x-www-form-urlencoded": components["schemas"]["StickyNote"];
+                "multipart/form-data": components["schemas"]["StickyNote"];
+            };
+        };
+        responses: {
+            /** @description 返回新建的便签。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StickyNote"];
+                };
+            };
+        };
+    };
+    sticky_notes_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 便签 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回指定便签。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StickyNote"];
+                };
+            };
+        };
+    };
+    sticky_notes_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 便签 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StickyNote"];
+                "application/x-www-form-urlencoded": components["schemas"]["StickyNote"];
+                "multipart/form-data": components["schemas"]["StickyNote"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的便签。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StickyNote"];
+                };
+            };
+        };
+    };
+    sticky_notes_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 便签 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 便签已删除，关联标签与来源记录的引用不受影响。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sticky_notes_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 便签 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedStickyNote"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedStickyNote"];
+                "multipart/form-data": components["schemas"]["PatchedStickyNote"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的便签。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StickyNote"];
+                };
+            };
+        };
+    };
+    sticky_notes_convert_to_todo_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 便签 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StickyNoteConvertToTodo"];
+                "application/x-www-form-urlencoded": components["schemas"]["StickyNoteConvertToTodo"];
+                "multipart/form-data": components["schemas"]["StickyNoteConvertToTodo"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的便签与新建的待办。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StickyNoteConvertToTodoResult"];
+                };
+            };
+        };
+    };
+    sticky_notes_reorder_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StickyNoteReorder"];
+                "application/x-www-form-urlencoded": components["schemas"]["StickyNoteReorder"];
+                "multipart/form-data": components["schemas"]["StickyNoteReorder"];
+            };
+        };
+        responses: {
+            /** @description 返回重排后的便签列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedStickyNoteList"];
+                };
+            };
+        };
+    };
+    tags_list: {
+        parameters: {
+            query?: {
+                /** @description 用于排序结果的字段。 */
+                ordering?: string;
+                /** @description 分页结果集中的页码。 */
+                page?: number;
+                /** @description 搜索关键词。 */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页返回当前用户的标签列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedTagList"];
+                };
+            };
+        };
+    };
+    tags_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Tag"];
+                "application/x-www-form-urlencoded": components["schemas"]["Tag"];
+                "multipart/form-data": components["schemas"]["Tag"];
+            };
+        };
+        responses: {
+            /** @description 返回新建的标签。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+        };
+    };
+    tags_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 标签 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回指定标签。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+        };
+    };
+    tags_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 标签 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Tag"];
+                "application/x-www-form-urlencoded": components["schemas"]["Tag"];
+                "multipart/form-data": components["schemas"]["Tag"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的标签。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+        };
+    };
+    tags_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 标签 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 标签已删除，关联的便签、待办、日程不受影响。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    tags_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 标签 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedTag"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedTag"];
+                "multipart/form-data": components["schemas"]["PatchedTag"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的标签。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Tag"];
+                };
+            };
+        };
+    };
+    todos_list: {
+        parameters: {
+            query?: {
+                due_after?: string;
+                due_before?: string;
+                /**
+                 * @description * `today` - today
+                 *     * `week` - week
+                 *     * `inbox` - inbox
+                 *     * `later` - later
+                 */
+                group?: "inbox" | "later" | "today" | "week";
+                /** @description 用于排序结果的字段。 */
+                ordering?: string;
+                overdue?: boolean;
+                /** @description 分页结果集中的页码。 */
+                page?: number;
+                parent_id?: number;
+                priority?: string;
+                /** @description 搜索关键词。 */
+                search?: string;
+                status?: string;
+                tag?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页返回当前用户的待办列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedTodoList"];
+                };
+            };
+        };
+    };
+    todos_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Todo"];
+                "application/x-www-form-urlencoded": components["schemas"]["Todo"];
+                "multipart/form-data": components["schemas"]["Todo"];
+            };
+        };
+        responses: {
+            /** @description 返回新建的待办。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Todo"];
+                };
+            };
+        };
+    };
+    todos_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 待办 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回指定待办。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Todo"];
+                };
+            };
+        };
+    };
+    todos_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 待办 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Todo"];
+                "application/x-www-form-urlencoded": components["schemas"]["Todo"];
+                "multipart/form-data": components["schemas"]["Todo"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的待办。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Todo"];
+                };
+            };
+        };
+    };
+    todos_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 待办 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 待办已删除，其子任务的指向上级引用随之解除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    todos_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 待办 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedTodo"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedTodo"];
+                "multipart/form-data": components["schemas"]["PatchedTodo"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的待办。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Todo"];
+                };
+            };
+        };
+    };
+    todos_move_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 待办 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TodoMove"];
+                "application/x-www-form-urlencoded": components["schemas"]["TodoMove"];
+                "multipart/form-data": components["schemas"]["TodoMove"];
+            };
+        };
+        responses: {
+            /** @description 返回移动后的目标列待办列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedTodoList"];
                 };
             };
         };

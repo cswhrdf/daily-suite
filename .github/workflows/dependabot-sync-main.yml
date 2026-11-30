@@ -1,0 +1,130 @@
+# =============================================================================
+# Dependabot 聚合分支定期同步回 main
+#
+# 背景：
+#   dependabot.yml 中三个 update 块的定期更新 PR 都指向 bugfix/secrets，
+#   由 dependabot-auto-approve.yml 自动 approve + auto-merge 先合入该聚合分支；
+#   本 workflow 负责在「攒齐」后把整个聚合分支一次性 squash 合并回 main。
+#
+# 判定「攒齐」：
+#   base=bugfix/secrets 且作者为 dependabot[bot] 的打开 PR 数量为 0，
+#   说明本轮的依赖更新已全部合入聚合分支。
+#
+# 幂等与容错：
+#   - 同步 PR 已存在则复用，不重复创建；
+#   - 用 compare API 的 ahead_by 判定差异，聚合分支不存在时按 0 处理，不让 job 变红；
+#   - --auto 让 GitHub 等全部 required checks 通过后才真正 squash 合并；冲突或检查
+#     未配置时保持等待/跳过，不影响下一次定时运行。
+#
+# 说明：
+#   - 本 workflow 不 checkout 代码，gh 无法从 git remote 推断仓库，
+#     因此所有 gh 命令统一带 --repo "$GITHUB_REPOSITORY"；
+#   - 依赖 GitHub CLI（gh，ubuntu runner 内置）；
+#   - 仓库需在 Settings → General 中允许 auto-merge，否则 gh pr merge --auto 会失败
+#     （已做容错，不会让 job 变红）。
+# =============================================================================
+name: Dependabot 同步至 main
+
+on:
+  schedule:
+    # 每周三 05:00 UTC：Dependabot 周一更新后，给评分不足自动合并阈值的 PR 留出人工审核时间，再行同步。
+    - cron: '0 5 * * 3'
+  workflow_dispatch:
+  # 同步 PR 合并后触发：重建被 auto-delete 删除的聚合分支。
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync:
+    name: 聚合分支攒齐后 squash 合并回 main
+    # 仅定时与手动触发时运行，避免 pull_request 事件误跑同步逻辑。
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 确保聚合分支存在（不存在则从 main 重建）
+        id: ensure-branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/refs/heads/bugfix/secrets" --jq '.ref' >/dev/null 2>&1; then
+            echo "聚合分支已存在，跳过重建。"
+          else
+            MAIN_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref=refs/heads/bugfix/secrets \
+              -f sha="$MAIN_SHA" \
+              || echo "聚合分支创建失败（跳过，留待下次同步）。"
+          fi
+
+      - name: 检查聚合分支上是否仍有打开的 Dependabot PR
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PENDING=$(gh pr list --repo "$GITHUB_REPOSITORY" --base bugfix/secrets \
+            --state open --author dependabot[bot] --json number --jq 'length')
+          echo "聚合分支上待合并的 Dependabot PR 数量：$PENDING"
+          echo "pending=$PENDING" >> "$GITHUB_OUTPUT"
+
+      - name: 检查聚合分支相对 main 是否有待合并提交
+        id: diff
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 聚合分支不存在时 compare API 返回非零，按无差异处理，避免 job 变红。
+          AHEAD=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...bugfix/secrets" \
+            --jq '.ahead_by // 0' || echo 0)
+          echo "bugfix/secrets 领先 main 的提交数：$AHEAD"
+          echo "ahead=$AHEAD" >> "$GITHUB_OUTPUT"
+
+      - name: 创建或复用聚合分支到 main 的同步 PR
+        if: ${{ steps.gate.outputs.pending == '0' && steps.diff.outputs.ahead != '0' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          EXISTING=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main \
+            --head bugfix/secrets --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            echo "已存在同步 PR #$EXISTING，复用。"
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head bugfix/secrets \
+              --title "chore(deps): 将 bugfix/secrets 的聚合依赖更新同步至 main" \
+              --body "Dependabot 定期更新已在 bugfix/secrets 上全部合入，现整体 squash 合并回 main。"
+          fi
+
+      - name: 批准并开启同步 PR 的自动 squash 合并
+        if: ${{ steps.gate.outputs.pending == '0' && steps.diff.outputs.ahead != '0' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main \
+            --head bugfix/secrets --state open --json number --jq '.[0].number // empty')
+          [ -n "$PR" ] || { echo "未找到同步 PR，跳过。"; exit 0; }
+          gh pr review --approve "$PR" --repo "$GITHUB_REPOSITORY" \
+            || echo "已批准或无法批准（跳过）"
+          # --auto 让 GitHub 等 required checks 全绿后再 squash 合并；冲突或检查
+          # 未配置时保持等待/跳过，不影响下次定时运行。
+          gh pr merge "$PR" --auto --squash --repo "$GITHUB_REPOSITORY" \
+            || echo "自动合并已开启或条件未满足（跳过）"
+
+  recreate:
+    name: 同步 PR 合并后重建聚合分支
+    # 只处理 head 为聚合分支且已合并的 PR；Dependabot 定期更新 PR（head 为 dependabot/...）会被过滤。
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'bugfix/secrets' && github.event.pull_request.merged == true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: 从 main 最新状态重建 bugfix/secrets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          MAIN_SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha')
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref=refs/heads/bugfix/secrets \
+            -f sha="$MAIN_SHA" \
+            || echo "聚合分支已存在或创建失败（跳过）。"

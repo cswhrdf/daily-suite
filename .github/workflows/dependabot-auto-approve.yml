@@ -37,7 +37,10 @@ name: Dependabot Auto Approve
 
 on:
   pull_request:
-    branches: [main]
+    # pull_request 的 branches 过滤按 PR 的 base 分支匹配：定期更新 PR 的 base
+    # 已改为 bugfix/secrets，故必须一并监听，否则不会触发自动 approve/merge；
+    # main 仍在列表内，保证直接指向 main 的 security updates PR 照旧被处理。
+    branches: [main, bugfix/secrets]
 
 permissions:
   contents: write

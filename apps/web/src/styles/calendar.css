@@ -1,0 +1,263 @@
+.calendar-surface {
+  --fc-border-color: rgb(var(--v-theme-outline));
+  --fc-page-bg-color: rgb(var(--v-theme-surface));
+  --fc-neutral-bg-color: rgb(var(--v-theme-surface-variant));
+  --fc-neutral-text-color: rgb(var(--v-theme-on-surface-variant));
+  --fc-today-bg-color: color-mix(in srgb, rgb(var(--v-theme-primary)) 9%, transparent);
+  --fc-highlight-color: color-mix(in srgb, rgb(var(--v-theme-primary)) 14%, transparent);
+  --fc-now-indicator-color: rgb(var(--v-theme-primary));
+  --fc-event-bg-color: transparent;
+  --fc-event-border-color: transparent;
+  --fc-event-text-color: rgb(var(--v-theme-on-surface));
+  --fc-list-event-hover-bg-color: rgb(var(--v-theme-surface-variant));
+  --fc-small-font-size: 0.75rem;
+
+  overflow: hidden;
+  color: rgb(var(--v-theme-on-surface));
+  background: rgb(var(--v-theme-surface));
+  border: 1px solid rgb(var(--v-theme-outline));
+  border-radius: 14px;
+}
+
+.calendar-surface .fc {
+  border-radius: inherit;
+}
+
+.calendar-surface .fc .fc-scrollgrid {
+  border-inline-start: 0;
+  border-block-start: 0;
+}
+
+/* 月视图弹窗挂在网格外层，放开表面裁剪并仅对网格保留圆角。 */
+.calendar-month-surface {
+  overflow: visible;
+}
+
+.calendar-month-surface .fc .fc-scrollgrid {
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.calendar-surface .fc .fc-col-header-cell {
+  padding-block: 12px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  background: rgb(var(--v-theme-surface-variant));
+}
+
+.calendar-surface .fc .fc-col-header-cell-cushion,
+.calendar-surface .fc .fc-daygrid-day-number,
+.calendar-surface .fc .fc-timegrid-slot-label-cushion {
+  color: rgb(var(--v-theme-on-surface-variant));
+  text-decoration: none;
+}
+
+.calendar-surface .fc .fc-daygrid-day-number {
+  padding: 12px;
+  font-size: 0.875rem;
+}
+
+/* 非本月日期保留弱化层次，但不用透明度衰减，以免文字对比度低于 WCAG AA。 */
+.calendar-surface .fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-top {
+  opacity: 1;
+}
+
+.calendar-surface .fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-number {
+  color: color-mix(in srgb, rgb(var(--v-theme-on-surface)) 65%, rgb(var(--v-theme-surface)));
+}
+
+.calendar-surface .fc .fc-daygrid-day.fc-day-today .fc-daygrid-day-number {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  margin: 7px;
+  color: rgb(var(--v-theme-on-primary));
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgb(var(--v-theme-primary));
+  border-radius: 50%;
+}
+
+.calendar-surface .fc .fc-daygrid-event {
+  padding: 0;
+  margin-block: 2px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+
+.calendar-surface .fc .fc-timegrid-event {
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+.calendar-surface .fc .fc-event-main {
+  height: 100%;
+}
+
+.calendar-surface .fc .fc-highlight {
+  border-radius: 4px;
+}
+
+.calendar-month-surface-mobile .fc .fc-daygrid-day-number {
+  padding: 8px;
+}
+
+.calendar-item-block {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 24px;
+  padding: 3px 7px;
+  overflow: hidden;
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 0.7rem;
+  line-height: 1.35;
+  border-inline-start: 3px solid transparent;
+  border-radius: 6px;
+}
+
+.calendar-time-surface .fc-timegrid-event .calendar-item-block {
+  align-items: flex-start;
+  height: 100%;
+  min-height: 0;
+}
+
+.calendar-item-block-event {
+  background: color-mix(in srgb, rgb(var(--v-theme-info)) 12%, rgb(var(--v-theme-surface)));
+  border-inline-start-color: rgb(var(--v-theme-secondary));
+}
+
+.calendar-item-block-todo {
+  background: color-mix(in srgb, rgb(var(--v-theme-secondary)) 11%, rgb(var(--v-theme-surface)));
+  border-inline-start-color: rgb(var(--v-theme-primary));
+}
+
+/* Vuetify 暗色主题根类名是第三方固定契约。 */
+/* stylelint-disable-next-line selector-class-pattern */
+.v-theme--dark .calendar-item-block-todo {
+  background: color-mix(in srgb, rgb(var(--v-theme-primary)) 11%, rgb(var(--v-theme-surface)));
+}
+
+.calendar-item-block-overdue {
+  color: rgb(var(--v-theme-error));
+  background: color-mix(in srgb, rgb(var(--v-theme-error)) 11%, rgb(var(--v-theme-surface)));
+  border-inline-start-color: rgb(var(--v-theme-error));
+}
+
+.calendar-item-block-completed {
+  color: rgb(var(--v-theme-on-surface-variant));
+  background: rgb(var(--v-theme-surface-variant));
+  border-inline-start-color: rgb(var(--v-theme-success));
+}
+
+.calendar-item-block-icon {
+  flex: 0 0 auto;
+  color: rgb(var(--v-theme-secondary));
+}
+
+.calendar-item-block-todo .calendar-item-block-icon {
+  color: rgb(var(--v-theme-primary));
+}
+
+.calendar-item-block-overdue .calendar-item-block-icon {
+  color: rgb(var(--v-theme-error));
+}
+
+.calendar-item-block-completed .calendar-item-block-icon {
+  color: rgb(var(--v-theme-success));
+}
+
+.calendar-item-block-body {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 3px;
+  min-width: 0;
+}
+
+.calendar-item-block-title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-time-surface .fc-timegrid-event .calendar-item-block-title {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.calendar-item-block-completed .calendar-item-block-title {
+  text-decoration: line-through;
+}
+
+.calendar-item-block-inline-time {
+  flex: 0 0 auto;
+  order: -1;
+  color: rgb(var(--v-theme-on-surface-variant));
+  font-size: 0.65rem;
+  white-space: nowrap;
+}
+
+.calendar-item-block-compact {
+  justify-content: center;
+  width: 17px;
+  min-height: 17px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+}
+
+.calendar-item-block-compact .calendar-item-block-body,
+.calendar-item-block-compact .calendar-item-block-inline-time {
+  display: none;
+}
+
+.calendar-item-block-compact .calendar-item-block-icon {
+  width: 12px;
+  height: 12px;
+  font-size: 12px;
+}
+
+.calendar-item-block-meta {
+  display: block;
+  min-height: 72px;
+  padding: 12px 14px;
+  font-size: 0.875rem;
+}
+
+.calendar-item-block-meta .calendar-item-block-icon {
+  display: none;
+}
+
+.calendar-item-block-meta .calendar-item-block-body {
+  display: grid;
+  gap: 5px;
+}
+
+.calendar-item-block-meta .calendar-item-block-title {
+  font-size: 0.95rem;
+  white-space: normal;
+}
+
+.calendar-item-block-kind {
+  color: rgb(var(--v-theme-on-surface-variant));
+  font-size: 0.7rem;
+}
+
+.calendar-item-block-time {
+  color: rgb(var(--v-theme-on-surface-variant));
+  font-size: 0.7rem;
+  line-height: 1.5;
+}

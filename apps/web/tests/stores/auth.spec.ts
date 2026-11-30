@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getAccessToken, setAccessToken } from '@/api/token'
 import { useAuthStore } from '@/stores/auth'
+beforeEach(() => {
+  void allure.epic('认证')
+  void allure.feature('stores/auth')
+  void allure.layer('unit')
+  void allure.severity('critical')
+})
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),

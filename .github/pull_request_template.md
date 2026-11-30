@@ -38,7 +38,7 @@ Closes #
 
 - [ ] `uv run ruff check .`
 - [ ] `uv run mypy`
-- [ ] `uv run pytest`（覆盖率 100%，含分支）
+- [ ] `uv run pytest --cov=config --cov=toolkit --cov-fail-under=100`（覆盖率 100%，含分支）
 - [ ] `uv run deptry .`
 
 前端（仓库根）：

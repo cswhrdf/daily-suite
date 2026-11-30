@@ -1,0 +1,118 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import { isAppLocale, toVuetifyLocale } from '@/i18n'
+import en from '@/i18n/locales/en'
+import zhCN from '@/i18n/locales/zh-CN'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('i18n')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
+
+describe('i18n locale 映射', () => {
+  it('支持应用语言并将未知语言回退到简体中文', () => {
+    expect(isAppLocale('zh-CN')).toBe(true)
+    expect(isAppLocale('unknown')).toBe(false)
+    expect(toVuetifyLocale('en')).toBe('en')
+    expect(toVuetifyLocale('unknown')).toBe('zh-Hans')
+  })
+
+  it('折叠多选通用文案在中英文中保持键名一致', () => {
+    expect(Object.keys(en.common.collapsedChips)).toEqual(Object.keys(zhCN.common.collapsedChips))
+    expect(zhCN.common.collapsedChips).toEqual({
+      moreSelected: '另有 {count} 个已选',
+      separator: '、',
+    })
+    expect(en.common.collapsedChips).toEqual({
+      moreSelected: '{count} more selected',
+      separator: ', ',
+    })
+  })
+
+  it('为中英文提供键名一致的全部颜色名称', () => {
+    expect(zhCN.colors).toEqual({
+      orange: '橙色',
+      blue: '蓝色',
+      green: '绿色',
+      yellow: '黄色',
+      red: '红色',
+      purple: '紫色',
+      cyan: '青色',
+      gray: '灰色',
+      warmYellow: '暖黄',
+      lightBlue: '浅蓝',
+      lightGreen: '浅绿',
+      neutralGray: '中性灰',
+    })
+    expect(en.colors).toEqual({
+      orange: 'Orange',
+      blue: 'Blue',
+      green: 'Green',
+      yellow: 'Yellow',
+      red: 'Red',
+      purple: 'Purple',
+      cyan: 'Cyan',
+      gray: 'Gray',
+      warmYellow: 'Warm yellow',
+      lightBlue: 'Light blue',
+      lightGreen: 'Light green',
+      neutralGray: 'Neutral gray',
+    })
+    expect(Object.keys(en.colors)).toEqual(Object.keys(zhCN.colors))
+  })
+
+  it('增量加载与回到顶部文案在中英文中保持键名一致', () => {
+    expect(Object.keys(en.todos.load)).toEqual(Object.keys(zhCN.todos.load))
+    expect(zhCN.todos.load.complete).toBe('已加载全部待办')
+    expect(en.todos.load.complete).toBe('All to-dos loaded')
+    expect(Object.keys(en.stickyNotes.load)).toEqual(Object.keys(zhCN.stickyNotes.load))
+    expect(zhCN.stickyNotes.load).toEqual({ more: '加载更多', complete: '已加载全部便签' })
+    expect(en.stickyNotes.load).toEqual({ more: 'Load more', complete: 'All notes loaded' })
+    expect(zhCN.state.backToTop).toBe('回到顶部')
+    expect(en.state.backToTop).toBe('Back to top')
+  })
+
+  it('便签抽屉与已移除页面文案在中英文中保持同步', () => {
+    expect(Object.keys(en.stickyNotes.drawer)).toEqual(Object.keys(zhCN.stickyNotes.drawer))
+    expect(zhCN.stickyNotes.drawer).toEqual({
+      title: '便签',
+      close: '关闭便签抽屉',
+      create: '新建便签',
+      listLabel: '便签卡片列表',
+    })
+    expect(en.stickyNotes.drawer.create).toBe('New note')
+    expect('page' in zhCN.stickyNotes).toBe(false)
+    expect('page' in en.stickyNotes).toBe(false)
+    expect('notes' in zhCN.home).toBe(false)
+    expect('notes' in en.home).toBe(false)
+  })
+
+  it('重复任务文案在中英文中保持键名一致', () => {
+    expect(Object.keys(en.todos.recurrence)).toEqual(Object.keys(zhCN.todos.recurrence))
+    expect(Object.keys(en.todos.recurrence.weekday)).toEqual(
+      Object.keys(zhCN.todos.recurrence.weekday),
+    )
+    expect(zhCN.todos.recurrence.timeHint).toBe('重复任务按时间段重复，日期由频率决定。')
+    expect(en.todos.recurrence.timeHint).toBe(
+      'Recurring tasks repeat a time range; their dates are determined by frequency.',
+    )
+    expect(zhCN.todos.recurrence.clear).toBe('清除重复规则')
+    expect(en.todos.recurrence.clear).toBe('Clear recurrence')
+  })
+
+  it('待办工具栏与收件箱说明在中英文中保持键名和语义一致', () => {
+    expect(Object.keys(en.todos.toolbar)).toEqual(Object.keys(zhCN.todos.toolbar))
+    expect(Object.keys(en.todos.list)).toEqual(Object.keys(zhCN.todos.list))
+    expect(zhCN.todos.toolbar.inbox).toBe('待定')
+    expect(zhCN.todos.toolbar.alternative).toBe('支持拖拽排序，也可在编辑面板修改状态与顺序')
+    expect(zhCN.todos.list.inbox).toBe('待定')
+    expect(zhCN.todos.list.inboxHint).toBe('未设置截止时间的待办')
+    expect(en.todos.toolbar.inbox).toBe('Unscheduled')
+    expect(en.todos.toolbar.alternative).toBe(
+      'Drag to reorder, or use the editor to change status and order',
+    )
+    expect(en.todos.list.inbox).toBe('Unscheduled')
+    expect(en.todos.list.inboxHint).toBe('To-dos without a due date')
+  })
+})

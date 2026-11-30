@@ -3,6 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import http, { refreshHttp, setUnauthorizedHandler } from '@/api/http'
 import { getAccessToken, setAccessToken } from '@/api/token'
+beforeEach(() => {
+  void allure.epic('基础设施')
+  void allure.feature('api/http')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
 
 function okResponse<T>(data: T, config: InternalAxiosRequestConfig): AxiosResponse<T> {
   return { data, status: 200, statusText: 'OK', headers: {}, config }
@@ -87,6 +93,18 @@ describe('http 拦截器', () => {
 
     expect(getAccessToken()).toBeNull()
     expect(onUnauthorized).toHaveBeenCalledTimes(1)
+  })
+
+  it('非 Axios 异常直接透传，不进入刷新流程', async () => {
+    const error = new Error('adapter failure')
+    const refreshAdapter = vi.fn()
+    refreshHttp.defaults.adapter = refreshAdapter
+    http.defaults.adapter = () => {
+      throw error
+    }
+
+    await expect(http.get('/protected/')).rejects.toBe(error)
+    expect(refreshAdapter).not.toHaveBeenCalled()
   })
 
   it('非 401 错误直接透传，不触发刷新', async () => {

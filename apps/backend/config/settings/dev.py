@@ -11,7 +11,7 @@ ALLOWED_HOSTS = env.list(  # noqa: F405
     default="localhost,127.0.0.1",
 )
 
-# Secure Cookie 只会在 HTTPS 下由浏览器保存，本地经 http://127.0.0.1:5173 联调时
+# Secure Cookie 只会在 HTTPS 下由浏览器保存，本地经 http://127.0.0.1:5400 联调时
 # 必须关闭，否则「刷新页面自动换 Access」这条链路无法验证。
 # 生产环境（prod.py）不覆盖本项，保持 base 中的 True。
 SIMPLE_JWT = {
@@ -21,3 +21,12 @@ SIMPLE_JWT = {
         default=not DEBUG,
     ),
 }
+
+# .env 里的 POSTGRES_HOST 是 compose 服务名（postgres），只在容器网络内可解析；
+# 宿主机直接跑 manage.py 时必须连回环地址，否则报“could not translate host name”。
+# 需要连非本机库时用 POSTGRES_DEV_HOST 覆盖（compose 使用 prod 配置，不受本项影响）。
+if not env.str("DATABASE_URL", default=""):  # noqa: F405
+    DATABASES["default"]["HOST"] = env.str(  # noqa: F405
+        "POSTGRES_DEV_HOST",
+        default="127.0.0.1",
+    )

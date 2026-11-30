@@ -28,6 +28,8 @@ dependencies = [
     "pillow~=13.0.0",
     "psycopg[binary]~=3.3.9",
     "pyjwt~=2.15.1",
+    # 重复待办的 RRULE 解析：把规则文本展开成下一次实例的起始时刻。
+    "python-dateutil~=2.9.0",
     "redis~=8.2.0",
     "structlog~=26.1.0",
     "uvicorn[standard]~=0.54.0",
@@ -106,15 +108,19 @@ bandit = "bandit"
 DJANGO_SETTINGS_MODULE = "config.settings.test"
 pythonpath = ["."]
 testpaths = ["tests"]
-# 覆盖率随测试一起跑，低于 100% 直接判失败。
-addopts = "-ra --cov=config --cov-fail-under=100"
+# 覆盖率不放进 addopts：VS Code 测试面板与本地跑单个/子集测试都会带上 addopts，
+# `--cov-fail-under=100` 会让未跑满全量的用例被覆盖率门槛误判失败。
+# 覆盖率门禁由 CI 与门禁命令显式传参：
+# `uv run pytest --cov=config --cov=toolkit --cov-fail-under=100`。
+addopts = "-ra"
 
 # ---------- uv 包索引 ----------
 # 不显式声明 [[tool.uv.index]]：uv 默认即使用官方 PyPI（https://pypi.org/simple），
 # 保证 lock 中所有包都解析自官方源，避免使用镜像源带来的同步延迟与来源不一致。
 
 [tool.coverage.run]
-source = ["config"]
+# 度量范围：config（配置与认证装配）与 toolkit（业务应用）。
+source = ["config", "toolkit"]
 # 分支覆盖同样计入：只有行覆盖 100% 不够，条件分支必须都走到。
 branch = true
 # 下列文件均为脚手架模板/运行时装配代码，不含可测业务逻辑，故排除：
@@ -142,6 +148,9 @@ show_missing = true
 [tool.ruff]
 target-version = "py312"
 line-length = 100
+# Django 自动生成的迁移文件保持官方生成格式（单引号、无 docstring、长行、可变类属性），
+# 逐条改写会与下次 makemigrations 的产物反复冲突，故整体排除，不纳入 lint。
+extend-exclude = ["*/migrations/*.py"]
 
 [tool.ruff.lint]
 # 启用全部规则；与 Django/中文项目本质冲突或互相矛盾的少数规则在下方逐条豁免。
@@ -174,7 +183,8 @@ ignore = [
 "tests/**" = ["D103", "INP001", "PLR2004", "S101"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["config"]
+# 本地应用与 config 同为第一方包，避免 isort 把 toolkit 判成第三方而单独分组。
+known-first-party = ["config", "toolkit"]
 
 # ---------- mypy / django-stubs ----------
 [tool.mypy]
@@ -182,7 +192,10 @@ python_version = "3.12"
 # 一次性启用全套严格选项（等价于下方逐项开启，故不再重复列出）。
 strict = true
 plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
-files = ["config", "tests"]
+# 类型检查范围：config（配置与认证）、toolkit（业务应用）与 tests。
+files = ["config", "toolkit", "tests"]
+# Django 自动生成的迁移文件不参与类型检查。
+exclude = ["/migrations/"]
 
 [tool.django-stubs]
 django_settings_module = "config.settings.test"
@@ -195,3 +208,33 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["celery", "celery.*"]
 ignore_missing_imports = true
+
+# django-celery-beat / django-celery-results 同样未发布 py.typed：
+# django-stubs 插件解析 INSTALLED_APPS 里的模型时会尝试分析它们，需一并豁免。
+[[tool.mypy.overrides]]
+module = [
+    "django_celery_beat",
+    "django_celery_beat.*",
+    "django_celery_results",
+    "django_celery_results.*",
+]
+ignore_missing_imports = true
+
+# django-filter 26.2 未附带 py.typed，PyPI 上也没有官方 stub 包；
+# 业务侧只用到 FilterSet / NumberFilter 两个稳定 API，故仅关闭该包的导入检查，
+# 其余包仍按 strict 模式校验。
+[[tool.mypy.overrides]]
+module = ["django_filters", "django_filters.*"]
+ignore_missing_imports = true
+
+# python-dateutil 同样未附带 py.typed：业务侧只用 rrulestr 解析 RRULE，
+# 解析结果在调用处显式标注为 ``datetime | None``，故仅关闭该包的导入检查。
+[[tool.mypy.overrides]]
+module = ["dateutil", "dateutil.*"]
+ignore_missing_imports = true
+
+# allure-python-commons 未随包发布 py.typed：仅测试文件用它给用例打 Allure 标签，
+# 标签值都是字符串字面量，故跳过该包的导入分析（视作 Any），其余包仍按 strict 校验。
+[[tool.mypy.overrides]]
+module = ["allure", "allure.*"]
+follow_imports = "skip"
