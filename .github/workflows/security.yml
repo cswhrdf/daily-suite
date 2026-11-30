@@ -190,4 +190,4 @@ jobs:
           fi
 
           # --comment 表示只写 review 评论，不批准也不请求修改。
-          gh pr review "${{ github.event.pull_request.number }}" --comment --body "$BODY"
+          gh pr review "${{ github.event.pull_request.number }}" --comment --body "$BODY" --repo "$GITHUB_REPOSITORY"

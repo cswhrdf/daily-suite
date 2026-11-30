@@ -142,4 +142,4 @@ jobs:
                 || echo "删除旧摘要评论 #$id 失败（跳过）"
             done
           fi
-          gh pr review "$PR_NUMBER" --comment --body "$BODY"
+          gh pr review "$PR_NUMBER" --comment --body "$BODY" --repo "$GITHUB_REPOSITORY"
