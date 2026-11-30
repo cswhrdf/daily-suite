@@ -51,7 +51,7 @@ concurrency:
 
 permissions:
   contents: read
-  # 供末尾 comment-summary job 用 gh pr review 往 PR 写摘要评论；
+  # 供末尾 comment-summary job 用 gh pr comment 往 PR 写 issue 评论摘要；
   # 仅 PR 事件会用到，push main / schedule / workflow_dispatch 不受影响。
   pull-requests: write
   # 有 GHAS 时再打开下面这行，供 Trivy 上传 SARIF 到 Security 标签页：
@@ -151,7 +151,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: 汇总各扫描结论并发表 Review 评论
+      - name: 汇总各扫描结论并发表 PR 评论
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -168,26 +168,25 @@ jobs:
             fi
           }
 
-          # 用 heredoc 拼正文，避免多层引号转义；变量在工作流层已由 Actions 展开。
-          BODY=$(cat <<EOF
+          # 用 heredoc 拼正文并用 sed 去掉 YAML 缩进，避免多层引号转义；
+          # 变量在工作流层已由 Actions 展开。
+          BODY=$(cat <<EOF | sed 's/^ *//'
           ## 安全扫描摘要
           - Trivy 文件系统扫描：$(status "${{ needs.trivy-fs.result }}")
           - Trivy 镜像扫描：$(status "${{ needs.trivy-image.result }}")
           - gitleaks 密钥扫描：$(status "${{ needs.gitleaks.result }}")
           > 由 Security Scan 自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-          <!-- security-scan-summary -->
           EOF
           )
 
-          # 去重：删除本工作流之前发表的同名摘要评论，避免每次 push 评论堆积。
-          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/reviews?per_page=100" \
-            --jq '.[] | select(.body != null and (.body | contains("<!-- security-scan-summary -->"))) | .id')
+          # 去重：issue 评论可被 API 删除，故先删除本工作流之前发表的最新摘要，避免堆积。
+          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/issues/${{ github.event.pull_request.number }}/comments?per_page=100" \
+            --jq '.[] | select(.body != null and (.body | contains("## 安全扫描摘要"))) | .id')
           if [ -n "$OLD_IDS" ]; then
             for id in $OLD_IDS; do
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/reviews/$id" \
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id" \
                 || echo "删除旧摘要评论 #$id 失败（跳过）"
             done
           fi
 
-          # --comment 表示只写 review 评论，不批准也不请求修改。
-          gh pr review "${{ github.event.pull_request.number }}" --comment --body "$BODY" --repo "$GITHUB_REPOSITORY"
+          gh pr comment "${{ github.event.pull_request.number }}" --body "$BODY" --repo "$GITHUB_REPOSITORY"

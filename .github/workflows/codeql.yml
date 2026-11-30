@@ -23,7 +23,7 @@ on:
 permissions:
   contents: read
   security-events: write   # 上传 SARIF 到 Security 标签页
-  pull-requests: write     # PR 场景下把分析摘要写成 Review 评论
+  pull-requests: write     # PR 场景下把分析摘要写成 issue 评论
 
 jobs:
   analyze:
@@ -52,8 +52,9 @@ jobs:
         with:
           category: "/language:${{ matrix.language }}"
 
-  # 仅在 PR 事件把分析结论以 Review 评论写回当前 PR（push main / schedule 不写，
+  # 仅在 PR 事件把分析结论以 issue 评论写回当前 PR（push main / schedule 不写，
   # 避免非 PR 场景下的无意义噪音）；权限由顶层 pull-requests: write 提供。
+  # 去重依赖 issue 评论可被 API 删除（已提交 review 无法删除），故用 gh pr comment。
   comment-summary:
     name: 写 PR 摘要评论
     needs: [analyze]
@@ -61,7 +62,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: 拼装摘要并写入 PR Review 评论
+      - name: 拼装摘要并写入 PR 评论
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -73,23 +74,22 @@ jobs:
           else
             STATUS="❌ 分析失败"
           fi
-          BODY=$(cat <<EOF
+          BODY=$(cat <<EOF | sed 's/^ *//'
           ## CodeQL 分析摘要
           - CodeQL（python）：$STATUS
           - CodeQL（javascript-typescript）：$STATUS
           - 结果详情见 Security 标签页（Code scanning）。
 
           > 由 CodeQL 自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-          <!-- codeql-summary -->
           EOF
           )
-          # 去重：删除本工作流之前发表的同名摘要评论，避免每次 push 评论堆积。
-          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/reviews?per_page=100" \
-            --jq '.[] | select(.body != null and (.body | contains("<!-- codeql-summary -->"))) | .id')
+          # 去重：issue 评论可被 API 删除，故先删除本工作流之前发表的最新摘要，避免堆积。
+          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/issues/${{ github.event.pull_request.number }}/comments?per_page=100" \
+            --jq '.[] | select(.body != null and (.body | contains("## CodeQL 分析摘要"))) | .id')
           if [ -n "$OLD_IDS" ]; then
             for id in $OLD_IDS; do
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/reviews/$id" \
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id" \
                 || echo "删除旧摘要评论 #$id 失败（跳过）"
             done
           fi
-          gh pr review "${{ github.event.pull_request.number }}" --comment --body "$BODY" --repo "$GITHUB_REPOSITORY"
+          gh pr comment "${{ github.event.pull_request.number }}" --body "$BODY" --repo "$GITHUB_REPOSITORY"

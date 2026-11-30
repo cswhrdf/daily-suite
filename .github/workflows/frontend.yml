@@ -49,7 +49,7 @@ concurrency:
 
 permissions:
   contents: read
-  # 需要向当前 PR 发表（并删除旧）Review 评论，因此额外放开 pull-requests 写权限。
+  # 需要向当前 PR 发表（并删除旧）issue 评论，因此额外放开 pull-requests 写权限。
   pull-requests: write
 
 jobs:
@@ -142,7 +142,8 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # 写 PR 摘要评论：仅 PR 触发时运行，且即使 frontend 失败也要写（always）。
-  # 评论内容由固定标记 <!-- frontend-ci-summary --> 标识，写前先删除历史同名评论，
+  # 评论以 issue 评论形式发布（已提交 review 无法通过 API 删除，去重会失效），
+  # 靠可见标题「## 前端 CI 摘要」识别，写前先删除历史同名评论，
   # 保证一个 PR 上始终只有最新一条摘要。
   # ---------------------------------------------------------------------------
   comment-summary:
@@ -152,7 +153,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: 汇总结论并发表 Review 评论
+      - name: 汇总结论并发表 PR 评论
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -167,16 +168,15 @@ jobs:
           - 状态：$STATUS
           - 覆盖：eslint / stylelint / vue-tsc / vitest（覆盖率 100%）/ Playwright E2E / pnpm audit
           > 由 Frontend CI 自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-          <!-- frontend-ci-summary -->
           EOF
           )
-          # 去重：删除本工作流之前发表的同名摘要评论。
-          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/reviews?per_page=100" \
-            --jq '.[] | select(.body != null and (.body | contains("<!-- frontend-ci-summary -->"))) | .id')
+          # 去重：issue 评论可被 API 删除，故先删除本工作流之前发表的最新摘要，避免堆积。
+          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/issues/${{ github.event.pull_request.number }}/comments?per_page=100" \
+            --jq '.[] | select(.body != null and (.body | contains("## 前端 CI 摘要"))) | .id')
           if [ -n "$OLD_IDS" ]; then
             for id in $OLD_IDS; do
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/reviews/$id" \
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id" \
                 || echo "删除旧摘要评论 #$id 失败（跳过）"
             done
           fi
-          gh pr review "${{ github.event.pull_request.number }}" --comment --body "$BODY" --repo "$GITHUB_REPOSITORY"
+          gh pr comment "${{ github.event.pull_request.number }}" --body "$BODY" --repo "$GITHUB_REPOSITORY"

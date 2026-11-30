@@ -50,9 +50,10 @@ jobs:
           # 读取仓库内豁免配置，只放行已核实不可利用的特定 GHSA。
           config-file: .github/dependency-review-config.yml
 
-      # 分工说明：本 step 只负责「审查通过」时写一条 Review 摘要；
+      # 分工说明：本 step 只负责「审查通过」时写一条 issue 评论摘要；
       # 若上一步因 high 及以上漏洞失败，job 会在这里之前终止，
       # 失败摘要由 action 的 comment-summary-in-pr: on-failure 承担，两者不重复。
+      # 用 issue 评论而非 review：已提交 review 无法通过 API 删除，去重会失效。
       - name: 写 PR 摘要评论
         env:
           # gh 命令行从环境变量读取凭据；顶层 permissions 已授予 pull-requests: write。
@@ -60,20 +61,19 @@ jobs:
         run: |
           set -eu
           # 能走到这里说明没有阻断项，正文固定为通过结论。
-          BODY=$(cat <<'EOF'
+          BODY=$(cat <<'EOF' | sed 's/^ *//'
           ## 依赖审查摘要
           - 依赖审查：✅ 通过（无 high 及以上漏洞）
           > 由 Dependency Review 自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-          <!-- dependency-review-summary -->
           EOF
           )
-          # 去重：删除本工作流之前发表的同名摘要评论，避免每次 push 评论堆积。
-          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/reviews?per_page=100" \
-            --jq '.[] | select(.body != null and (.body | contains("<!-- dependency-review-summary -->"))) | .id')
+          # 去重：issue 评论可被 API 删除，故先删除本工作流之前发表的最新摘要，避免堆积。
+          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/issues/${{ github.event.pull_request.number }}/comments?per_page=100" \
+            --jq '.[] | select(.body != null and (.body | contains("## 依赖审查摘要"))) | .id')
           if [ -n "$OLD_IDS" ]; then
             for id in $OLD_IDS; do
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/reviews/$id" \
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id" \
                 || echo "删除旧摘要评论 #$id 失败（跳过）"
             done
           fi
-          gh pr review "${{ github.event.pull_request.number }}" --comment --body "$BODY" --repo "$GITHUB_REPOSITORY"
+          gh pr comment "${{ github.event.pull_request.number }}" --body "$BODY" --repo "$GITHUB_REPOSITORY"
