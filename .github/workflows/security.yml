@@ -51,6 +51,9 @@ concurrency:
 
 permissions:
   contents: read
+  # 供末尾 comment-summary job 用 gh pr review 往 PR 写摘要评论；
+  # 仅 PR 事件会用到，push main / schedule / workflow_dispatch 不受影响。
+  pull-requests: write
   # 有 GHAS 时再打开下面这行，供 Trivy 上传 SARIF 到 Security 标签页：
   # security-events: write
 
@@ -137,3 +140,54 @@ jobs:
             -v "$PWD:/repo" \
             ghcr.io/gitleaks/gitleaks:latest \
             detect --source=/repo --verbose --redact --exit-code 1
+
+  comment-summary:
+    name: 写 PR 摘要评论
+    # 三个扫描 job 的结论都要汇总；base-images 只是中间派生 job，不参与汇报。
+    # 即使某个扫描失败也要照常写评论（没有 always() 会被 needs 失败直接跳过），
+    # 故显式用 always() 覆盖默认的 success() 语义。
+    needs: [trivy-fs, trivy-image, gitleaks]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 汇总各扫描结论并发表 Review 评论
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+
+          # 把 job result 映射成中文结论：success -> 通过，skipped -> 跳过，其余一律视为失败。
+          status() {
+            if [ "$1" = "success" ]; then
+              echo "✅ 通过"
+            elif [ "$1" = "skipped" ]; then
+              echo "⏭️ 跳过"
+            else
+              echo "❌ 失败"
+            fi
+          }
+
+          # 用 heredoc 拼正文，避免多层引号转义；变量在工作流层已由 Actions 展开。
+          BODY=$(cat <<EOF
+          ## 安全扫描摘要
+          - Trivy 文件系统扫描：$(status "${{ needs.trivy-fs.result }}")
+          - Trivy 镜像扫描：$(status "${{ needs.trivy-image.result }}")
+          - gitleaks 密钥扫描：$(status "${{ needs.gitleaks.result }}")
+          > 由 Security Scan 自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          <!-- security-scan-summary -->
+          EOF
+          )
+
+          # 去重：删除本工作流之前发表的同名摘要评论，避免每次 push 评论堆积。
+          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/reviews?per_page=100" \
+            --jq '.[] | select(.body != null and (.body | contains("<!-- security-scan-summary -->"))) | .id')
+          if [ -n "$OLD_IDS" ]; then
+            for id in $OLD_IDS; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/reviews/$id" \
+                || echo "删除旧摘要评论 #$id 失败（跳过）"
+            done
+          fi
+
+          # --comment 表示只写 review 评论，不批准也不请求修改。
+          gh pr review "${{ github.event.pull_request.number }}" --comment --body "$BODY"
