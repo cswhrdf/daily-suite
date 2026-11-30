@@ -43,6 +43,8 @@ concurrency:
 
 permissions:
   contents: read
+  # comment-summary job 需要用 GITHUB_TOKEN 以 Review 评论形式把摘要写回 PR（读 PR 评论 + 写 Review）。
+  pull-requests: write
 
 jobs:
   backend:
@@ -150,3 +152,43 @@ jobs:
         # deptry 依赖一致性检查：误报已通过 pyproject.toml 的
         # [tool.deptry.per_rule_ignores] 收敛，作为硬门禁（失败即阻断）。
         run: uv run deptry .
+
+  comment-summary:
+    name: 写 PR 摘要评论
+    needs: [backend]
+    # 即使 backend job 失败也要写 ❌ 摘要；且只在 PR 事件写（push main / workflow_dispatch 不写）。
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 汇总结论并发表 Review 评论
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          if [ "${{ needs.backend.result }}" = "success" ]; then
+            STATUS="✅ 通过"
+          else
+            STATUS="❌ 失败"
+          fi
+          # 用 heredoc 组装正文，再用 sed 去掉 YAML 缩进带来的左侧空格，
+          # 否则首行会被 Markdown 当成缩进代码块而不是标题。
+          BODY=$(cat <<EOF | sed 's/^ *//'
+          ## 后端 CI 摘要
+          - 状态：$STATUS
+          - 覆盖：ruff / ruff format / mypy / pytest（覆盖率 100%）/ pip-audit / bandit / deptry
+          > 由 Backend CI 自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          <!-- backend-ci-summary -->
+          EOF
+          )
+          # 去重：删除本工作流之前发表的同名摘要评论。
+          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews?per_page=100" \
+            --jq '.[] | select(.body != null and (.body | contains("<!-- backend-ci-summary -->"))) | .id')
+          if [ -n "$OLD_IDS" ]; then
+            for id in $OLD_IDS; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews/$id" \
+                || echo "删除旧摘要评论 #$id 失败（跳过）"
+            done
+          fi
+          gh pr review "$PR_NUMBER" --comment --body "$BODY" --repo "$GITHUB_REPOSITORY"
