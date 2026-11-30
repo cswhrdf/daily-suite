@@ -34,6 +34,9 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     trace: 'on-first-retry',
+    // 插件运行时的有头/无头由 .vscode/settings.json 的 playwright.showBrowser 控制，
+    // 此处显式无头，确保命令行直接运行测试时也是无头且行为一致。
+    headless: true,
   },
   projects: [
     {

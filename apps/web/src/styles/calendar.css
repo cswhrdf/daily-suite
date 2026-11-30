@@ -57,6 +57,15 @@
   font-size: 0.875rem;
 }
 
+/* 非本月日期保留弱化层次，但不用透明度衰减，以免文字对比度低于 WCAG AA。 */
+.calendar-surface .fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-top {
+  opacity: 1;
+}
+
+.calendar-surface .fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-number {
+  color: color-mix(in srgb, rgb(var(--v-theme-on-surface)) 65%, rgb(var(--v-theme-surface)));
+}
+
 .calendar-surface .fc .fc-daygrid-day.fc-day-today .fc-daygrid-day-number {
   display: inline-flex;
   flex-shrink: 0;
