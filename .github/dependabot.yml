@@ -11,12 +11,23 @@
 #   - 每周一次，集中在周一，便于一次性评审；
 #   - patch/minor 合并成一个 PR（减少 PR 噪音），major 单独开 PR 强制人工评估；
 #   - open-pull-requests-limit 设小，避免依赖更新淹没业务 PR。
+#
+# 分支策略（聚合后再同步）：
+#   - 三个 update 块都用 target-branch 指向 bugfix/secrets，使定期更新的 PR
+#     先落到聚合分支，攒齐后再由 dependabot-sync-main.yml 统一 squash 合并回 main；
+#   - 前置条件：bugfix/secrets 必须已从 main 分叉并创建，否则 Dependabot 无法
+#     创建指向它的 PR（分支不存在时会直接跳过本周更新）；
+#   - 注意：GitHub 的 Dependabot security updates（漏洞驱动）不受 target-branch 影响，
+#     仍会直接对默认分支 main 开 PR——这是 GitHub 官方限制，属于预期行为，
+#     因此 dependabot-auto-approve.yml 同时监听 main 与 bugfix/secrets 两个 base 分支。
 # =============================================================================
 version: 2
 updates:
   # ---------- 后端：uv ----------
   - package-ecosystem: "uv"
     directory: "/apps/backend"
+    # 定期更新 PR 指向聚合分支，security updates 不受此配置影响（仍指向 main）。
+    target-branch: "bugfix/secrets"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -34,6 +45,8 @@ updates:
   # ---------- 前端：npm（pnpm workspace 根，锁文件同样走 npm 生态） ----------
   - package-ecosystem: "npm"
     directory: "/"
+    # 定期更新 PR 指向聚合分支，security updates 不受此配置影响（仍指向 main）。
+    target-branch: "bugfix/secrets"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -54,6 +67,8 @@ updates:
   # ---------- CI：GitHub Actions ----------
   - package-ecosystem: "github-actions"
     directory: "/"
+    # 定期更新 PR 指向聚合分支，security updates 不受此配置影响（仍指向 main）。
+    target-branch: "bugfix/secrets"
     schedule:
       interval: "weekly"
       day: "monday"
