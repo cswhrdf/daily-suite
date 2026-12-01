@@ -89,6 +89,12 @@ jobs:
           # 后端必然产出结果；为 0 说明上游 artifact 全缺，直接失败提示排查。
           test "$count" -gt 0
 
+      - name: 重写报告顶级分类（后端 / 前端单测 / 前端 E2E）
+        # 按结果里的 framework 标签重写 parentSuite、package 与 titlePath：
+        # Allure 3 的 Suites 树优先按 titlePath 建树，vitest / playwright 都写了该字段，
+        # 只改标签顶层仍会显示项目名。不动 suite 与四层标签。
+        run: node scripts/relabel-allure-results.mjs merged
+
       - name: 生成 Allure 报告
         # Allure 3 CLI：`allure generate <resultsDir> --output <dir>`
         # （包名是 allure，不是 @allure/allure；npx 会按需下载，无需 Java）。

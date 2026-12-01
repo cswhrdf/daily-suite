@@ -31,6 +31,28 @@ CI 数据流怎么走、改一处要同步改哪几处。
     E2E `e2e/session`）用 `critical`；
   - 其余一律 `normal`。
 
+### 1.1 报告顶层分类（平台维度，与四层模型正交）
+
+Allure 的 Suites 树顶层**不是**由 `epic` 决定的。结果里的 `parentSuite` / `package`
+标签由各框架自动写入（后端常为 `tests`，前端为 `@daily-suite/web.tests.…`），无法区分
+平台，E2E 还会混在前端里；而且 Allure 3 对带 `titlePath` 的结果会优先按 `titlePath`
+建树，vitest 与 playwright 都会写这个字段，顶层因此常显示项目名 `@daily-suite/web`。
+
+因此 CI 在合并前后端结果之后、`allure generate` 之前跑
+`scripts/relabel-allure-results.mjs`，按 `framework` 标签把 `parentSuite`、`package`
+以及 `titlePath`（收敛为 `[顶层名, suite]`）统一重写成固定顶层名：
+
+| framework | 顶层分类 |
+| --- | --- |
+| `pytest` | 后端 |
+| `vitest` | 前端单测 |
+| `playwright` | 前端 E2E |
+
+这一层只是「平台/层级」维度，与第 1 节的四层闭集（epic/feature/layer/severity）
+**正交、互不影响**：脚本不改 `suite`、`epic`、`feature`、`layer`、`severity`，第二层
+仍是原有 `suite`（如 `test_auth`、`todos store`、E2E spec 名）。四层闭集不变，
+`framework` 标签也不是需要手写的标签。
+
 ## 2. 后端怎么写（allure-pytest）
 
 每个测试模块顶部加 `import allure`，并在 import 区之后声明 `pytestmark`：
@@ -122,10 +144,14 @@ test.beforeEach(async () => {
 - `frontend.yml`：vitest 经 `vite.config.ts` 里注册的 `allure-vitest/reporter` 写
   `apps/web/allure-results`；playwright 经 `playwright.config.ts` 里注册的
   `allure-playwright` 写同一目录；合并后上传 `frontend-allure-results` 产物。
-- `report.yml`：下载两份产物 → 合并到 `merged/` → `npx --yes allure@3 generate merged
-  --config allurerc.mjs --clean --output allure-report` → 上传 `allure-report` 产物。
+- `report.yml`：下载两份产物 → 合并到 `merged/` → 跑
+  `node scripts/relabel-allure-results.mjs merged` 重写顶级分类 → `npx --yes allure@3
+  generate merged --config allurerc.mjs --clean --output allure-report` → 上传
+  `allure-report` 产物。
 - 三类结果靠各自自动写的 `framework` 标签区分：`pytest`（后端）、`vitest`（前端单测）、
-  `playwright`（前端 E2E）。
+  `playwright`（前端 E2E）；重写脚本正是按这个标签决定顶层分类（见第 1.1 节）。
+- 重写脚本零依赖、幂等，可重复执行；遇到 `framework` 缺失或不在映射内的结果文件会跳过
+  并打印警告，不中断合并。
 
 ## 7. 改一处要同步改哪几处
 
@@ -135,8 +161,12 @@ test.beforeEach(async () => {
 - **改覆盖率阈值**：改项目配置里的 `fail_under` / coverage 阈值 → 同步 `allurerc.mjs`
   的 `variables` → 同步本文件里的阈值描述。
 - **新增一个 `generate` 调用点**：那个作业要先装 Node 与 CLI、在仓库根执行、**一律带
-  `--clean`**。
+  `--clean`**；结果目录要先跑 `scripts/relabel-allure-results.mjs`，否则顶层分类又会
+  退回 `tests` / `@daily-suite/web…`。
 - **改分类规则**：只动 `allurerc.mjs` 的 `categories`，并同步本文件第 5 节的说明。
+- **新增或改动 `scripts/relabel-allure-results.mjs`**：同步本文件第 1.1 节与第 6 节的
+  说明，并同步 `allurerc.mjs` 的 `variables` 里「报告顶级分类」条目；改映射时同时确认
+  三类框架名仍与各 reporter 实际写入的 `framework` 值一致。
 
 ## 8. 本地怎么看
 

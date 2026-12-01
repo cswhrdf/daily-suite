@@ -30,5 +30,6 @@ export default {
     '后端覆盖率门槛': '100%（行 + 分支）',
     '前端覆盖率门槛': '100%（语句/分支/函数/行）',
     '标签层级': 'epic → feature → layer；severity 默认 normal，认证类 critical',
+    '报告顶级分类': '后端 / 前端单测 / 前端 E2E（按 framework 自动划分）',
   },
 };
