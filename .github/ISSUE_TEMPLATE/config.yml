@@ -1,0 +1,9 @@
+# GitHub Issue 模板配置：允许直接开空白 issue，并提供跳转到文档的入口。
+blank_issues_enabled: true
+contact_links:
+  - name: 快速上手文档
+    url: https://github.com/cswhrdf/daily-suite/blob/main/docs/getting-started.md
+    about: 环境准备、.env 填写与开发服务器启动步骤
+  - name: 架构文档
+    url: https://github.com/cswhrdf/daily-suite/blob/main/docs/architecture.md
+    about: 技术栈、目录结构与设计取舍

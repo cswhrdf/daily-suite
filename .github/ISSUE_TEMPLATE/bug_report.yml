@@ -1,0 +1,48 @@
+name: 缺陷报告
+description: 提交一个 bug，帮助改进 daily-suite
+title: "[缺陷] "
+labels: [bug]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: 影响范围
+      description: 问题出现在哪个部分？
+      options:
+        - 后端（apps/backend）
+        - 前端（apps/web）
+        - 测试 / E2E
+        - CI / 部署
+        - 文档
+        - 其它
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 发生了什么？预期行为是什么？
+      placeholder: 清晰描述现象与预期
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      description: 如何稳定复现？
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 环境 / 版本
+      description: 浏览器、Node、Python、Django 等版本
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志 / 截图
+      description: 相关报错、控制台输出或截图
