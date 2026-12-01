@@ -5,6 +5,15 @@ export default {
   name: 'Daily Suite',
 
   /**
+   * 跨运行趋势历史：生成时从 historyPath 读/追加，报告据此显示历史记录。
+   * 实测 Allure 3 把该值当作**文件路径**：在仓库根生成名为 history 的 JSONL
+   * （每次生成追加一条记录，最多保留 historyLimit 条）；CI 直接上传这个文件。
+   */
+  historyPath: 'history',
+  appendHistory: true,
+  historyLimit: 20,
+
+  /**
    * 失败归类（只影响呈现，不影响质量门禁）。
    * 每条规则按顺序匹配：name 为分类名，matchedStatuses 为命中状态；
    * 可选 messageRegex / traceRegex 按失败信息细分（后端 Python 栈、前端 JS 报错等）。
