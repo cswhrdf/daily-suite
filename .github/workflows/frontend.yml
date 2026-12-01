@@ -91,6 +91,21 @@ jobs:
       - name: vitest（覆盖率 100% 硬门禁）
         run: pnpm run test:coverage
 
+      # 把覆盖率门禁结果写成一条 Allure 结果（framework=gate），并把 json-summary / lcov
+      # 作为附件复制进 apps/web/allure-results，随 artifact 上传供 report.yml 聚合。
+      # if: always()：覆盖率为 0 或 vitest 提前失败时也要记录一条 failed 门禁。
+      - name: 写覆盖率门禁结果（Allure）
+        if: always()
+        run: |
+          set -eu
+          SUM="apps/web/coverage/coverage-summary.json"
+          if [ -f "$SUM" ] && node -e "const s=require('./$SUM').total;process.exit(Object.values(s).every(v=>v.pct===100)?0:1)"; then
+            ST=passed
+          else
+            ST=failed
+          fi
+          node scripts/write-allure-gate-result.mjs "前端覆盖率（vitest）" "$ST" apps/web/allure-results "$SUM" apps/web/coverage/lcov.info
+
       # ---- Playwright E2E（默认启用，用例走 mock，不依赖真实后端）--------
       # 用例与配置：apps/web/playwright.config.ts、apps/web/e2e/*.spec.ts；
       # webServer 自动拉起 pnpm dev:mock；结果写入 apps/web/allure-results（与 vitest 同目录，一并上传）。
@@ -110,8 +125,15 @@ jobs:
       - name: pnpm audit（高危及以上阻断）
         # 等价于 npm audit --audit-level=high；registry 抖动会报网络错误，
         # 若确认是网络问题请重跑该步骤，不要靠降低阈值绕过。
+        # 审计失败仍让步骤失败（保留硬门禁），但会先把结果写入 allure-results，随 artifact 上传。
         if: always()
-        run: pnpm audit --audit-level=high
+        run: |
+          set +e
+          pnpm audit --audit-level=high --json > apps/web/audit-report.json 2>apps/web/audit-report.txt
+          AUDIT_EXIT=$?
+          if [ "$AUDIT_EXIT" -eq 0 ]; then ST=passed; else ST=failed; fi
+          node scripts/write-allure-gate-result.mjs "前端依赖审计（pnpm audit）" "$ST" apps/web/allure-results apps/web/audit-report.json apps/web/audit-report.txt
+          exit "$AUDIT_EXIT"
 
       - name: 上传 Allure 结果（前端：vitest + E2E）
         # vitest 必然产出结果；E2E 开启时追加写入同一目录。

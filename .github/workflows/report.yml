@@ -101,12 +101,15 @@ jobs:
         # 显式 --config 读仓库根 allurerc.mjs（换 cwd 也不丢配置）；
         # --clean 防止生成器残留旧输出与本次清单对不上。
         # allurerc.mjs 的 historyPath: 'history' 会让生成器在同一目录读旧历史并追加。
+        # allurerc.mjs 现在配置了原生 qualityGate：generate 写完报告后执行门禁校验，
+        # 存在 failed/broken/unknown 即打印门禁消息并以非零码退出，使本作业失败。
         run: npx --yes allure@3 generate merged --config allurerc.mjs --clean --output allure-report
 
       - name: 上传历史 trend（仅 main push）
         # 只在 main 上回传，避免 PR 运行把未合入的趋势写进 main 的历史链。
         # path 指向仓库根的 `history` 单文件，artifact 内即为同名文件，与上面的解压路径对应。
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        # 门禁失败时生成步骤已退出非零，仍需上传历史，故前置 always()。
+        if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         uses: actions/upload-artifact@v7
         with:
           name: allure-history
@@ -115,6 +118,9 @@ jobs:
           retention-days: 30
 
       - name: 上传聚合报告
+        # generate 因 qualityGate 失败而以非零码退出时，报告其实已经写完；
+        # 加 always() 才能上传失败报告，让排查者看到具体失败用例与门禁消息。
+        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: allure-report

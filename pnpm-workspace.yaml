@@ -14,6 +14,9 @@ overrides:
   # postman-collection@4.5.0 精确锁 lodash@4.17.21（GHSA-r5fr-rjxr-66jc 高危）；
   # Prism 仅用其 Collection 数据模型，补丁级升到 4.18.1 已验证兼容。
   "postman-collection>lodash": 4.18.1
+  # cross-spawn <7.1.0 存在 Windows 命令注入漏洞（GHSA-ghv9-86vm-4v8m，critical），
+  # 由 eslint 传递依赖带入；钉到修复版 >=7.1.0，语义范围不变、API 兼容。
+  cross-spawn: ^7.1.0
 
 auditConfig:
   # faker 5.5.3 无 helpers.fake（该漏洞 API 不存在），postman-collection/Prism 均不调用；

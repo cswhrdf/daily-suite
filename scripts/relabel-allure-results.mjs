@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 /**
- * @file 把 Allure 结果文件的顶级分类重写为「后端 / 前端单测 / 前端 E2E」。
+ * @file 把 Allure 结果文件的顶级分类重写为「后端 / 前端单测 / 前端 E2E / 质量门禁」。
  *
  * 背景：后端 allure-pytest 自动写 `package="tests"`，前端 allure-vitest 自动写
  * `package="@daily-suite/web.tests.…"`，E2E 又混在前端结果里；而 Allure 3 的 Suites 树
  * 对带 `titlePath` 的结果优先按 `titlePath` 建树，顶上是项目名 `@daily-suite/web`，
- * 所以报告顶层无法一眼区分平台。
+ * 所以报告顶层无法一眼区分平台。CI 门禁结果（覆盖率 / 依赖审计）既不属于平台也不属于
+ * 测试框架，单独归入「质量门禁」。
  *
  * 做法：CI 在合并前后端结果之后、`allure generate` 之前运行本脚本，按结果里的
  * `framework` 标签把 `parentSuite` 与 `package` 两个标签统一改写成固定顶层名：
  *   pytest     → 后端
  *   vitest     → 前端单测
  *   playwright → 前端 E2E
+ *   gate       → 质量门禁（覆盖率 / 依赖审计等 CI 门禁，由
+ *                `scripts/write-allure-gate-result.mjs` 写入）
  *
  * 注意：Allure 3 的 Suites 树对带 `titlePath` 的结果优先按 `titlePath` 建树，vitest 与
  * playwright 都会写这个字段，只改标签顶层仍会显示项目名 `@daily-suite/web`。因此脚本
@@ -33,6 +36,7 @@ const FRAMEWORK_TO_TOP_LEVEL = {
   pytest: '后端',
   vitest: '前端单测',
   playwright: '前端 E2E',
+  gate: '质量门禁',
 };
 
 /** 需要被重写的标签名。 */
