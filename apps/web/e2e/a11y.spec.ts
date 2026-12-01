@@ -39,7 +39,9 @@ for (const [name, path] of [
       })
     }
     await page.goto(path)
-    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
+    // 首页是 dashboard，首次访问触发 Vite 按需编译（FullCalendar/迷你月历等），
+    // 冷编译可能超过全局 15s 断言超时，故对标题可见性单独放宽到 30s。
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 30_000 })
     await page.waitForLoadState('networkidle')
     await expectNoBlockingViolations(page)
   })

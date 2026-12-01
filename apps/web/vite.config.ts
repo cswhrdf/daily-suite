@@ -57,7 +57,9 @@ export default defineConfig(({ mode }) => ({
     },
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'lcov'],
+      // json-summary 产出 coverage/coverage-summary.json（含 total 与逐文件百分比），
+      // CI 用它判断覆盖率门禁并作为附件写入 Allure 结果。
+      reporter: ['text', 'lcov', 'json-summary'],
       include: ['src/**/*.{ts,vue}'],
       exclude: ['src/api/schema.d.ts', 'src/main.ts'],
       thresholds: {

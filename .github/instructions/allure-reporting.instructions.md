@@ -31,6 +31,34 @@ CI 数据流怎么走、改一处要同步改哪几处。
     E2E `e2e/session`）用 `critical`；
   - 其余一律 `normal`。
 
+### 1.1 报告顶层分类（平台维度，与四层模型正交）
+
+Allure 的 Suites 树顶层**不是**由 `epic` 决定的。结果里的 `parentSuite` / `package`
+标签由各框架自动写入（后端常为 `tests`，前端为 `@daily-suite/web.tests.…`），无法区分
+平台，E2E 还会混在前端里；而且 Allure 3 对带 `titlePath` 的结果会优先按 `titlePath`
+建树，vitest 与 playwright 都会写这个字段，顶层因此常显示项目名 `@daily-suite/web`。
+
+因此 CI 在合并前后端结果之后、`allure generate` 之前跑
+`scripts/relabel-allure-results.mjs`，按 `framework` 标签把 `parentSuite`、`package`
+以及 `titlePath`（收敛为 `[顶层名, suite]`）统一重写成固定顶层名：
+
+| framework | 顶层分类 |
+| --- | --- |
+| `pytest` | 后端 |
+| `vitest` | 前端单测 |
+| `playwright` | 前端 E2E |
+| `gate` | 质量门禁 |
+
+**CI 门禁结果**（覆盖率、依赖审计）不是测试用例，CI 在门禁步骤之后调用
+`scripts/write-allure-gate-result.mjs` 生成一条 `framework=gate` 的结果文件，并把
+pnpm audit 的 JSON 与 vitest 的 `coverage-summary.json` / `lcov.info` 作为附件复制进
+结果目录，因此同样随 artifact 上传、被重写脚本归入「质量门禁」顶层。
+
+这一层只是「平台/层级」维度，与第 1 节的四层闭集（epic/feature/layer/severity）
+**正交、互不影响**：脚本不改 `suite`、`epic`、`feature`、`layer`、`severity`，第二层
+仍是原有 `suite`（如 `test_auth`、`todos store`、E2E spec 名）。四层闭集不变，
+`framework` 标签也不是需要手写的标签。
+
 ## 2. 后端怎么写（allure-pytest）
 
 每个测试模块顶部加 `import allure`，并在 import 区之后声明 `pytestmark`：
@@ -113,7 +141,15 @@ test.beforeEach(async () => {
   匹配失败栈，**不要**新增 `labels` 字段——当前 Allure 3 的 `Category` 结构没有该字段；
 - `variables`：报告顶部稳定事实，只写跨运行不变的阈值（后端 100%、前端 100%）。
 - **单平台**：本仓库只有一个环境，**不声明** `environments` / `allowedEnvironments`，
-  结果全落 `default`，照样能看用例；也不要写 `qualityGate.environmentsTested`。
+  结果全落 `default`，照样能看用例；也**不设** `qualityGate.environmentsTested`。
+- **`qualityGate`（已启用）**：本仓库**使用** `qualityGate`，但只有 `enabled` /
+  `rules` / `use` 三个字段——**没有** `checks` / `kinds` / `max` / 顶层 `message`
+  （这是早期文档的写法，Allure 3 实测不生效）。`rules` 里用 `minTestsCount: 1`
+  （至少 1 条结果）与 `maxFailures: 0`（内置规则统计 failed + broken），再补一条
+  自定义 `noUnknown` 规则（unknown 也判失败）；注意 `use` 一旦声明会**替换**内置
+  默认清单，所以用到的内置规则要逐个列出。覆盖率 100% 不直接比较数值：前后端把
+  覆盖率写成 `framework=gate` 的门禁结果（未达标即 `failed`），由 `maxFailures`
+  统一判定。`generate` 写完报告后执行该门禁，未通过时打印各规则消息并以非零码退出。
 
 ## 6. CI 数据流（结果怎么产出、怎么合并）
 
@@ -121,11 +157,19 @@ test.beforeEach(async () => {
   `backend-allure-results` 产物。
 - `frontend.yml`：vitest 经 `vite.config.ts` 里注册的 `allure-vitest/reporter` 写
   `apps/web/allure-results`；playwright 经 `playwright.config.ts` 里注册的
-  `allure-playwright` 写同一目录；合并后上传 `frontend-allure-results` 产物。
-- `report.yml`：下载两份产物 → 合并到 `merged/` → `npx --yes allure@3 generate merged
-  --config allurerc.mjs --clean --output allure-report` → 上传 `allure-report` 产物。
+  `allure-playwright` 写同一目录；覆盖率与 `pnpm audit` 两个门禁步骤再各调一次
+  `scripts/write-allure-gate-result.mjs` 追加 `framework=gate` 结果并附带原始报告；
+  合并后上传 `frontend-allure-results` 产物。
+- `report.yml`：下载两份产物 → 合并到 `merged/` → 跑
+  `node scripts/relabel-allure-results.mjs merged` 重写顶级分类 → `npx --yes allure@3
+  generate merged --config allurerc.mjs --clean --output allure-report` → 上传
+  `allure-report` 产物。`generate` 会执行 `qualityGate`，门禁失败时作业以非零码失败；
+  历史与报告两个上传步骤都带 `if: always()`（历史额外限定 main push），保证失败报告
+  仍可下载。
 - 三类结果靠各自自动写的 `framework` 标签区分：`pytest`（后端）、`vitest`（前端单测）、
-  `playwright`（前端 E2E）。
+  `playwright`（前端 E2E）；重写脚本正是按这个标签决定顶层分类（见第 1.1 节）。
+- 重写脚本零依赖、幂等，可重复执行；遇到 `framework` 缺失或不在映射内的结果文件会跳过
+  并打印警告，不中断合并。
 
 ## 7. 改一处要同步改哪几处
 
@@ -135,8 +179,20 @@ test.beforeEach(async () => {
 - **改覆盖率阈值**：改项目配置里的 `fail_under` / coverage 阈值 → 同步 `allurerc.mjs`
   的 `variables` → 同步本文件里的阈值描述。
 - **新增一个 `generate` 调用点**：那个作业要先装 Node 与 CLI、在仓库根执行、**一律带
-  `--clean`**。
+  `--clean`**；结果目录要先跑 `scripts/relabel-allure-results.mjs`，否则顶层分类又会
+  退回 `tests` / `@daily-suite/web…`。
 - **改分类规则**：只动 `allurerc.mjs` 的 `categories`，并同步本文件第 5 节的说明。
+- **新增或改动 `scripts/relabel-allure-results.mjs`**：同步本文件第 1.1 节与第 6 节的
+  说明，并同步 `allurerc.mjs` 的 `variables` 里「报告顶级分类」条目；改映射时同时确认
+  四类框架名（`pytest` / `vitest` / `playwright` / `gate`）仍与各来源实际写入的
+  `framework` 值一致。
+- **新增或改动 `scripts/write-allure-gate-result.mjs`**：同步第 1.1 节与第 6 节，并确认
+  `relabel-allure-results.mjs` 的 `FRAMEWORK_TO_TOP_LEVEL` 仍把 `gate` 映射到「质量门禁」。
+- **新增或改动门禁结果脚本（`scripts/write-allure-gate-result.mjs`、
+  `scripts/write_allure_gate_result.py`）或 `qualityGate` 的 `rules` / `use`**：同步本节与
+  第 5、6 节，并同步 `allurerc.mjs` 的 `variables`「质量门禁」条目；改判定口径时确认
+  `relabel-allure-results.mjs` 的映射仍把 `gate` 归到「质量门禁」，且两个脚本产出的
+  `framework` / `parentSuite` / `titlePath` 与之一致。
 
 ## 8. 本地怎么看
 

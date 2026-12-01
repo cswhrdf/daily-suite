@@ -235,10 +235,11 @@ describe('AppHeader', () => {
 })
 
 describe('GlobalQuickAdd', () => {
+  // 用对象数组 + $label 插值区分两条用例名：标题写死会让同名用例在 Allure 里被误判为 retry（假 flaky）。
   it.each([
-    [false, 'global-quick-add'],
-    [true, 'global-quick-add-fab'],
-  ] as const)('桌面与移动激活器均可打开菜单并选择事项', async (mobile, testId) => {
+    { label: '桌面', mobile: false, testId: 'global-quick-add' },
+    { label: '移动', mobile: true, testId: 'global-quick-add-fab' },
+  ])('$label 激活器均可打开菜单并选择事项', async ({ mobile, testId }) => {
     display.smAndDown = mobile
     display.mdAndUp = !mobile
     for (const type of ['sticky-note', 'todo', 'event'] as const) {

@@ -342,6 +342,10 @@ build/
 # Allure 测试报告（前后端统一输出目录）
 allure-results/
 allure-report/
+# Allure 跨运行历史：本地 `npx allure generate` 会在仓库根生成一个名为 history 的
+# 历史文件（实测是单文件而非目录），以 `/history` 忽略文件本身，`history/` 兼容目录布局。
+/history
+history/
 
 # Playwright 测试产物
 test-results/

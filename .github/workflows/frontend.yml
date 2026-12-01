@@ -12,8 +12,9 @@
 # 约束：
 #   - 一律 --frozen-lockfile：锁文件漂移直接失败，避免 CI 悄悄升级依赖。
 #   - 锁文件固定在仓库根（pnpm workspace）；apps/web 下不再有子级 lock。
-#   - workflow 文件名与 name 保持 frontend.yml / "Frontend CI"：report.yml 按
-#     workflow 名与 artifact 名聚合，改名会断开 Allure 报告链路。
+#   - 本工作流是**可复用工作流**（workflow_call），由统一入口 ci.yml 调用；
+#     触发条件（push / pull_request / 路径过滤）与并发控制统一由 ci.yml 负责，
+#     artifact 名 frontend-allure-results 由 report.yml 在同一 run 内直接下载。
 #   - Node 26 为根 package.json engines 要求；pnpm 版本取根 packageManager 字段。
 #   - npm registry 偶发抖动，install 步骤带有限次数重试（不掩盖真实失败）。
 #   - 前端覆盖率已设 thresholds=100（apps/web/vite.config.ts），vitest 步骤跑 --coverage 作为硬门禁。
@@ -26,31 +27,10 @@
 name: Frontend CI
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/web/**"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "package.json"
-      - ".github/workflows/frontend.yml"
-  pull_request:
-    paths:
-      - "apps/web/**"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "package.json"
-      - ".github/workflows/frontend.yml"
-  workflow_dispatch:
-
-concurrency:
-  group: frontend-ci-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 permissions:
   contents: read
-  # 需要向当前 PR 发表（并删除旧）issue 评论，因此额外放开 pull-requests 写权限。
-  pull-requests: write
 
 jobs:
   frontend:
@@ -111,22 +91,49 @@ jobs:
       - name: vitest（覆盖率 100% 硬门禁）
         run: pnpm run test:coverage
 
+      # 把覆盖率门禁结果写成一条 Allure 结果（framework=gate），并把 json-summary / lcov
+      # 作为附件复制进 apps/web/allure-results，随 artifact 上传供 report.yml 聚合。
+      # if: always()：覆盖率为 0 或 vitest 提前失败时也要记录一条 failed 门禁。
+      - name: 写覆盖率门禁结果（Allure）
+        if: always()
+        run: |
+          set -eu
+          SUM="apps/web/coverage/coverage-summary.json"
+          if [ -f "$SUM" ] && node -e "const s=require('./$SUM').total;process.exit(Object.values(s).every(v=>v.pct===100)?0:1)"; then
+            ST=passed
+          else
+            ST=failed
+          fi
+          node scripts/write-allure-gate-result.mjs "前端覆盖率（vitest）" "$ST" apps/web/allure-results "$SUM" apps/web/coverage/lcov.info
+
       # ---- Playwright E2E（默认启用，用例走 mock，不依赖真实后端）--------
       # 用例与配置：apps/web/playwright.config.ts、apps/web/e2e/*.spec.ts；
       # webServer 自动拉起 pnpm dev:mock；结果写入 apps/web/allure-results（与 vitest 同目录，一并上传）。
+      # 下面三步一律带 if: always()：覆盖率门禁失败时仍要把 E2E 与依赖审计跑完，
+      # 保证 PR 上能一次看到完整日志与 E2E 结果；job 仍会因前面的失败整体判红（这是期望的）。
       - name: 安装 Playwright 浏览器（chromium，镜像加速）
+        if: always()
         env:
           # 官方 CDN 在国内网络常超时，改用 npmmirror 的 playwright 镜像。
           PLAYWRIGHT_DOWNLOAD_HOST: https://cdn.npmmirror.com/binaries/playwright
         run: pnpm --filter @daily-suite/web exec playwright install --with-deps chromium
 
       - name: Playwright E2E
+        if: always()
         run: pnpm --filter @daily-suite/web run e2e
 
       - name: pnpm audit（高危及以上阻断）
         # 等价于 npm audit --audit-level=high；registry 抖动会报网络错误，
         # 若确认是网络问题请重跑该步骤，不要靠降低阈值绕过。
-        run: pnpm audit --audit-level=high
+        # 审计失败仍让步骤失败（保留硬门禁），但会先把结果写入 allure-results，随 artifact 上传。
+        if: always()
+        run: |
+          set +e
+          pnpm audit --audit-level=high --json > apps/web/audit-report.json 2>apps/web/audit-report.txt
+          AUDIT_EXIT=$?
+          if [ "$AUDIT_EXIT" -eq 0 ]; then ST=passed; else ST=failed; fi
+          node scripts/write-allure-gate-result.mjs "前端依赖审计（pnpm audit）" "$ST" apps/web/allure-results apps/web/audit-report.json apps/web/audit-report.txt
+          exit "$AUDIT_EXIT"
 
       - name: 上传 Allure 结果（前端：vitest + E2E）
         # vitest 必然产出结果；E2E 开启时追加写入同一目录。
@@ -139,44 +146,3 @@ jobs:
           path: apps/web/allure-results
           if-no-files-found: warn
           retention-days: 14
-
-  # ---------------------------------------------------------------------------
-  # 写 PR 摘要评论：仅 PR 触发时运行，且即使 frontend 失败也要写（always）。
-  # 评论以 issue 评论形式发布（已提交 review 无法通过 API 删除，去重会失效），
-  # 靠可见标题「## 前端 CI 摘要」识别，写前先删除历史同名评论，
-  # 保证一个 PR 上始终只有最新一条摘要。
-  # ---------------------------------------------------------------------------
-  comment-summary:
-    name: 写 PR 摘要评论
-    needs: [frontend]
-    if: ${{ always() && github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: 汇总结论并发表 PR 评论
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -eu
-          if [ "${{ needs.frontend.result }}" = "success" ]; then
-            STATUS="✅ 通过"
-          else
-            STATUS="❌ 失败"
-          fi
-          BODY=$(cat <<EOF | sed 's/^ *//'
-          ## 前端 CI 摘要
-          - 状态：$STATUS
-          - 覆盖：eslint / stylelint / vue-tsc / vitest（覆盖率 100%）/ Playwright E2E / pnpm audit
-          > 由 Frontend CI 自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-          EOF
-          )
-          # 去重：issue 评论可被 API 删除，故先删除本工作流之前发表的最新摘要，避免堆积。
-          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/issues/${{ github.event.pull_request.number }}/comments?per_page=100" \
-            --jq '.[] | select(.body != null and (.body | contains("## 前端 CI 摘要"))) | .id')
-          if [ -n "$OLD_IDS" ]; then
-            for id in $OLD_IDS; do
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id" \
-                || echo "删除旧摘要评论 #$id 失败（跳过）"
-            done
-          fi
-          gh pr comment "${{ github.event.pull_request.number }}" --body "$BODY" --repo "$GITHUB_REPOSITORY"

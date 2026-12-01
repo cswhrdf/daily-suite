@@ -24,27 +24,14 @@
 # =============================================================================
 name: Backend CI
 
+# 可复用工作流：由统一入口 ci.yml 通过 workflow_call 调用。
+# 触发条件（push / pull_request / 路径过滤）与并发控制统一由 ci.yml 负责，
+# 这里只描述「被调用时怎么跑」，不再自行触发、不加 concurrency。
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/backend/**"
-      - ".github/workflows/backend.yml"
-  pull_request:
-    paths:
-      - "apps/backend/**"
-      - ".github/workflows/backend.yml"
-  workflow_dispatch:
-
-# 同一分支的新提交直接取消旧运行，省 runner 也不产生过期结论。
-concurrency:
-  group: backend-ci-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 permissions:
   contents: read
-  # comment-summary job 需要用 GITHUB_TOKEN 以 issue 评论形式把摘要写回 PR（读 PR 评论 + 写评论）。
-  pull-requests: write
 
 jobs:
   backend:
@@ -118,7 +105,17 @@ jobs:
         run: uv run mypy
 
       - name: pytest（覆盖率 100% 门禁 + Allure 结果）
-        run: uv run pytest --cov=config --cov=toolkit --cov-fail-under=100 --alluredir=allure-results --clean-alluredir
+        # --cov-fail-under=100 是硬门禁（不足 100% 即以非零码退出）；
+        # --cov-report=json:coverage.json 额外落一份机器可读覆盖率报告，供附件。
+        # set +e 先接住 pytest 退出码，再把它写成一条 framework=gate 的 Allure 结果
+        # （覆盖率未达标时 status=failed，最终由 allurerc.mjs 的 qualityGate 统一判定），
+        # 最后用原始退出码退出，保持「覆盖率不达标即 CI 失败」的硬门禁语义。
+        run: |
+          set +e
+          uv run pytest --cov=config --cov=toolkit --cov-fail-under=100 --cov-report=json:coverage.json --alluredir=allure-results --clean-alluredir
+          PYTEST_EXIT=$?
+          uv run python ../../scripts/write_allure_gate_result.py "后端覆盖率（pytest）" "$PYTEST_EXIT" allure-results coverage.json
+          exit "$PYTEST_EXIT"
 
       - name: 上传 Allure 结果
         if: always()
@@ -152,42 +149,3 @@ jobs:
         # deptry 依赖一致性检查：误报已通过 pyproject.toml 的
         # [tool.deptry.per_rule_ignores] 收敛，作为硬门禁（失败即阻断）。
         run: uv run deptry .
-
-  comment-summary:
-    name: 写 PR 摘要评论
-    needs: [backend]
-    # 即使 backend job 失败也要写 ❌ 摘要；且只在 PR 事件写（push main / workflow_dispatch 不写）。
-    if: ${{ always() && github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: 汇总结论并发表 PR 评论
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -eu
-          if [ "${{ needs.backend.result }}" = "success" ]; then
-            STATUS="✅ 通过"
-          else
-            STATUS="❌ 失败"
-          fi
-          # 用 heredoc 组装正文，再用 sed 去掉 YAML 缩进带来的左侧空格，
-          # 否则首行会被 Markdown 当成缩进代码块而不是标题。
-          BODY=$(cat <<EOF | sed 's/^ *//'
-          ## 后端 CI 摘要
-          - 状态：$STATUS
-          - 覆盖：ruff / ruff format / mypy / pytest（覆盖率 100%）/ pip-audit / bandit / deptry
-          > 由 Backend CI 自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
-          EOF
-          )
-          # 去重：issue 评论可被 API 删除，故先删除本工作流之前发表的最新摘要，避免堆积。
-          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
-            --jq '.[] | select(.body != null and (.body | contains("## 后端 CI 摘要"))) | .id')
-          if [ -n "$OLD_IDS" ]; then
-            for id in $OLD_IDS; do
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id" \
-                || echo "删除旧摘要评论 #$id 失败（跳过）"
-            done
-          fi
-          gh pr comment "$PR_NUMBER" --body "$BODY" --repo "$GITHUB_REPOSITORY"

@@ -1,0 +1,177 @@
+# =============================================================================
+# CI 统一入口
+#
+# 结构：
+#   changes  → 按变更路径判断本次涉及前端 / 后端（不再用 workflow 级 path 过滤）
+#   backend  → 调用 .github/workflows/backend.yml（可复用工作流）
+#   frontend → 调用 .github/workflows/frontend.yml（可复用工作流）
+#   report   → 调用 .github/workflows/report.yml，合并前后端结果生成 Allure 报告
+#   comment-summary → 只在 PR 上写「一条」以「## CI 摘要」为标题的评论
+#
+# 约定：
+#   - 触发条件、并发控制、评论权限统一在这一层维护；被调用的工作流只管跑，不自触发。
+#   - 只改了后端就只跑后端；只改了前端就只跑前端；workflow_dispatch 视为全量。
+#   - report 在任一部分确实跑过（success / failure）时都执行：失败用例的结果最需要看。
+#   - 摘要评论由本工作流统一写，避免前后端各写一条。
+# =============================================================================
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 同一 ref 的新提交直接取消旧运行，省 runner 也不产生过期结论。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  # 取同 run 的 artifact 以及跨 run 的历史（Actions 读权限）。
+  actions: read
+  # 摘要评论需要读 PR 评论 + 写评论（含删除旧评论）。
+  pull-requests: write
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 路径决策：用 dorny/paths-filter 把「本次改了哪些区域」转成两个布尔输出。
+  # 放在独立 job 里，后续 job 只需读 outputs，不重复做判断。
+  # ---------------------------------------------------------------------------
+  changes:
+    name: 变更路径决策
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.decide.outputs.backend }}
+      frontend: ${{ steps.decide.outputs.frontend }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # workflow_dispatch 没有 PR base，也没有 push 的 before/after 基线，
+      # paths-filter 拿不到 diff 基线，故直接跳过、由下一步硬编码全量。
+      - name: 路径过滤（backend / frontend）
+        id: filter
+        if: ${{ github.event_name != 'workflow_dispatch' }}
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            backend:
+              - 'apps/backend/**'
+              - '.github/workflows/backend.yml'
+              - '.github/workflows/ci.yml'
+            frontend:
+              - 'apps/web/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'package.json'
+              - '.github/workflows/frontend.yml'
+              - '.github/workflows/ci.yml'
+
+      # 统一出口：dispatch 视为全量，其余事件原样透传路径过滤结果。
+      - name: 汇总决策结果
+        id: decide
+        run: |
+          set -eu
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=${{ steps.filter.outputs.backend }}" >> "$GITHUB_OUTPUT"
+            echo "frontend=${{ steps.filter.outputs.frontend }}" >> "$GITHUB_OUTPUT"
+          fi
+
+  backend:
+    name: 后端
+    needs: changes
+    # workflow_dispatch 视为全量验证；其余事件按路径决策。
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.backend == 'true' }}
+    uses: ./.github/workflows/backend.yml
+    # 把仓库 Secrets 透传给被调用工作流（否则其 secrets 上下文为空）。
+    secrets: inherit
+
+  frontend:
+    name: 前端
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.frontend == 'true' }}
+    uses: ./.github/workflows/frontend.yml
+    secrets: inherit
+
+  # ---------------------------------------------------------------------------
+  # 只有确实跑过任一部分才汇总：success / failure 都算（失败结果也要进报告），
+  # skipped 表示该部分本次不涉及。两个都 skipped 时整个 report 跳过。
+  # ---------------------------------------------------------------------------
+  report:
+    name: Allure 汇总
+    needs: [backend, frontend]
+    if: ${{ always() && (needs.backend.result == 'success' || needs.backend.result == 'failure' || needs.frontend.result == 'success' || needs.frontend.result == 'failure') }}
+    uses: ./.github/workflows/report.yml
+    secrets: inherit
+
+  # ---------------------------------------------------------------------------
+  # PR 摘要：一个 PR 上始终只保留最新一条。
+  # 用 issue 评论（可被 API 删除）而非 review 评论，靠可见标题去重。
+  # ---------------------------------------------------------------------------
+  comment-summary:
+    name: 写 PR 摘要评论
+    needs: [backend, frontend, report]
+    # 只在确有测试跑过时评论：前后端都 skipped（如纯文档改动）时不再发噪音评论。
+    if: ${{ always() && github.event_name == 'pull_request' && (needs.backend.result == 'success' || needs.backend.result == 'failure' || needs.frontend.result == 'success' || needs.frontend.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 汇总结论并发表 PR 评论
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          # 把 job 结果映射成可读状态；skipped 表示该部分本次未涉及。
+          map_status() {
+            case "$1" in
+              success) printf '✅ 通过' ;;
+              failure) printf '❌ 失败' ;;
+              skipped) printf '⏭️ 未涉及' ;;
+              cancelled) printf '⚠️ 已取消' ;;
+              *) printf '❔ %s' "$1" ;;
+            esac
+          }
+          # 取同一次 run 里 allure-report 产物的 id，拼出可直接下载的链接
+          # （actions/upload-artifact 输出的 Artifact download URL 即此格式）。
+          ALLURE_DOWNLOAD=""
+          ALLURE_ARTIFACT_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=allure-report" \
+            --jq '.artifacts[0].id // empty' 2>/dev/null || true)
+          if [ -n "$ALLURE_ARTIFACT_ID" ]; then
+            ALLURE_DOWNLOAD="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$ALLURE_ARTIFACT_ID"
+            DOWNLOAD_LINE="- Allure 报告下载：[直接下载]($ALLURE_DOWNLOAD)"
+          else
+            DOWNLOAD_LINE=""
+          fi
+          BACKEND_STATUS=$(map_status "${{ needs.backend.result }}")
+          FRONTEND_STATUS=$(map_status "${{ needs.frontend.result }}")
+          REPORT_STATUS=$(map_status "${{ needs.report.result }}")
+          # 用 heredoc 组装正文，再用 sed 去掉 YAML 缩进带来的左侧空格，
+          # 否则首行会被 Markdown 当成缩进代码块而不是标题。
+          BODY=$(cat <<EOF | sed 's/^ *//'
+          ## CI 摘要
+          - 后端：$BACKEND_STATUS
+          - 前端：$FRONTEND_STATUS
+          - Allure 报告：$REPORT_STATUS
+          $DOWNLOAD_LINE
+          > 由 CI 统一入口自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
+          EOF
+          )
+          # 去重：issue 评论可被 API 删除，故先删除本工作流之前发表的最新摘要，避免堆积。
+          OLD_IDS=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
+            --jq '.[] | select(.body != null and (.body | contains("## CI 摘要"))) | .id')
+          if [ -n "$OLD_IDS" ]; then
+            for id in $OLD_IDS; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/comments/$id" \
+                || echo "删除旧摘要评论 #$id 失败（跳过）"
+            done
+          fi
+          gh pr comment "$PR_NUMBER" --body "$BODY" --repo "$GITHUB_REPOSITORY"
