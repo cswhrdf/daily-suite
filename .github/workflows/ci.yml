@@ -140,6 +140,17 @@ jobs:
               *) printf '❔ %s' "$1" ;;
             esac
           }
+          # 取同一次 run 里 allure-report 产物的 id，拼出可直接下载的链接
+          # （actions/upload-artifact 输出的 Artifact download URL 即此格式）。
+          ALLURE_DOWNLOAD=""
+          ALLURE_ARTIFACT_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=allure-report" \
+            --jq '.artifacts[0].id // empty' 2>/dev/null || true)
+          if [ -n "$ALLURE_ARTIFACT_ID" ]; then
+            ALLURE_DOWNLOAD="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$ALLURE_ARTIFACT_ID"
+            DOWNLOAD_LINE="- Allure 报告下载：[直接下载]($ALLURE_DOWNLOAD)"
+          else
+            DOWNLOAD_LINE=""
+          fi
           BACKEND_STATUS=$(map_status "${{ needs.backend.result }}")
           FRONTEND_STATUS=$(map_status "${{ needs.frontend.result }}")
           REPORT_STATUS=$(map_status "${{ needs.report.result }}")
@@ -150,6 +161,7 @@ jobs:
           - 后端：$BACKEND_STATUS
           - 前端：$FRONTEND_STATUS
           - Allure 报告：$REPORT_STATUS
+          $DOWNLOAD_LINE
           > 由 CI 统一入口自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
           EOF
           )
