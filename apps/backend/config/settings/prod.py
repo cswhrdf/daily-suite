@@ -9,6 +9,9 @@ from .base import *  # noqa: F403
 # 生产必须关闭调试。
 DEBUG = False
 
+# 生产关闭开发/冒烟专用端点（api/echo、api/schema）。
+ENABLE_DEV_ENDPOINTS = False
+
 # 全站强制 HTTPS（反向代理终止 TLS 时由 X-Forwarded-Proto 判定）。
 SECURE_SSL_REDIRECT = env.bool("DJANGO_SECURE_SSL_REDIRECT", default=True)  # noqa: F405
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

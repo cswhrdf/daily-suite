@@ -74,6 +74,13 @@ const description = ref('')
 const status = ref<TodoStatus>('pending')
 const priority = ref<TodoPriority>('medium')
 const taskKind = ref<TaskKind>('single')
+// 标题与备选文案按条件切换：条件放在 t() 外部，两个分支各自是字面量 key。
+const panelTitle = computed(() =>
+  props.todo === null ? t('todos.edit.createTitle') : t('todos.edit.title'),
+)
+const alternativeLabel = computed(() =>
+  taskKind.value === 'single' ? t('todos.edit.reschedule') : t('todos.recurrence.presets'),
+)
 const singleDueAt = ref('')
 const startsAt = ref('')
 const dueAt = ref('')
@@ -394,7 +401,7 @@ defineExpose({
   <v-dialog v-model="visible" :fullscreen="smAndDown" max-width="720" :persistent="busy" scrollable>
     <v-card :rounded="smAndDown ? '0' : 'lg'">
       <v-card-title class="todo-edit-panel-header">
-        <span>{{ t(todo === null ? 'todos.edit.createTitle' : 'todos.edit.title') }}</span>
+        <span>{{ panelTitle }}</span>
         <v-btn
           :aria-label="t('todos.edit.close')"
           :disabled="busy"
@@ -571,7 +578,7 @@ defineExpose({
 
           <div v-if="todo !== null" class="todo-edit-panel-alternatives">
             <span class="text-body-2">
-              {{ t(taskKind === 'single' ? 'todos.edit.reschedule' : 'todos.recurrence.presets') }}
+              {{ alternativeLabel }}
             </span>
             <template v-if="taskKind === 'single'">
               <v-btn

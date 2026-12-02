@@ -92,6 +92,13 @@ const showEmpty = computed(() => {
 const filteredEmpty = computed(
   () => showEmpty.value && eventsStore.filters.tag !== null && unfilteredItems.value.length > 0,
 )
+// 空状态文案按「是否有标签筛选」切换：条件放在 t() 外部，两个分支各自是字面量 key。
+const emptyTitle = computed(() =>
+  filteredEmpty.value ? t('calendar.empty.filteredTitle') : t('calendar.empty.title'),
+)
+const emptyDescription = computed(() =>
+  filteredEmpty.value ? t('calendar.empty.filteredDescription') : t('calendar.empty.description'),
+)
 const recentItems = computed(() => {
   const now = Date.now()
   return items.value.filter((item) => {
@@ -219,7 +226,7 @@ async function saveEvent(id: number | null, input: EventInput): Promise<void> {
       return
     }
     closeEditor()
-    snackbar.success(t(id === null ? 'calendar.feedback.created' : 'calendar.feedback.updated'))
+    snackbar.success(id === null ? t('calendar.feedback.created') : t('calendar.feedback.updated'))
   } catch (error: unknown) {
     showFailure(error)
   } finally {
@@ -391,11 +398,9 @@ onMounted(() => {
           <app-empty-state
             v-if="showEmpty"
             class="calendar-view-empty"
-            :description="
-              t(filteredEmpty ? 'calendar.empty.filteredDescription' : 'calendar.empty.description')
-            "
+            :description="emptyDescription"
             icon="mdi-calendar-blank-outline"
-            :title="t(filteredEmpty ? 'calendar.empty.filteredTitle' : 'calendar.empty.title')"
+            :title="emptyTitle"
           >
             <template #action>
               <v-btn

@@ -139,6 +139,10 @@ jobs:
         # 只扫应用代码目录，不扫 tests（测试里 assert/凭据字面量属正常写法）。
         run: uv run bandit -r config -q --severity-level medium
 
+      - name: 安全约定静态检查（mass assignment / 限流）
+        # 脚本用自身路径定位仓库根，工作目录为 apps/backend 时需用相对路径回退一级。
+        run: python3 ../scripts/security_checks.py --scope backend
+
       # semgrep 刻意不装进 Python 依赖（其硬锁的 mcp 版本带已知漏洞，见
       # apps/backend/pyproject.toml 中 ci 组的注释），需要时用官方镜像在容器里跑。
       # 社区规则要联网拉 registry，私有仓库可改为挂载仓库内的 .semgrep/ 规则：

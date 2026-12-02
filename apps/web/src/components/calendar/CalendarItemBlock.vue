@@ -33,7 +33,10 @@ const kindLabel = computed(() => {
   if (overdue.value) {
     return t('calendar.item.overdue')
   }
-  return t(props.item.kind === 'event' ? 'calendar.item.event' : 'calendar.item.todo')
+  if (props.item.kind === 'event') {
+    return t('calendar.item.event')
+  }
+  return t('calendar.item.todo')
 })
 const accessibleLabel = computed(() =>
   [

@@ -23,6 +23,12 @@ const emit = defineEmits<{
 
 const { locale, t } = useI18n()
 const done = computed(() => props.todo.status === 'done')
+// 条件放在 t() 外部：两个分支各自是字面量实参，i18n Ally 才能静态识别。
+const statusLabel = computed(() =>
+  done.value
+    ? t('todos.item.restore', { title: props.todo.title })
+    : t('todos.item.complete', { title: props.todo.title }),
+)
 const recurring = computed(() => props.todo.rrule.trim() !== '')
 const progress = computed(() => subtaskProgress(props.subtasks))
 const priorityIcon = computed(
@@ -89,7 +95,7 @@ defineExpose({ changeStatus })
     </div>
     <div class="todo-list-item-heading">
       <v-checkbox-btn
-        :aria-label="t(done ? 'todos.item.restore' : 'todos.item.complete', { title: todo.title })"
+        :aria-label="statusLabel"
         :color="done ? 'success' : 'primary'"
         :data-test="`todo-status-${todo.id}`"
         :disabled="busy"
@@ -97,7 +103,7 @@ defineExpose({ changeStatus })
         @update:model-value="changeStatus"
       />
       <button
-        :aria-label="t(done ? 'todos.item.restore' : 'todos.item.complete', { title: todo.title })"
+        :aria-label="statusLabel"
         :aria-pressed="done"
         class="todo-list-item-title"
         :data-test="`todo-title-${todo.id}`"

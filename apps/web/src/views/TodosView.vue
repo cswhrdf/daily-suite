@@ -72,6 +72,13 @@ const hasFilters = computed(
     store.filters.tag !== null ||
     store.filters.search !== '',
 )
+// 空状态文案按「是否有筛选」切换：条件放在 t() 外部，两个分支各自是字面量 key。
+const emptyTitle = computed(() =>
+  hasFilters.value ? t('todos.empty.filteredTitle') : t('todos.empty.title'),
+)
+const emptyDescription = computed(() =>
+  hasFilters.value ? t('todos.empty.filtered') : t('todos.empty.description'),
+)
 const visibleListGroups = computed(() => todoGroupsForView(store.filters.view))
 const listCounts = computed<Record<TodoTimeGroup, number>>(() => ({
   today: store.listPagination.today.count,
@@ -227,7 +234,7 @@ async function saveTodo(id: number | null, input: TodoInput): Promise<void> {
       return
     }
     closePanel()
-    snackbar.success(t(id === null ? 'todos.feedback.created' : 'todos.feedback.updated'))
+    snackbar.success(id === null ? t('todos.feedback.created') : t('todos.feedback.updated'))
   } catch (error: unknown) {
     showFailure(error)
   } finally {
@@ -445,9 +452,9 @@ onMounted(() => {
     <template v-else>
       <app-empty-state
         v-if="store.viewMode === 'board' ? boardEmpty : listEmpty"
-        :description="t(hasFilters ? 'todos.empty.filtered' : 'todos.empty.description')"
+        :description="emptyDescription"
         icon="mdi-checkbox-marked-circle-outline"
-        :title="t(hasFilters ? 'todos.empty.filteredTitle' : 'todos.empty.title')"
+        :title="emptyTitle"
       >
         <template #action>
           <v-btn v-if="hasFilters" color="primary" variant="outlined" @click="clearFilters">
