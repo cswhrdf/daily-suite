@@ -4,7 +4,8 @@
 # 背景：
 #   dependabot.yml 中三个 update 块的定期更新 PR 都指向 bugfix/secrets，
 #   由 dependabot-auto-approve.yml 自动 approve + auto-merge 先合入该聚合分支；
-#   本 workflow 负责在「攒齐」后把整个聚合分支一次性 squash 合并回 main。
+#   本 workflow 负责在「攒齐」后创建一条把聚合分支合并回 main 的 PR，
+#   合并动作由人工审核完成（合入 main 不自动合并）。
 #
 # 判定「攒齐」：
 #   base=bugfix/secrets 且作者为 dependabot[bot] 的打开 PR 数量为 0，
@@ -12,16 +13,13 @@
 #
 # 幂等与容错：
 #   - 同步 PR 已存在则复用，不重复创建；
-#   - 用 compare API 的 ahead_by 判定差异，聚合分支不存在时按 0 处理，不让 job 变红；
-#   - --auto 让 GitHub 等全部 required checks 通过后才真正 squash 合并；冲突或检查
-#     未配置时保持等待/跳过，不影响下一次定时运行。
+#   - 用 compare API 的 ahead_by 判定差异，聚合分支不存在时按 0 处理，不让 job 变红。
 #
 # 说明：
 #   - 本 workflow 不 checkout 代码，gh 无法从 git remote 推断仓库，
 #     因此所有 gh 命令统一带 --repo "$GITHUB_REPOSITORY"；
 #   - 依赖 GitHub CLI（gh，ubuntu runner 内置）；
-#   - 仓库需在 Settings → General 中允许 auto-merge，否则 gh pr merge --auto 会失败
-#     （已做容错，不会让 job 变红）。
+#   - 合入 main 必须人工审核：本 workflow 只创建/复用同步 PR，不 approve、不 merge。
 # =============================================================================
 name: Dependabot 同步至 main
 
@@ -40,7 +38,7 @@ permissions:
 
 jobs:
   sync:
-    name: 聚合分支攒齐后 squash 合并回 main
+    name: 聚合分支攒齐后创建同步 PR 到 main
     # 仅定时与手动触发时运行，避免 pull_request 事件误跑同步逻辑。
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
@@ -93,23 +91,8 @@ jobs:
           else
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head bugfix/secrets \
               --title "chore(deps): 将 bugfix/secrets 的聚合依赖更新同步至 main" \
-              --body "Dependabot 定期更新已在 bugfix/secrets 上全部合入，现整体 squash 合并回 main。"
+              --body "Dependabot 定期更新已在 bugfix/secrets 上全部合入，请人工审核后合并回 main。"
           fi
-
-      - name: 批准并开启同步 PR 的自动 squash 合并
-        if: ${{ steps.gate.outputs.pending == '0' && steps.diff.outputs.ahead != '0' }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --base main \
-            --head bugfix/secrets --state open --json number --jq '.[0].number // empty')
-          [ -n "$PR" ] || { echo "未找到同步 PR，跳过。"; exit 0; }
-          gh pr review --approve "$PR" --repo "$GITHUB_REPOSITORY" \
-            || echo "已批准或无法批准（跳过）"
-          # --auto 让 GitHub 等 required checks 全绿后再 squash 合并；冲突或检查
-          # 未配置时保持等待/跳过，不影响下次定时运行。
-          gh pr merge "$PR" --auto --squash --repo "$GITHUB_REPOSITORY" \
-            || echo "自动合并已开启或条件未满足（跳过）"
 
   recreate:
     name: 同步 PR 合并后重建聚合分支

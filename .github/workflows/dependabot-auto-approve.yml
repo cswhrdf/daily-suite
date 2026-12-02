@@ -1,12 +1,12 @@
 # =============================================================================
-# Dependabot PR 自动审核与自动合并（按 compatibility score 放行）
+# Dependabot PR 自动审核与自动合并（仅限聚合分支 bugfix/secrets）
 #
-# 目的：让「兼容性评分足够高」的 Dependabot 依赖升级 PR 在 CI 全绿后自动合并，
-#   省掉人工 approve；评分不足或 major 升级仍保持人工审核。
+# 目的：让「兼容性评分足够高」的 Dependabot 定期更新 PR 在 CI 全绿后自动合并进
+#   聚合分支 bugfix/secrets；合入 main 必须经过人工审核，本 workflow 不处理。
 #
 # 放行规则：
-#   1. 所有 dependabot PR 先用 fetch-metadata 读取 update-type 与 compatibility-score
-#      （后者是 0-100 的整数百分比，查询不到时输出 0）；
+#   1. 所有指向聚合分支的 dependabot PR 先用 fetch-metadata 读取 update-type 与
+#      compatibility-score（后者是 0-100 的整数百分比，查询不到时输出 0）；
 #   2. compatibility-score >= 阈值且 update-type != version-update:semver-major 时：
 #      自动 approve，并开启 squash auto-merge；
 #   3. 其余情况（评分低于阈值、评分为 0/未知、major 升级）既不 approve 也不 merge，
@@ -37,10 +37,11 @@ name: Dependabot Auto Approve
 
 on:
   pull_request:
-    # pull_request 的 branches 过滤按 PR 的 base 分支匹配：定期更新 PR 的 base
-    # 已改为 bugfix/secrets，故必须一并监听，否则不会触发自动 approve/merge；
-    # main 仍在列表内，保证直接指向 main 的 security updates PR 照旧被处理。
-    branches: [main, bugfix/secrets]
+    # pull_request 的 branches 过滤按 PR 的 base 分支匹配：只处理 base 为聚合分支
+    # bugfix/secrets 的定期更新 PR（自动 approve + auto-merge 到聚合分支）。
+    # base=main 的 PR（含 security updates：漏洞驱动、不受 target-branch 影响、
+    # 始终指向 main）一律人工审核，本 workflow 不 approve、不合并。
+    branches: [bugfix/secrets]
 
 permissions:
   contents: write
