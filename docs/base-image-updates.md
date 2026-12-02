@@ -1,14 +1,15 @@
 # 基础镜像更新自动化
 
-目标：让基础镜像的版本与 digest 更新自动化，同时保证 Trivy 扫到的镜像列表永远与 Dockerfile 一致。
+目标：让基础镜像的版本与 digest 更新自动化，同时保证 Trivy 扫到的镜像列表永远与 Dockerfile 及 compose 中的 nginx 镜像一致。
 
 相关文档：[CI/CD 流水线](ci-cd.md) ｜ [容器部署](deployment.md)
 
 ## 单一事实来源
 
-- `docker/backend.Dockerfile` 与 `docker/web.Dockerfile` 的 `FROM` 行是基础镜像的**唯一来源**。
-- `security.yml` 的 `trivy-image` 矩阵不再手写，由 `base-images` job 调用 `.github/scripts/base_images.py` 解析 `FROM` 后经 `fromJSON` 注入。
-- 因此**改镜像只需改 Dockerfile，workflow 自动跟随**。
+- 镜像来源有两处：`docker/backend.Dockerfile` 的 `FROM` 行，以及 `docker-compose.yml` 中 `nginx` 服务的 `image`。
+- nginx 用官方镜像，`docker/nginx.conf` 与前端 `apps/web/dist` 都以只读挂载提供，因此没有自建的前端镜像 Dockerfile。
+- `security.yml` 的 `trivy-image` 矩阵不再手写，由 `base-images` job 调用 `.github/scripts/base_images.py` 解析上述两处后经 `fromJSON` 注入。
+- 因此**改镜像只需改这两处，workflow 自动跟随**。
 
 ## `FROM` 必须是字面量
 
@@ -23,6 +24,7 @@
   - `docker/caddy.Dockerfile`
   - `# syntax=` 引用的 `docker/dockerfile`
   - `COPY --from` 的 uv 镜像
+- compose 中 nginx 的 `image:` 不在 `dockerfile` manager 覆盖范围：改 tag 需人工修改 `docker-compose.yml`，digest 不自动更新，由 Trivy 扫描兜底。
 
 ## 与 Dependabot 的分工
 
@@ -57,6 +59,6 @@ python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
 
 ## 修改时要注意
 
-- 新增或更换基础镜像：改 Dockerfile 的 `FROM` 行即可，不要手工往 `security.yml` 里补矩阵。
+- 新增或更换基础镜像：改 Dockerfile 的 `FROM` 行即可（nginx 则改 `docker-compose.yml` 的 `image`），不要手工往 `security.yml` 里补矩阵。
 - 若某处确实需要变量化或静态 tag（如 Caddy 自建镜像的构建基座），保持其 Renovate 关闭状态，并在评审时人工确认。
 - Trivy 命中的结果当前只通过退出码阻断流水线，未上传 SARIF，详见 [CI/CD 流水线](ci-cd.md) 的权限说明。

@@ -11,9 +11,9 @@
 #   - 健康检查：用镜像自带的 python 探针请求 /healthz，无需额外安装 curl/wget。
 #   - 基础镜像：FROM 行刻意写成字面量（不引入 ARG 变量），它是唯一事实来源；
 #     Security Scan 的 trivy-image 矩阵由 .github/scripts/base_images.py 从
-#     docker/backend.Dockerfile 与 docker/web.Dockerfile 的 FROM 行实时派生；
-#     Renovate 按 docker:pinDigests 自动补 `@sha256:<digest>` 并持续更新 digest，
-#     从而捕获上游「tag 不变但镜像被重建」的发布。
+#     docker/backend.Dockerfile 的 FROM 行与 docker-compose.yml 中 nginx 服务的
+#     image 实时派生；Renovate 按 docker:pinDigests 自动补 `@sha256:<digest>` 并
+#     持续更新 digest，从而捕获上游「tag 不变但镜像被重建」的发布。
 # =============================================================================
 
 # ---------- Stage 1：builder ----------

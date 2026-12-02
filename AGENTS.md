@@ -66,9 +66,10 @@
 
 ## 基础镜像更新
 
-- **单一事实来源**：`docker/backend.Dockerfile` 与 `docker/web.Dockerfile` 的 `FROM` 行；`security.yml` 的 `trivy-image` 矩阵由 `base-images` job 调用 `.github/scripts/base_images.py` 解析后注入，改镜像只需改 Dockerfile。
+- **单一事实来源**：`docker/backend.Dockerfile` 的 `FROM` 行与 `docker-compose.yml` 中 `nginx` 服务的 `image`；`security.yml` 的 `trivy-image` 矩阵由 `base-images` job 调用 `.github/scripts/base_images.py` 解析后注入，改镜像只需改这两处。
+- **nginx 不自建镜像**：使用官方 `nginx:1.31-alpine`，`docker/nginx.conf` 与前端 `apps/web/dist` 由 compose 以只读挂载提供，dist 由发布流程（或本地 `pnpm build`）预先生成。
 - **`FROM` 必须是字面量**：不要写成 `python:${PYTHON_VERSION}-slim-bookworm` 这类变量形式，否则自动加 digest 的工具无法可靠改写。
-- **Renovate 负责 docker**：`renovate.json` 只启用 `dockerfile` manager，`docker:pinDigests` 把 `FROM` 固定为 `tag@sha256:<digest>` 并持续更新；`docker/caddy.Dockerfile`、`# syntax=` 引用的 `docker/dockerfile`、`COPY --from` 的 uv 镜像已显式关闭，保持人工维护。
+- **Renovate 负责 docker**：`renovate.json` 只启用 `dockerfile` manager，`docker:pinDigests` 把 `FROM` 固定为 `tag@sha256:<digest>` 并持续更新；`docker/caddy.Dockerfile`、`# syntax=` 引用的 `docker/dockerfile`、`COPY --from` 的 uv 镜像已显式关闭，保持人工维护。compose 中 nginx 的 `image:` 不在其覆盖范围，digest 不自动更新，靠 Trivy 扫描兜底。
 - **与 Dependabot 分工**：Dependabot 继续管 uv / npm / github-actions，`dependabot-auto-approve.yml` 的兼容性评分门禁不变；Renovate PR 的 actor 不是 `dependabot[bot]`，不会被自动 approve/merge，需人工评审。
 
 接入步骤、digest 更新机制与本地校验命令见 [docs/base-image-updates.md](docs/base-image-updates.md)。
@@ -81,6 +82,6 @@
 
 - 后端配置：`apps/backend/config/settings/*.py`；认证：`apps/backend/config/auth_views.py`、`auth_cookies.py`、`auth_serializers.py`；路由：`apps/backend/config/urls.py`
 - 前端：`apps/web/src/`（`api/http.ts`、`stores/auth.ts`、`router/guard.ts`、`views/LoginView.vue`）；`apps/web/vite.config.ts`
-- 部署：`docker-compose.yml`、`docker-compose.infra.yml`、`docker/{nginx.conf, Caddyfile, caddy.Dockerfile, backend.Dockerfile, web.Dockerfile}`
+- 部署：`docker-compose.yml`、`docker-compose.infra.yml`、`docker/{nginx.conf, Caddyfile, caddy.Dockerfile, backend.Dockerfile}`
 - 基础镜像自动化：`renovate.json`、`.github/scripts/base_images.py`、`.github/workflows/security.yml`
 - 通用文档：`docs/getting-started.md`、`docs/deployment.md`、`docs/architecture.md`、`docs/quality-gates.md`、`docs/ci-cd.md`、`docs/base-image-updates.md`

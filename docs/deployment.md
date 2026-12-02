@@ -23,7 +23,7 @@
 镜像：
 
 - `docker/backend.Dockerfile` → `home-toolkit-backend:dev`（多阶段、非 root、`uv.lock` 锁版本）。
-- `docker/web.Dockerfile` → `home-toolkit-nginx:dev`（pnpm workspace 构建 `apps/web` 的 dist 打进 nginx）。
+- `nginx` 使用官方 `nginx:1.31-alpine`，`docker/nginx.conf` 与 `apps/web/dist` 以只读挂载提供；dist 由发布流程（或本地 `pnpm build`）预先生成，目录不存在时站点为空。
 - `docker/caddy.Dockerfile` → `home-toolkit-caddy:dev`（官方 builder 镜像里编译 DNS provider 插件）。
 
 构建上下文均为仓库根目录，Dockerfile 内 `COPY` 路径以此为准。
