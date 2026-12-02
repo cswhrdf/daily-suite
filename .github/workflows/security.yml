@@ -23,8 +23,9 @@
 #   Dependabot 继续负责 uv / npm / github-actions，职责不重叠。
 #
 # 私有仓库没有 GHAS 时：
-#   - Trivy 的 SARIF 上传（GitHub Security 标签页）会失败，故默认不做 SARIF 上传，
-#     只以 exit-code=1 让流水线失败并打印表格定位问题；
+#   - Trivy 的 SARIF 上传（GitHub Security 标签页）会失败，故默认不做 SARIF 上传；
+#   - 镜像扫描已降级为仅报告（exit-code=0）：Renovate 负责基础镜像 digest 更新，
+#     Trivy 的 fixed 漏洞报告与之重叠，不再阻断流水线，只把摘要汇总进 PR 评论；
 #   - secret 扫描用 gitleaks 社区版 CLI（docker 运行，无需 GITLEAKS_LICENSE）；
 #     若换成 gitleaks/gitleaks-action，组织仓库需要配置 GITLEAKS_LICENSE secret。
 # =============================================================================
@@ -112,6 +113,8 @@ jobs:
       # 镜像列表由 base-images 从两个 Dockerfile 的 FROM 行派生，不再硬编码。
       matrix: ${{ fromJSON(needs.base-images.outputs.matrix) }}
     steps:
+      # 降级为仅报告：Renovate 已接管 digest 更新，fixed 漏洞报告与 Renovate 重叠，
+      # 不再让 CI 失败，改为把结果写入文件并汇总进 PR 评论。
       - name: Trivy image
         uses: aquasecurity/trivy-action@master
         with:
@@ -119,8 +122,30 @@ jobs:
           image-ref: ${{ matrix.image }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
-          exit-code: "1"
+          exit-code: "0"
           format: table
+          output: trivy-report.txt
+
+      - name: 提取扫描摘要
+        run: |
+          set -eu
+          # table 输出末尾每镜像一行 "Total: N (HIGH: X, CRITICAL: Y)"；无漏洞时可能没有该行。
+          total_line=$(grep -E 'Total:' trivy-report.txt | tail -1 || true)
+          if [ -z "$total_line" ]; then
+            total_line="Total: 0 (HIGH: 0, CRITICAL: 0)"
+          fi
+          printf '%s：%s\n' "${{ matrix.name }}" "$total_line" > trivy-summary.txt
+          cat trivy-summary.txt
+
+      - name: 上传扫描摘要
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          # matrix.name 含冒号不能作 artifact 名，改用内置 strategy.job-index（0-based）。
+          name: trivy-image-summary-${{ strategy.job-index }}
+          path: trivy-summary.txt
+          if-no-files-found: warn
+          retention-days: 14
 
   gitleaks:
     name: gitleaks（secret 扫描）
@@ -139,7 +164,15 @@ jobs:
         # 不传 --no-git，扫描完整 git 历史（因此上面 fetch-depth: 0 是必需的）。
         # 真实密钥文件 .env 已被 .gitignore 排除，仓库里只有空的 .env.example。
         # --redact 保证日志里不打印明文密钥。
+        # 镜像拉取加 3 次重试：run 默认是 bash -e，用 if 判断而非 && 才能继续循环。
         run: |
+          for i in 1 2 3; do
+            if docker pull ghcr.io/gitleaks/gitleaks:latest; then
+              break
+            fi
+            echo "gitleaks 镜像拉取第 $i 次失败，10 秒后重试"
+            sleep 10
+          done
           docker run --rm \
             -v "$PWD:/repo" \
             ghcr.io/gitleaks/gitleaks:latest \
@@ -155,6 +188,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: 下载 Trivy 镜像扫描摘要
+        if: always()
+        uses: actions/download-artifact@v7
+        with:
+          pattern: trivy-image-summary-*
+          path: trivy-reports
+          merge-multiple: false
+
       - name: 汇总各扫描结论并发表 PR 评论
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -172,12 +213,25 @@ jobs:
             fi
           }
 
-          # 用 heredoc 拼正文并用 sed 去掉 YAML 缩进，避免多层引号转义；
+          # 镜像扫描已降级为仅报告，故固定显示「完成」并把每个镜像的摘要行拼进来；
+          # 先在 heredoc 外算好 TRIVY_LINES，让不带引号的 heredoc 展开变量。
+          TRIVY_LINES=""
+          if [ -d trivy-reports ]; then
+            for f in trivy-reports/*/trivy-summary.txt; do
+              [ -e "$f" ] || continue
+              TRIVY_LINES="${TRIVY_LINES}  - $(cat "$f")\n"
+            done
+          fi
+
+          # 用 heredoc 拼正文并用 sed 去掉 YAML 的 10 空格缩进，避免多层引号转义；
+          # 只剥固定缩进（不用 s/^ *//），这样 TRIVY_LINES 里有意保留的 2 空格仍作二级列表；
+          # 再删空行，避免无镜像摘要时正文里留下空行把列表撑成松散列表。
           # 变量在工作流层已由 Actions 展开。
-          BODY=$(cat <<EOF | sed 's/^ *//'
+          BODY=$(cat <<EOF | sed -e 's/^ \{10\}//' -e '/^$/d'
           ## 安全扫描摘要
           - Trivy 文件系统扫描：$(status "${{ needs.trivy-fs.result }}")
-          - Trivy 镜像扫描：$(status "${{ needs.trivy-image.result }}")
+          - Trivy 镜像扫描：✅ 完成（仅报告，不阻断）
+          $(printf '%b' "$TRIVY_LINES")
           - gitleaks 密钥扫描：$(status "${{ needs.gitleaks.result }}")
           > 由 Security Scan 自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})
           EOF

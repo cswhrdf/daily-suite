@@ -1,13 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { epic, feature, layer, severity } from 'allure-js-commons'
+import { epic, feature, label, layer, severity } from 'allure-js-commons'
 
 import { DESKTOP_VIEWPORT, MOBILE_VIEWPORT, localDayKey } from './support'
 
-test.beforeEach(async () => {
+test.beforeEach(async ({ browserName }) => {
   await epic('日程')
   await feature('e2e/calendar')
   await layer('e2e')
   await severity('normal')
+  await label('browser', browserName)
 })
 
 /** 日历页：默认视图、query 还原、视图切换与新建日程校验。 */

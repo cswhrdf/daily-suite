@@ -27,7 +27,21 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
-  reporter: [['list'], ['allure-playwright', { outputFolder: 'allure-results' }]],
+  reporter: [
+    ['list'],
+    [
+      'allure-playwright',
+      {
+        outputFolder: 'allure-results',
+        // 运行级环境信息：写入 environment.properties，随报告 Environment 页展示。
+        // 浏览器信息用动态 label（见各 spec 的 browser 标签）标记，不在此静态写死。
+        environmentInfo: {
+          'Base URL': BASE_URL,
+          CI: String(isCI),
+        },
+      },
+    ],
+  ],
   expect: {
     timeout: 15_000,
   },

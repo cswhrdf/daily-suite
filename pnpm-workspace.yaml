@@ -17,6 +17,17 @@ overrides:
   # cross-spawn <7.1.0 存在 Windows 命令注入漏洞（GHSA-ghv9-86vm-4v8m，critical），
   # 由 eslint 传递依赖带入；钉到修复版 >=7.1.0，语义范围不变、API 兼容。
   cross-spawn: ^7.1.0
+  # uuid <11.1.1 存在 GHSA-w5hq-g745-h8pq（moderate）；postman-collection 锁死 8.3.2，
+  # 仅调用 uuid.v4()，11.x 的 require 入口兼容。
+  "postman-collection>uuid": ^11.1.1
+  # glob 13.x 存在 GHSA-qxr8-q827-836c（moderate）；js-beautify 仅用 globSync / hasMagic，
+  # 14.x 语义不变，且其依赖 minimatch ^11 顺带消掉 glob>minimatch 这条链。
+  "js-beautify>glob": ^14.0.6
+  # minimatch 10.x 存在 GHSA-g3hv-75wg-m249 / GHSA-c859-jr93-m5j4（moderate）；
+  # editorconfig 仅用 Minimatch / escape，11.x 仍导出。注意：pnpm 12 不支持
+  # 「a>b>c」三级选择器（ERR_PNPM_INVALID_SELECTOR），而 editorconfig 在本仓库
+  # 仅由 js-beautify 引入，故按二级选择器写，作用范围等价。
+  "editorconfig>minimatch": ^11.0.8
 
 auditConfig:
   # faker 5.5.3 无 helpers.fake（该漏洞 API 不存在），postman-collection/Prism 均不调用；
