@@ -9,11 +9,11 @@
 | `backend.yml`（Backend CI） | 改动 `apps/backend/**` 的推送（`main`）／PR，可手动 | `uv sync --locked --all-groups` → `ruff check` → `ruff format --check` → `mypy`（strict）→ `pytest`（100% 覆盖率门禁，产出 Allure 结果）→ `pip-audit`（OSV，`--strict` 有洞即拦）→ `bandit`（medium 及以上）→ `deptry`（硬门禁）；附带 `postgres:19-alpine` service 容器 |
 | `frontend.yml`（Frontend CI） | 改动 `apps/web/**`、锁文件、根 `package.json` 的推送（`main`）／PR，可手动 | 仓库根 `pnpm install --frozen-lockfile` → eslint → stylelint → vue-tsc → vitest（覆盖率 100% 硬门禁，产出 Allure 结果）→ Playwright E2E（默认启用）→ `pnpm audit --audit-level=high` |
 | `report.yml`（Allure Report） | Backend CI／Frontend CI 运行结束后（`workflow_run`），可手动 | 下载前后端 `allure-results` → 合并到同一目录 → `allure generate`（Allure 3，Node 运行时，无需 Java）→ 上传 `allure-report` artifact（保留 30 天）。上游失败也出报告，被取消的运行不处理 |
-| `security.yml`（Security Scan） | 推送 `main`、依赖或 `docker/**` 变更的 PR、每周一 03:00 UTC、手动 | Trivy `fs`（漏洞 + secret + IaC）与 `image`（镜像列表由 `base-images` job 从 `backend.Dockerfile` 的 `FROM` 行与 compose 的 nginx `image` 派生）、gitleaks 扫完整 git 历史；命中即失败 |
+| `security.yml`（Security Scan） | 推送 `main`、依赖或 `docker/**` 变更的 PR、每周一 03:00 UTC、手动 | Trivy `fs`（漏洞 + secret + IaC）与 `image`（镜像列表由 `base-images` job 从 `backend.Dockerfile`、`caddy.Dockerfile` 的 `FROM` 行派生，不含 compose 中的 nginx）、gitleaks 扫完整 git 历史；命中即失败 |
 | `dependency-review.yml` | PR → `main` | 只看本 PR 新引入／升级的依赖，`high` 及以上阻断；豁免写在 `.github/dependency-review-config.yml`。public 免费，私有仓库需 GitHub Code Security |
 | `dependabot-auto-approve.yml` | `dependabot[bot]` 的 PR → `main` | 读兼容性评分：评分 ≥ 阈值且非 major 时自动 approve 并开启 squash auto-merge，其余保持人工审核 |
 | `dependabot.yml` | 每周一 04:00（Asia/Shanghai） | 更新 uv（`/apps/backend`）、npm（`/`，覆盖 pnpm workspace）、github-actions（`/`）；minor + patch 分组，major 单独开 PR；typescript 的 major 暂忽略 |
-| `renovate.json`（Renovate App） | 每周一 05:00 前（Asia/Shanghai） | 只启用 `dockerfile` manager：`docker:pinDigests` 把 `docker/backend.Dockerfile` 的 `FROM` 固定为 `tag@sha256:<digest>` 并持续更新 digest；compose 中 nginx 的 `image:` 不在其覆盖范围，改 tag 由人工完成、Trivy 扫描兜底；不改 npm／pip／actions；PR 需人工评审（不会被 Dependabot 自动审批命中） |
+| `renovate.json`（Renovate App） | 每周一 05:00 前（Asia/Shanghai） | 只启用 `dockerfile` manager：`docker:pinDigests` 把 `docker/backend.Dockerfile` 与 `docker/caddy.Dockerfile` 的 `FROM` 固定为 `tag@sha256:<digest>` 并持续更新 digest（caddy 的 builder 与 runtime 两个 `FROM` 都包含）；不改 npm／pip／actions；`docker-compose.yml` 不在覆盖范围（其 nginx 镜像也不参与 Trivy 镜像扫描）；PR 需人工评审（不会被 Dependabot 自动审批命中） |
 
 ## Secrets / Variables
 

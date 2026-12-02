@@ -12,15 +12,15 @@
 #   - fs 模式：扫仓库里的锁文件/配置（含 IaC 与 secret），不依赖镜像构建；
 #   - image 模式：扫实际使用的基础镜像的 OS 包漏洞。
 #
-# 镜像列表只有两处事实来源：
-#   docker/backend.Dockerfile 的 FROM 行，以及 docker-compose.yml 中 nginx 服务的
-#   image（官方 nginx 镜像；配置与前端 dist 以只读挂载提供，无自建前端镜像）。
+# 镜像列表只有两处事实来源：docker/backend.Dockerfile 与 docker/caddy.Dockerfile
+#   的 FROM 行（caddy 为 xcaddy 自建，builder 与 runtime 两个 FROM 都扫描）。
+#   docker-compose.yml 是本地开发专用编排，不作为生产安全门禁的镜像来源，
+#   因此 nginx 官方镜像暂不进入扫描矩阵。
 #   base-images job 调用 .github/scripts/base_images.py 实时解析出 JSON matrix，
 #   trivy-image 通过 needs + fromJSON 使用，workflow 内不再手写镜像 tag。
 #   基础镜像的 tag/digest 由 Renovate（renovate.json，docker:pinDigests）
 #   负责固定与更新，从而能捕获「tag 不变但上游镜像被重建」的 digest 变化；
-#   compose 的 image 字段不在 Renovate dockerfile manager 覆盖范围内，改 tag 由人工完成，
-#   Trivy 扫描兜底；Dependabot 继续负责 uv / npm / github-actions，职责不重叠。
+#   Dependabot 继续负责 uv / npm / github-actions，职责不重叠。
 #
 # 私有仓库没有 GHAS 时：
 #   - Trivy 的 SARIF 上传（GitHub Security 标签页）会失败，故默认不做 SARIF 上传，
@@ -40,7 +40,7 @@ on:
       - "apps/**/package.json"
       - "apps/**/pnpm-lock.yaml"
       - "docker/**"
-      # nginx 镜像写在 compose 里（官方镜像 + 只读挂载），改 tag 不会命中 docker/**。
+      # compose 不进镜像矩阵；保留触发只为让 Trivy fs 一并复查 IaC 配置。
       - "docker-compose.yml"
       - ".github/scripts/**"
       - ".github/workflows/security.yml"
@@ -98,7 +98,7 @@ jobs:
       - name: 解析脚本单元测试
         run: python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
 
-      - name: 解析 FROM 行与 compose 镜像并输出 matrix
+      - name: 解析 FROM 行并输出 matrix
         id: derive
         run: python3 .github/scripts/base_images.py --github-output >> "$GITHUB_OUTPUT"
 
@@ -109,7 +109,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      # 镜像列表由 base-images 从 Dockerfile 的 FROM 行与 compose 的 nginx image 派生，不再硬编码。
+      # 镜像列表由 base-images 从两个 Dockerfile 的 FROM 行派生，不再硬编码。
       matrix: ${{ fromJSON(needs.base-images.outputs.matrix) }}
     steps:
       - name: Trivy image

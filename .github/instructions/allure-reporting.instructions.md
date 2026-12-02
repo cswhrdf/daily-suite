@@ -54,6 +54,18 @@ Allure 的 Suites 树顶层**不是**由 `epic` 决定的。结果里的 `parent
 pnpm audit 的 JSON 与 vitest 的 `coverage-summary.json` / `lcov.info` 作为附件复制进
 结果目录，因此同样随 artifact 上传、被重写脚本归入「质量门禁」顶层。
 
+**顶层顺序**：Allure 3 的 Suites 树按结果 `start` 升序排列顶层节点；`start` 完全
+相同时顺序由报告内部的分组与哈希决定，**既不按文件名字典序、也不按文件读取顺序**，
+因此实现必须保证时间戳严格递增。`relabel-allure-results.mjs` 会把 `gate` 结果的
+`start` / `stop` 统一挪到所有非 gate 结果之后（取非 gate 最大 `start`，再按原有先后
+给 gate 分配 `最大 start + 1000 × 序号`，并保留原时长），使「质量门禁」固定排在
+「后端 / 前端单测 / 前端 E2E」之后，且重复执行得到相同时间戳（幂等）。
+
+**门禁描述**：两个门禁脚本按附件文件名（basename）识别 `coverage-summary.json`
+（vitest json-summary）、`audit-report.json`（pnpm audit --json）与 `coverage.json`
+（pytest-cov json），把统计结果转成 Markdown 写入结果的 `description`；其他附件或
+解析失败时不生成描述、保持原状。
+
 这一层只是「平台/层级」维度，与第 1 节的四层闭集（epic/feature/layer/severity）
 **正交、互不影响**：脚本不改 `suite`、`epic`、`feature`、`layer`、`severity`，第二层
 仍是原有 `suite`（如 `test_auth`、`todos store`、E2E spec 名）。四层闭集不变，
@@ -161,7 +173,8 @@ test.beforeEach(async () => {
   `scripts/write-allure-gate-result.mjs` 追加 `framework=gate` 结果并附带原始报告；
   合并后上传 `frontend-allure-results` 产物。
 - `report.yml`：下载两份产物 → 合并到 `merged/` → 跑
-  `node scripts/relabel-allure-results.mjs merged` 重写顶级分类 → `npx --yes allure@3
+  `node scripts/relabel-allure-results.mjs merged` 重写顶级分类（并把 `gate` 结果的
+  时间戳挪到最后，使「质量门禁」在 Suites 树中固定排末位）→ `npx --yes allure@3
   generate merged --config allurerc.mjs --clean --output allure-report` → 上传
   `allure-report` 产物。`generate` 会执行 `qualityGate`，门禁失败时作业以非零码失败；
   历史与报告两个上传步骤都带 `if: always()`（历史额外限定 main push），保证失败报告

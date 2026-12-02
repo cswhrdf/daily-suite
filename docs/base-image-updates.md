@@ -1,15 +1,16 @@
 # 基础镜像更新自动化
 
-目标：让基础镜像的版本与 digest 更新自动化，同时保证 Trivy 扫到的镜像列表永远与 Dockerfile 及 compose 中的 nginx 镜像一致。
+目标：让基础镜像的版本与 digest 更新自动化，同时保证 Trivy 扫到的镜像列表永远与各 Dockerfile 的 `FROM` 一致。
 
 相关文档：[CI/CD 流水线](ci-cd.md) ｜ [容器部署](deployment.md)
 
 ## 单一事实来源
 
-- 镜像来源有两处：`docker/backend.Dockerfile` 的 `FROM` 行，以及 `docker-compose.yml` 中 `nginx` 服务的 `image`。
+- 镜像来源有两处：`docker/backend.Dockerfile` 与 `docker/caddy.Dockerfile` 的 `FROM` 行。caddy 为 xcaddy 自建镜像，builder 与 runtime 两个 `FROM` 都会纳入扫描。
 - nginx 用官方镜像，`docker/nginx.conf` 与前端 `apps/web/dist` 都以只读挂载提供，因此没有自建的前端镜像 Dockerfile。
-- `security.yml` 的 `trivy-image` 矩阵不再手写，由 `base-images` job 调用 `.github/scripts/base_images.py` 解析上述两处后经 `fromJSON` 注入。
-- 因此**改镜像只需改这两处，workflow 自动跟随**。
+- `docker-compose.yml` 是本地开发专用编排，不作为生产安全门禁的镜像事实来源；其中 `nginx` 服务的 `image` 不参与 Trivy 镜像扫描，生产部署配置建立后再另行纳入。
+- `security.yml` 的 `trivy-image` 矩阵不再手写，由 `base-images` job 调用 `.github/scripts/base_images.py` 解析上述两个 Dockerfile 的 `FROM` 后经 `fromJSON` 注入。
+- 因此**改镜像只需改这两个 Dockerfile 的 `FROM`，workflow 自动跟随**。
 
 ## `FROM` 必须是字面量
 
@@ -20,11 +21,11 @@
 
 - `renovate.json` 只启用 `dockerfile` manager。
 - `docker:pinDigests` 会把 `FROM` 固定为 `tag@sha256:<digest>` 并持续更新 digest，从而捕获「tag 不变但上游重建镜像」的场景。
+- `docker/backend.Dockerfile` 与 `docker/caddy.Dockerfile` 的 `FROM` 均已放开自动更新（caddy 的 builder 与 runtime 两个 `FROM` 都会固定 digest）。
 - 以下位置已显式关闭，保持人工维护：
-  - `docker/caddy.Dockerfile`
   - `# syntax=` 引用的 `docker/dockerfile`
   - `COPY --from` 的 uv 镜像
-- compose 中 nginx 的 `image:` 不在 `dockerfile` manager 覆盖范围：改 tag 需人工修改 `docker-compose.yml`，digest 不自动更新，由 Trivy 扫描兜底。
+- `docker-compose.yml` 属本地开发编排，且其 nginx 镜像不进入 Trivy 镜像矩阵，因此无需纳入自动 digest 更新；生产部署配置建立后再评估。
 
 ## 与 Dependabot 的分工
 
@@ -59,6 +60,6 @@ python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
 
 ## 修改时要注意
 
-- 新增或更换基础镜像：改 Dockerfile 的 `FROM` 行即可（nginx 则改 `docker-compose.yml` 的 `image`），不要手工往 `security.yml` 里补矩阵。
-- 若某处确实需要变量化或静态 tag（如 Caddy 自建镜像的构建基座），保持其 Renovate 关闭状态，并在评审时人工确认。
+- 新增或更换基础镜像：改 Dockerfile 的 `FROM` 行即可（nginx 仍由本地 compose 引用官方浮动 tag，其变更不触发 Trivy 镜像扫描），不要手工往 `security.yml` 里补矩阵。
+- 若某处确实需要变量化或静态 tag（如 `# syntax=` 引用的 `docker/dockerfile` 与 `COPY --from` 的 uv 镜像），保持其 Renovate 关闭状态，并在评审时人工确认。
 - Trivy 命中的结果当前只通过退出码阻断流水线，未上传 SARIF，详见 [CI/CD 流水线](ci-cd.md) 的权限说明。

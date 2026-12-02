@@ -21,6 +21,10 @@ layer / severity 按 name 推断：名称含「审计」或 audit 视为安全�
 （``security`` + ``critical``），其余按单测门禁（``unit`` + ``normal``）。
 也可用环境变量 ``ALLURE_GATE_LAYER`` / ``ALLURE_GATE_SEVERITY`` 显式覆盖。
 
+描述生成：附件按文件名识别，``coverage.json``（pytest-cov ``--cov-report=json``）
+会转成 Markdown 写入结果的 ``description``；其他附件或解析失败时不生成描述，
+行为与旧版一致。
+
 脚本零依赖，只用 Python 标准库。
 """
 
@@ -28,12 +32,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import shutil
 import sys
 import time
 import uuid
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # 门禁结果固定顶层分类，与 relabel 脚本的映射保持一致。
 TOP_LEVEL = "质量门禁"
@@ -123,6 +130,109 @@ def attach_file(source: Path, results_dir: Path) -> dict[str, str] | None:
     }
 
 
+def _format_percent(value: float) -> str:
+    """把比例格式化为百分比文本，去掉无意义的小数尾零。
+
+    :param value: 百分比数值（0-100）。
+    :returns: 形如 ``100%`` 或 ``99.5%`` 的文本。
+    """
+    text = f"{value:.2f}".rstrip("0").rstrip(".")
+    return f"{text}%"
+
+
+def _ratio_percent(covered: int, total: int) -> str:
+    """按覆盖数 / 总数计算百分比文本，总数为 0 时返回占位符。
+
+    :param covered: 已覆盖数量。
+    :param total: 总数量。
+    :returns: 百分比文本，或 ``—``。
+    """
+    if total <= 0:
+        return "—"
+    return _format_percent(covered * 100 / total)
+
+
+def describe_coverage_json(data: object, status: str) -> str:
+    """把 pytest-cov 的 ``coverage.json`` 转成 Markdown 描述。
+
+    :param data: 解析后的 ``coverage.json`` 内容。
+    :param status: 门禁状态（``passed`` / ``failed``）。
+    :returns: Markdown 描述。
+    :raises TypeError: 结构不符或字段类型不对时抛出，由调用方静默跳过。
+    """
+    totals = data.get("totals") if isinstance(data, dict) else None
+    if not isinstance(totals, dict):
+        msg = "缺少 totals 字段或类型不符"
+        raise TypeError(msg)
+
+    fields = ("covered_lines", "num_statements", "covered_branches", "num_branches")
+    values: dict[str, int] = {}
+    for field in fields:
+        value = totals.get(field)
+        if not isinstance(value, int):
+            msg = f"totals.{field} 缺失或不是整数"
+            raise TypeError(msg)
+        values[field] = value
+
+    lines = "| 行 | {covered} | {total} | {pct} |".format(
+        covered=values["covered_lines"],
+        total=values["num_statements"],
+        pct=_ratio_percent(values["covered_lines"], values["num_statements"]),
+    )
+    branches = "| 分支 | {covered} | {total} | {pct} |".format(
+        covered=values["covered_branches"],
+        total=values["num_branches"],
+        pct=_ratio_percent(values["covered_branches"], values["num_branches"]),
+    )
+
+    conclusion = "覆盖率门槛 100%，含分支" if status == "passed" else "覆盖率未达门槛"
+    mark = "✅ 通过" if status == "passed" else "❌ 未通过"
+    return "\n".join(
+        [
+            f"**结论**：{mark}（{conclusion}）",
+            "",
+            "| 指标 | 覆盖 | 总数 | 比例 |",
+            "| --- | --- | --- | --- |",
+            lines,
+            branches,
+        ]
+    )
+
+
+# 附件文件名 → 描述生成函数。未登记的文件名不生成描述。
+ATTACHMENT_DESCRIBERS = {
+    "coverage.json": describe_coverage_json,
+}
+
+
+def build_description(
+    attachments: list[dict[str, str]], results_dir: Path, status: str
+) -> str | None:
+    """依次尝试识别附件并生成 Markdown 描述。
+
+    只按附件文件名（basename）判断类型，解析失败时打印 debug 提示并继续尝试下一个附件，
+    全部失败或无匹配附件时返回 ``None``（结果里不写 ``description``）。
+
+    :param attachments: 已复制的附件列表。
+    :param results_dir: 结果目录绝对路径。
+    :param status: 门禁状态。
+    :returns: 生成的 Markdown 描述，无法生成时为 ``None``。
+    """
+    for attachment in attachments:
+        describer = ATTACHMENT_DESCRIBERS.get(Path(attachment["name"]).name)
+        if describer is None:
+            continue
+        try:
+            raw = (results_dir / attachment["source"]).read_text(encoding="utf-8")
+            text = describer(json.loads(raw), status)
+        except (OSError, TypeError, ValueError) as error:
+            logger.debug("跳过附件描述生成：%s（%s）", attachment["name"], error)
+            continue
+        if text:
+            return text
+    return None
+
+
 def main(argv: list[str]) -> int:
     """主流程：解析参数 → 复制附件 → 写结果 JSON。
 
@@ -154,6 +264,7 @@ def main(argv: list[str]) -> int:
 
     now = int(time.time() * 1000)
     digest = stable_hash(name)
+    description = build_description(attachments, results_dir, status)
     result = {
         "uuid": str(uuid.uuid4()),
         "name": name,
@@ -177,6 +288,8 @@ def main(argv: list[str]) -> int:
         "titlePath": [TOP_LEVEL, name],
         "attachments": attachments,
     }
+    if description:
+        result["description"] = description
 
     file = results_dir / f"{result['uuid']}-result.json"
     file.write_text(

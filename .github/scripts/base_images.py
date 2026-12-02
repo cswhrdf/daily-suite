@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""从 Dockerfile 的 FROM 指令与 compose 服务的 image 派生 Trivy 镜像扫描矩阵。
+"""从 Dockerfile 的 FROM 指令派生 Trivy 镜像扫描矩阵。
 
-镜像来源有两处，共同构成唯一的事实来源：
-
-- ``docker/backend.Dockerfile``（以及任意显式传入的 Dockerfile）的 FROM 行；
-- ``docker-compose.yml`` 顶层 ``nginx`` 服务的 ``image:``。nginx 使用官方镜像，
-  ``nginx.conf`` 与前端 dist 都以只读挂载提供，因此不再有自建的前端镜像 Dockerfile。
+镜像来源：``docker/backend.Dockerfile`` 与 ``docker/caddy.Dockerfile``
+（以及任意显式传入的 Dockerfile）的 FROM 行；caddy 自建镜像的 builder 与
+runtime 两个 FROM 都会纳入。
 
 Security Scan 的 trivy-image 矩阵在 CI 里由本脚本实时解析，不再在 workflow 里
 手写镜像列表，避免两处漂移。
@@ -17,10 +15,6 @@ Dockerfile 解析规则：
   ``${NAME:-default}``）；无法解析时直接报错，避免扫错镜像；
 - 跳过 ``scratch`` 与引用已声明 stage 别名的 FROM；
 - 同一镜像引用（含 digest）只保留一条。
-
-compose 解析规则：只依赖标准库正则（不引入 pyyaml，保证 CI 用 python3 直跑）：
-顶层 ``services:`` 下的服务名缩进 2 空格，服务内的 ``image:`` 缩进 4 空格；
-精确匹配指定服务块，去掉行内注释后取镜像引用。
 
 用法：
     python3 .github/scripts/base_images.py                  # 人类可读列表
@@ -42,11 +36,11 @@ from pathlib import Path
 from typing import Iterable
 
 # 仓库内需要纳入扫描的 Dockerfile；路径相对仓库根，脚本可从任意目录运行。
-DEFAULT_DOCKERFILES: tuple[str, ...] = ("docker/backend.Dockerfile",)
-
-# compose 中直接引用官方镜像的服务（nginx 不再自建镜像）也要纳入扫描。
-DEFAULT_COMPOSE_FILES: tuple[str, ...] = ("docker-compose.yml",)
-COMPOSE_IMAGE_SERVICE = "nginx"
+# caddy 自建镜像的 builder 与 runtime 两个 FROM 都会进入矩阵（构建期与运行期镜像都要扫）。
+DEFAULT_DOCKERFILES: tuple[str, ...] = (
+    "docker/backend.Dockerfile",
+    "docker/caddy.Dockerfile",
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -59,10 +53,6 @@ _VAR_RE = re.compile(
     r"\$(?:\{(?P<braced>[A-Za-z_][A-Za-z0-9_]*)(?::-(?P<default>[^}]*))?\}"
     r"|(?P<plain>[A-Za-z_][A-Za-z0-9_]*))"
 )
-# compose 顶层 services 块、服务名与 image 键（缩进在解析时精确校验）。
-_COMPOSE_SERVICES_RE = re.compile(r"^services:\s*(?:#.*)?$")
-_COMPOSE_SERVICE_NAME_RE = re.compile(r"^(?P<name>[A-Za-z0-9_.-]+):\s*(?:#.*)?$")
-_COMPOSE_IMAGE_RE = re.compile(r"^image:\s*(?P<value>[^#]*?)\s*(?:#.*)?$")
 
 
 class DeriveError(ValueError):
@@ -165,61 +155,8 @@ def _normalize(path: str | Path) -> tuple[Path, str]:
     return resolved, label
 
 
-def parse_compose_image(
-    compose_file: str | Path, service: str = COMPOSE_IMAGE_SERVICE
-) -> dict[str, str]:
-    """从 compose 文件的指定服务读取 ``image:`` 引用。
-
-    只用标准库正则解析，避免给 CI 引入 pyyaml 依赖：顶层 ``services:`` 下的服务名
-    缩进 2 空格，服务内的 ``image:`` 缩进 4 空格，其他缩进的键一律不看。
-    """
-    path, label = _normalize(compose_file)
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise DeriveError(f"无法读取 {label}：{exc}") from exc
-
-    in_services = False
-    current_service: str | None = None
-    for raw_line in text.splitlines():
-        line = raw_line.rstrip()
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        indent = len(line) - len(line.lstrip())
-        if indent == 0:
-            # 顶层键：只有 services 块内的内容才与镜像有关。
-            in_services = bool(_COMPOSE_SERVICES_RE.match(stripped))
-            current_service = None
-            continue
-        if not in_services:
-            continue
-        if indent == 2:
-            name_match = _COMPOSE_SERVICE_NAME_RE.match(stripped)
-            current_service = name_match.group("name") if name_match else None
-            continue
-        if current_service != service or indent != 4:
-            continue
-        image_match = _COMPOSE_IMAGE_RE.match(stripped)
-        if not image_match:
-            continue
-        image = _strip_quotes(image_match.group("value").strip())
-        if not image:
-            continue
-        return {
-            "name": _display_name(image),
-            "image": image,
-            "source": f"{label}#{service}",
-        }
-
-    raise DeriveError(f"未在 {label} 中找到服务 {service} 的 image 引用")
-
-
-def derive(
-    dockerfiles: Iterable[str | Path],
-    compose_files: Iterable[str | Path] = (),
-) -> list[dict[str, str]]:
-    """解析 Dockerfile 与 compose 镜像，返回 GitHub Actions matrix 的 include 条目。"""
+def derive(dockerfiles: Iterable[str | Path]) -> list[dict[str, str]]:
+    """解析 Dockerfile 镜像，返回 GitHub Actions matrix 的 include 条目。"""
     entries: list[dict[str, str]] = []
     seen: set[str] = set()
 
@@ -274,16 +211,8 @@ def derive(
                 {"name": _display_name(image), "image": image, "source": label}
             )
 
-    # compose 里直接引用的官方镜像（如 nginx）同样需要被扫描。
-    for compose_file in compose_files:
-        entry = parse_compose_image(compose_file)
-        if entry["image"] in seen:
-            continue
-        seen.add(entry["image"])
-        entries.append(entry)
-
     if not entries:
-        raise DeriveError("未从 Dockerfile 或 compose 中解析到任何镜像")
+        raise DeriveError("未从 Dockerfile 中解析到任何镜像")
 
     used_names: dict[str, int] = {}
     for entry in entries:
@@ -313,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
 
     targets = parsed.dockerfiles or list(DEFAULT_DOCKERFILES)
     try:
-        entries = derive(targets, DEFAULT_COMPOSE_FILES)
+        entries = derive(targets)
     except DeriveError as exc:
         print(f"错误：{exc}", file=sys.stderr)
         return 2

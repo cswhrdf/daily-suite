@@ -25,11 +25,6 @@
       "enabled": false
     },
     {
-      "description": "caddy 走 --profile tls 的自建 xcaddy 镜像，不在 Trivy 镜像矩阵内，保持人工升级",
-      "matchFileNames": ["docker/caddy.Dockerfile"],
-      "enabled": false
-    },
-    {
       "description": "python 基础镜像锁定 3.12，不自动升到 3.13+；digest 更新不受影响",
       "matchManagers": ["dockerfile"],
       "matchPackageNames": ["python"],
