@@ -13,6 +13,10 @@
 #   本 workflow 用 gh pr edit 修改 PR 描述（body），只会产生 pull_request 的 edited
 #   事件，而这里监听的 types 不包含 edited，因此不会形成循环。
 #
+# 为何不 checkout：
+#   本 workflow 不 checkout，gh 通过 GH_REPO 指定仓库（否则会因缺少 .git 而报
+#   not a git repository）。
+#
 # 参与者节内容由 workflow 覆盖：
 #   描述中 <!-- participants:start --> 与 <!-- participants:end --> 之间的内容
 #   每次运行都会被整体重写，请勿手动编辑标记之间的内容；标记之外的文字不受影响。
@@ -40,6 +44,7 @@ jobs:
       - name: 读取 commit 作者并更新 PR 描述
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           python3 - <<'PY'
