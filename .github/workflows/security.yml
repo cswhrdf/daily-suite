@@ -190,7 +190,7 @@ jobs:
     steps:
       - name: 下载 Trivy 镜像扫描摘要
         if: always()
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: trivy-image-summary-*
           path: trivy-reports
