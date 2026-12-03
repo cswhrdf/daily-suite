@@ -33,7 +33,7 @@
     "@fullcalendar/daygrid": "^6.1.22",
     "@fullcalendar/interaction": "^6.1.22",
     "@fullcalendar/timegrid": "^6.1.22",
-    "@fullcalendar/vue3": "^6.1.20",
+    "@fullcalendar/vue3": "^7.1.5",
     "@mdi/font": "^7.4.47",
     "axios": "^1.21.1",
     "pinia": "^4.1.0",
