@@ -22,12 +22,12 @@
 # 构建期需要访问 Go module proxy 拉取插件源码；构建完成后运行期不联网依赖。
 # 如需内网代理，构建时传参：--build-arg GOPROXY=https://<your-proxy>,direct
 # ==========================================================
-FROM caddy:2.11.9-builder AS builder
+FROM caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707 AS builder
 ARG GOPROXY=https://proxy.golang.org,direct
 ENV GOPROXY=${GOPROXY}
 RUN xcaddy build --with github.com/caddy-dns/cloudflare
 
-FROM caddy:2-alpine AS runtime
+FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS runtime
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 
 # 非 root 运行：文件能力允许非特权进程绑定 443，数据/配置目录交给同一 UID 写入。
