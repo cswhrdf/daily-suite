@@ -82,6 +82,9 @@ jobs:
       - name: eslint
         run: pnpm run lint
 
+      - name: 安全约定静态检查（危险 HTML 渲染）
+        run: python3 scripts/security_checks.py --scope frontend
+
       - name: stylelint
         run: pnpm run lint:style
 

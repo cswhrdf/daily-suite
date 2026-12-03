@@ -35,7 +35,12 @@ function dueLabel(todo: Todo): string {
     return t('home.todos.noDueDate')
   }
   const date = formatTodoDate(todo.due_at, locale.value)
-  return t(overdue(todo) ? 'home.todos.overdueAt' : 'home.todos.dueAt', { date })
+  return overdue(todo) ? t('home.todos.overdueAt', { date }) : t('home.todos.dueAt', { date })
+}
+
+// 把条件放到 t() 外部：两个分支各自是字面量实参，i18n Ally 才能静态识别。
+function toggleLabel(todo: Todo): string {
+  return todo.status === 'done' ? t('home.todos.restore') : t('home.todos.complete')
 }
 
 function toggle(todo: Todo, value: unknown): void {
@@ -77,7 +82,7 @@ function toggle(todo: Todo, value: unknown): void {
         :data-test="`dashboard-todo-${todo.id}`"
       >
         <v-checkbox-btn
-          :aria-label="t(todo.status === 'done' ? 'home.todos.restore' : 'home.todos.complete')"
+          :aria-label="toggleLabel(todo)"
           :color="todo.status === 'done' ? 'success' : 'primary'"
           :data-test="`dashboard-todo-toggle-${todo.id}`"
           :disabled="pendingIds.has(String(todo.id))"

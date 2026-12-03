@@ -18,7 +18,7 @@ daily-suite/
 ├── apps/
 │   ├── backend/              # Django 项目（uv 管理：pyproject.toml + uv.lock）
 │   └── web/                  # 用户级前端（pnpm workspace 成员）
-├── docker/                   # backend.Dockerfile / web.Dockerfile / caddy.Dockerfile / nginx.conf / Caddyfile
+├── docker/                   # backend.Dockerfile / caddy.Dockerfile / nginx.conf / Caddyfile（nginx 用官方镜像）
 ├── .github/                  # CI workflows（backend / frontend / report / security）
 ├── docker-compose.infra.yml  # 基础设施编排：postgres / redis
 ├── docker-compose.yml        # 应用编排：backend / celery / nginx + caddy / cloudflared（profile 控制）

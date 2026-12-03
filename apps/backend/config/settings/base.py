@@ -243,6 +243,17 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    # 登录端点用 ScopedRateThrottle 单独限流（login 作用域，5/min），
+    # 全局则按匿名与登录用户分别限流，避免单客户端打满接口。
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        "anon": "100/hour",
+        "user": "1000/hour",
+        "login": "5/min",
+    },
     # 过滤链依次执行：先按字段精确过滤，再按 search 关键字模糊搜索，最后按 ordering 排序。
     # SearchFilter 默认读取 DRF 的 SEARCH_PARAM（search），OrderingFilter 读取 ordering。
     "DEFAULT_FILTER_BACKENDS": [

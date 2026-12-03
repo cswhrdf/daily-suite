@@ -57,7 +57,7 @@ jobs:
       - name: 路径过滤（backend / frontend）
         id: filter
         if: ${{ github.event_name != 'workflow_dispatch' }}
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4
         with:
           filters: |
             backend:
@@ -147,7 +147,7 @@ jobs:
             --jq '.artifacts[0].id // empty' 2>/dev/null || true)
           if [ -n "$ALLURE_ARTIFACT_ID" ]; then
             ALLURE_DOWNLOAD="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts/$ALLURE_ARTIFACT_ID"
-            DOWNLOAD_LINE="- Allure 报告下载：[直接下载]($ALLURE_DOWNLOAD)"
+            DOWNLOAD_LINE="- Allure 报告下载：[下载报告]($ALLURE_DOWNLOAD)"
           else
             DOWNLOAD_LINE=""
           fi

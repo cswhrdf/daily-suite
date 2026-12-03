@@ -21,7 +21,17 @@ const emit = defineEmits<{
 }>()
 
 const { locale, t } = useI18n()
-const weekdayKeys = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const
+// 星期标签逐个写成字面量 key：i18n Ally 只能识别 t('字面量')，
+// 循环里拼 `home.calendar.weekdays.${key}` 会被误判为未使用文案。
+const weekdayLabels = computed(() => [
+  t('home.calendar.weekdays.mon'),
+  t('home.calendar.weekdays.tue'),
+  t('home.calendar.weekdays.wed'),
+  t('home.calendar.weekdays.thu'),
+  t('home.calendar.weekdays.fri'),
+  t('home.calendar.weekdays.sat'),
+  t('home.calendar.weekdays.sun'),
+])
 
 interface CalendarCell {
   date: string
@@ -119,7 +129,7 @@ function dateLabel(cell: CalendarCell): string {
       indeterminate
     />
     <div aria-hidden="true" class="mini-calendar-grid mini-calendar-weekdays">
-      <span v-for="key in weekdayKeys" :key="key">{{ t(`home.calendar.weekdays.${key}`) }}</span>
+      <span v-for="label in weekdayLabels" :key="label">{{ label }}</span>
     </div>
     <div class="mini-calendar-grid mini-calendar-days">
       <button

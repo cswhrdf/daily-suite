@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 """从 Dockerfile 的 FROM 指令派生 Trivy 镜像扫描矩阵。
 
-Dockerfile 的 FROM 行是基础镜像唯一的事实来源：Security Scan 的 trivy-image
-矩阵在 CI 里由本脚本实时解析，不再在 workflow 里手写镜像列表，避免两处漂移。
+镜像来源：``docker/backend.Dockerfile`` 与 ``docker/caddy.Dockerfile``
+（以及任意显式传入的 Dockerfile）的 FROM 行；caddy 自建镜像的 builder 与
+runtime 两个 FROM 都会纳入。
 
-解析规则：
+Security Scan 的 trivy-image 矩阵在 CI 里由本脚本实时解析，不再在 workflow 里
+手写镜像列表，避免两处漂移。
+
+Dockerfile 解析规则：
 - 只认 FROM 指令，忽略注释、COPY --from、``# syntax=`` 等其它镜像引用；
 - 支持 ``--platform=...`` 等前置 flag 与 ``AS <stage>`` 别名；
 - 支持同文件内 ``ARG NAME=value`` 的默认值展开（``${NAME}`` / ``$NAME`` /
@@ -32,9 +36,10 @@ from pathlib import Path
 from typing import Iterable
 
 # 仓库内需要纳入扫描的 Dockerfile；路径相对仓库根，脚本可从任意目录运行。
+# caddy 自建镜像的 builder 与 runtime 两个 FROM 都会进入矩阵（构建期与运行期镜像都要扫）。
 DEFAULT_DOCKERFILES: tuple[str, ...] = (
     "docker/backend.Dockerfile",
-    "docker/web.Dockerfile",
+    "docker/caddy.Dockerfile",
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -151,7 +156,7 @@ def _normalize(path: str | Path) -> tuple[Path, str]:
 
 
 def derive(dockerfiles: Iterable[str | Path]) -> list[dict[str, str]]:
-    """解析 Dockerfile 列表，返回 GitHub Actions matrix 的 include 条目。"""
+    """解析 Dockerfile 镜像，返回 GitHub Actions matrix 的 include 条目。"""
     entries: list[dict[str, str]] = []
     seen: set[str] = set()
 
@@ -207,7 +212,7 @@ def derive(dockerfiles: Iterable[str | Path]) -> list[dict[str, str]]:
             )
 
     if not entries:
-        raise DeriveError("未从 Dockerfile 中解析到任何 FROM 镜像")
+        raise DeriveError("未从 Dockerfile 中解析到任何镜像")
 
     used_names: dict[str, int] = {}
     for entry in entries:

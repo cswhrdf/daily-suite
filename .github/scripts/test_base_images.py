@@ -83,15 +83,22 @@ class DeriveTests(unittest.TestCase):
         with self.assertRaises(base_images.DeriveError):
             self.derive_text("# 只有注释\n")
 
-    def test_repo_dockerfiles_derive_without_unresolved_variables(self) -> None:
+    def test_repo_sources_derive_without_unresolved_variables(self) -> None:
         entries = base_images.derive(base_images.DEFAULT_DOCKERFILES)
 
-        self.assertGreaterEqual(len(entries), 2)
+        # backend python 1 条 + caddy 2 条，共 3 条。
+        self.assertEqual(len(entries), 3)
         for entry in entries:
             self.assertNotIn("$", entry["image"])
         sources = {entry["source"] for entry in entries}
         self.assertIn("docker/backend.Dockerfile", sources)
-        self.assertIn("docker/web.Dockerfile", sources)
+        self.assertIn("docker/caddy.Dockerfile", sources)
+        # 前端镜像 Dockerfile 已删除，不得再出现在扫描来源中。
+        self.assertNotIn("docker/web.Dockerfile", sources)
+        names = {entry["name"] for entry in entries}
+        self.assertIn("python:3.12-slim-bookworm", names)
+        self.assertIn("caddy:2.11.9-builder", names)
+        self.assertIn("caddy:2-alpine", names)
 
 
 if __name__ == "__main__":

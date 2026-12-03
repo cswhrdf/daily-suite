@@ -28,6 +28,10 @@ const itemStyle = computed<CSSProperties>(() => ({ '--sticky-note-color': props.
 const displayTitle = computed(() =>
   props.note.title.trim() === '' ? t('stickyNotes.card.untitled') : props.note.title,
 )
+// 条件放在 t() 外部：两个分支各自是字面量实参，i18n Ally 才能静态识别。
+const pinLabel = computed(() =>
+  props.note.is_pinned ? t('stickyNotes.drawerItem.unpin') : t('stickyNotes.drawerItem.pin'),
+)
 const updatedAt = computed(() =>
   new Intl.DateTimeFormat(locale.value, {
     month: 'short',
@@ -88,9 +92,7 @@ const updatedAt = computed(() =>
             :data-test="`sticky-note-action-pin-${note.id}`"
             :disabled="busy"
             :prepend-icon="note.is_pinned ? 'mdi-pin-off' : 'mdi-pin-outline'"
-            :title="
-              t(note.is_pinned ? 'stickyNotes.drawerItem.unpin' : 'stickyNotes.drawerItem.pin')
-            "
+            :title="pinLabel"
             @click="emit('togglePin', note)"
           />
           <v-list-item

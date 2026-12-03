@@ -173,25 +173,11 @@ const en = {
       clear: 'Clear filters',
       summary: '{count} notes · Use card buttons to reorder',
     },
-    masonry: {
-      label: 'Note masonry',
-      filteredHint:
-        'Reordering is disabled while filters are active; use the move up / down buttons.',
-      archivedHint: 'Archived notes cannot be reordered; restore a note to adjust its position.',
-    },
     card: {
       untitled: 'Untitled note',
       pinned: 'Pinned',
       archived: 'Archived',
-      clickEdit: 'Click to edit',
       edit: 'Edit note “{title}”',
-      drag: 'Drag note “{title}” to reorder',
-      moveUp: 'Move note “{title}” up',
-      moveDown: 'Move note “{title}” down',
-      pin: 'Pin note “{title}”',
-      unpin: 'Unpin note “{title}”',
-      archive: 'Archive note “{title}”',
-      restore: 'Restore note “{title}”',
       convert: 'Convert to to-do',
     },
     edit: {
@@ -223,12 +209,8 @@ const en = {
       filteredTitle: 'No matching notes',
       filtered: 'Try another search, tag, or archive state.',
     },
-    archiveRegion: {
-      title: 'Archived notes · {count}',
-    },
     load: {
       more: 'Load more',
-      complete: 'All notes loaded',
     },
     feedback: {
       created: 'Note saved.',
@@ -424,7 +406,6 @@ const en = {
       overdue: 'Overdue',
       completed: 'Completed',
       allDay: 'All day',
-      allDayShort: 'All day',
       dueAt: 'Due',
     },
     sidebar: {

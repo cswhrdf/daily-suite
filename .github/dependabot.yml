@@ -18,8 +18,9 @@
 #   - 前置条件：bugfix/secrets 必须已从 main 分叉并创建，否则 Dependabot 无法
 #     创建指向它的 PR（分支不存在时会直接跳过本周更新）；
 #   - 注意：GitHub 的 Dependabot security updates（漏洞驱动）不受 target-branch 影响，
-#     仍会直接对默认分支 main 开 PR——这是 GitHub 官方限制，属于预期行为，
-#     因此 dependabot-auto-approve.yml 同时监听 main 与 bugfix/secrets 两个 base 分支。
+#     仍会直接对默认分支 main 开 PR——这是 GitHub 官方限制，属于预期行为。
+#     合入 main 一律人工审核，故 dependabot-auto-approve.yml 只监听 bugfix/secrets，
+#     security updates 的 PR（base=main）不自动合并，留待人工处理。
 # =============================================================================
 version: 2
 updates:

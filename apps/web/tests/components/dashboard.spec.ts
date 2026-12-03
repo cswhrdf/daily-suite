@@ -159,6 +159,16 @@ describe('DashboardHeader', () => {
     wrapper.unmount()
   })
 
+  it('下午时段展示午后问候语', () => {
+    vi.setSystemTime(new Date(2026, 10, 28, 14, 0, 0))
+    const wrapper = mount(DashboardHeader, {
+      props: { date: '2026-11-28', eventCount: 0, todoCount: 0 },
+      global: { stubs: { GlobalQuickAdd: true } },
+    })
+    expect(wrapper.text()).toContain('下午好')
+    wrapper.unmount()
+  })
+
   it('晚间时段展示夜间问候语', () => {
     vi.setSystemTime(new Date(2026, 10, 28, 20, 30, 0))
     const wrapper = mount(DashboardHeader, {

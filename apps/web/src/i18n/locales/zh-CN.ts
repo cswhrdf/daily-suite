@@ -172,24 +172,11 @@ const zhCN = {
       clear: '清除筛选',
       summary: '{count} 条便签 · 可用卡片按钮调整顺序',
     },
-    masonry: {
-      label: '便签瀑布流',
-      filteredHint: '筛选状态下不可拖拽排序，可使用上移 / 下移按钮调整顺序。',
-      archivedHint: '归档便签不支持拖拽排序，恢复后即可调整顺序。',
-    },
     card: {
       untitled: '无标题便签',
       pinned: '置顶',
       archived: '已归档',
-      clickEdit: '点击编辑',
       edit: '编辑便签“{title}”',
-      drag: '拖动便签“{title}”排序',
-      moveUp: '上移便签“{title}”',
-      moveDown: '下移便签“{title}”',
-      pin: '置顶便签“{title}”',
-      unpin: '取消置顶便签“{title}”',
-      archive: '归档便签“{title}”',
-      restore: '恢复便签“{title}”',
       convert: '转为待办',
     },
     edit: {
@@ -221,12 +208,8 @@ const zhCN = {
       filteredTitle: '没有匹配的便签',
       filtered: '尝试更换搜索词、标签或归档状态。',
     },
-    archiveRegion: {
-      title: '归档便签 · {count} 条',
-    },
     load: {
       more: '加载更多',
-      complete: '已加载全部便签',
     },
     feedback: {
       created: '便签已保存。',
@@ -428,7 +411,6 @@ const zhCN = {
       overdue: '已逾期',
       completed: '已完成',
       allDay: '全天',
-      allDayShort: '全天',
       dueAt: '到期',
     },
     sidebar: {

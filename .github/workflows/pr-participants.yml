@@ -1,0 +1,126 @@
+# =============================================================================
+# 更新 PR 参与者
+#
+# 目的：仓库习惯用 squash 合并，多条 commit 会被压成一条，参与者信息随之丢失；
+#   这里在 PR 打开或有新提交时，把该 PR 所有 commit 的参与者（GitHub 登录名，
+#   缺失时回退为提交者姓名）去重后写回 PR 描述，便于人工查看与 GitHub 贡献统计。
+#
+# 触发时机：
+#   - pull_request 的 opened / synchronize / reopened：
+#     opened 覆盖新建 PR，synchronize 覆盖「有新提交 / 分支被推送」，reopened 覆盖重开。
+#
+# 为何不会递归触发：
+#   本 workflow 用 gh pr edit 修改 PR 描述（body），只会产生 pull_request 的 edited
+#   事件，而这里监听的 types 不包含 edited，因此不会形成循环。
+#
+# 为何不 checkout：
+#   本 workflow 不 checkout，gh 通过 GH_REPO 指定仓库（否则会因缺少 .git 而报
+#   not a git repository）。
+#
+# 参与者节内容由 workflow 覆盖：
+#   描述中 <!-- participants:start --> 与 <!-- participants:end --> 之间的内容
+#   每次运行都会被整体重写，请勿手动编辑标记之间的内容；标记之外的文字不受影响。
+# =============================================================================
+name: 更新 PR 参与者
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# 同一 PR 的并发运行只保留最新一次，避免新旧结果互相覆盖。
+concurrency:
+  group: pr-participants-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  update-participants:
+    name: 回填 commit 参与者到 PR 描述
+    runs-on: ubuntu-latest
+    steps:
+      - name: 读取 commit 作者并更新 PR 描述
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+          import tempfile
+
+          pr_number = os.environ["PR_NUMBER"]
+
+          def run(cmd):
+              """执行命令并返回标准输出；失败时打印错误并以非零状态退出。"""
+              proc = subprocess.run(cmd, text=True, capture_output=True)
+              if proc.returncode != 0:
+                  sys.stderr.write(f"命令失败：{' '.join(cmd)}\n{proc.stderr}")
+                  sys.exit(proc.returncode or 1)
+              return proc.stdout
+
+          # 读取 PR 描述与 commit 列表（gh 依赖 GH_TOKEN 鉴权，不 checkout 仓库）。
+          data = json.loads(run(["gh", "pr", "view", pr_number, "--json", "body,commits"]))
+
+          # 收集参与者：优先 login（生成 @login），无 login 时回退 name；按首次出现去重。
+          participants = []
+          seen = set()
+          for commit in data.get("commits", []):
+              for author in commit.get("authors", []):
+                  login = (author.get("login") or "").strip()
+                  name = (author.get("name") or "").strip()
+                  if login:
+                      label = f"@{login}"
+                      key = f"login:{login}"
+                  elif name:
+                      label = name
+                      key = f"name:{name}"
+                  else:
+                      # 空值跳过。
+                      continue
+                  if key in seen:
+                      continue
+                  seen.add(key)
+                  participants.append(label)
+
+          # 生成参与者节，结构与 PR 模板中的标记保持一致。
+          section = (
+              "<!-- participants:start -->\n"
+              + "\n".join(f"- {p}" for p in participants)
+              + "\n<!-- participants:end -->"
+          )
+
+          body = data.get("body") or ""
+          pattern = re.compile(
+              r"<!-- participants:start -->.*?<!-- participants:end -->",
+              re.DOTALL,
+          )
+          if pattern.search(body):
+              # 用 lambda 替换，避免替换串中的反斜杠被 re.sub 当成转义。
+              new_body = pattern.sub(lambda _m: section, body, count=1)
+          else:
+              # 描述中没有标记时，在末尾追加完整的小节。
+              new_body = body.rstrip("\n") + "\n\n## 参与者\n\n" + section + "\n"
+
+          # 参与者无变化时跳过更新，避免产生无意义的 edited 事件。
+          if new_body == body:
+              print("参与者无变化，跳过更新。")
+              sys.exit(0)
+
+          # 写入临时文件后用 --body-file 更新，避免命令行长文本与转义问题。
+          with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8") as tmp:
+              tmp.write(new_body)
+              tmp_path = tmp.name
+
+          try:
+              run(["gh", "pr", "edit", pr_number, "--body-file", tmp_path])
+          finally:
+              os.unlink(tmp_path)
+          print("PR 参与者已更新。")
+          PY

@@ -46,9 +46,12 @@ const form = reactive({
   tagIds: [] as number[],
 })
 const errors = reactive({ title: '', startsAt: '', endsAt: '' })
-const dialogTitle = computed(() =>
-  t(props.event === null ? 'calendar.edit.createTitle' : 'calendar.edit.title'),
-)
+const dialogTitle = computed(() => {
+  if (props.event === null) {
+    return t('calendar.edit.createTitle')
+  }
+  return t('calendar.edit.title')
+})
 
 function formSnapshot(): string {
   return JSON.stringify({

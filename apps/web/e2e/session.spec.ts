@@ -1,13 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { epic, feature, layer, severity } from 'allure-js-commons'
+import { epic, feature, label, layer, severity } from 'allure-js-commons'
 
 import { mockUnauthenticated } from './support'
 
-test.beforeEach(async () => {
+test.beforeEach(async ({ browserName }) => {
   await epic('认证')
   await feature('e2e/session')
   await layer('e2e')
   await severity('critical')
+  await label('browser', browserName)
 })
 
 /**

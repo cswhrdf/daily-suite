@@ -44,6 +44,13 @@ function changeStatus(todo: Todo, value: unknown): void {
   emit('status', todo.id, value === true ? 'done' : 'pending')
 }
 
+// 条件放在 t() 外部：两个分支各自是字面量实参，i18n Ally 才能静态识别。
+function statusLabel(todo: Todo): string {
+  return todo.status === 'done'
+    ? t('todos.subtasks.restore', { title: todo.title })
+    : t('todos.subtasks.complete', { title: todo.title })
+}
+
 function emitOrder(): void {
   emit(
     'reorder',
@@ -126,11 +133,7 @@ defineExpose({ add, emitOrder, move })
       >
         <v-icon aria-hidden="true" class="subtask-list-drag-handle" icon="mdi-drag" size="18" />
         <v-checkbox-btn
-          :aria-label="
-            t(todo.status === 'done' ? 'todos.subtasks.restore' : 'todos.subtasks.complete', {
-              title: todo.title,
-            })
-          "
+          :aria-label="statusLabel(todo)"
           color="success"
           :disabled="disabled || pendingIds.has(String(todo.id))"
           :model-value="todo.status === 'done'"

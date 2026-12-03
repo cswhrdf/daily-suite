@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import { useDisplay } from 'vuetify'
 import { useI18n } from 'vue-i18n'
 
@@ -28,6 +30,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
+// 视图标签用「字面量 record」而不是 `calendar.view.${mode}`：i18n Ally 只能识别
+// 字面量实参；record 每次求值时会把 3 个 key 都写成字面量，切换语言时也随之更新。
+const viewLabels = computed<Record<CalendarView, string>>(() => ({
+  month: t('calendar.view.month'),
+  week: t('calendar.view.week'),
+  day: t('calendar.view.day'),
+}))
 </script>
 
 <template>
@@ -73,7 +82,7 @@ const { smAndDown } = useDisplay()
         <v-btn
           v-for="mode in CALENDAR_VIEWS"
           :key="mode"
-          :aria-label="t(`calendar.view.${mode}`)"
+          :aria-label="viewLabels[mode]"
           :aria-pressed="view === mode"
           :color="view === mode ? 'primary' : undefined"
           :data-test="`calendar-view-${mode}`"
@@ -91,7 +100,7 @@ const { smAndDown } = useDisplay()
                   : 'mdi-calendar-today-outline'
             "
           />
-          <span v-if="!smAndDown" class="ms-2">{{ t(`calendar.view.${mode}`) }}</span>
+          <span v-if="!smAndDown" class="ms-2">{{ viewLabels[mode] }}</span>
         </v-btn>
       </div>
       <tag-filter-menu

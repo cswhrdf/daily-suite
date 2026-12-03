@@ -60,6 +60,24 @@ export default defineConfig(
       // Vue 模板 HTML 属性书写顺序：采用官方默认分组顺序，同组内按属性名字母序排序。
       'vue/attributes-order': ['error', { alphabetical: true }],
 
+      // i18n Ally 只识别 t('字面量')：三元表达式里的 key 会被误判为未使用文案。
+      // 这里拦住新代码，条件应写到调用外面（if / switch / computed），
+      // 让每个分支各自是字面量实参。
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: [
+            "CallExpression[callee.name='t'] > ConditionalExpression",
+            "CallExpression[callee.name='$t'] > ConditionalExpression",
+            "CallExpression[callee.name='te'] > ConditionalExpression",
+            "CallExpression[callee.name='tm'] > ConditionalExpression",
+            "CallExpression[callee.property.name='$t'] > ConditionalExpression",
+          ].join(', '),
+          message:
+            '禁止 t(条件 ? a : b)：把条件写到 t() 外面，让两个分支各自是字面量 key，否则 i18n Ally 无法静态识别。',
+        },
+      ],
+
       // ==========================================
       // 1. Vue 3 核心架构与安全性严格规则
       // ==========================================

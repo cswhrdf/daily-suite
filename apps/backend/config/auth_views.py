@@ -22,6 +22,7 @@ from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.serializers import (
@@ -35,10 +36,16 @@ from config.auth_serializers import AccessTokenSerializer, LoginSerializer
 
 
 class LoginView(APIView):
-    """校验凭据并签发 Access Token + Refresh Cookie。"""
+    """校验凭据并签发 Access Token + Refresh Cookie。
+
+    登录端点用 ScopedRateThrottle 限制暴力破解频率（5/min）。
+    """
 
     authentication_classes: tuple[type[BaseAuthentication], ...] = ()
     permission_classes = (AllowAny,)
+    # 视图级显式限流：即便全局关闭 DEFAULT_THROTTLE_CLASSES 也仍需此处自带的限流类。
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "login"
 
     @extend_schema(
         request=LoginSerializer,
