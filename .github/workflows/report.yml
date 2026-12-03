@@ -45,14 +45,14 @@ jobs:
 
       - name: 下载后端 allure-results（同一 run 内）
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: backend-allure-results
           path: raw/backend
 
       - name: 下载前端 allure-results（同一 run 内）
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: frontend-allure-results
           path: raw/frontend
