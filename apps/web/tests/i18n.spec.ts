@@ -88,6 +88,23 @@ describe('i18n locale 映射', () => {
     expect('notes' in en.home).toBe(false)
   })
 
+  it('笔记导航、文件夹、列表和编辑器文案在中英文中保持结构一致', () => {
+    function messageShape(value: unknown): unknown {
+      if (typeof value !== 'object' || value === null) {
+        return typeof value
+      }
+      return Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [key, messageShape(child)]),
+      )
+    }
+
+    expect(zhCN.nav.notes).toBe('笔记')
+    expect(en.nav.notes).toBe('Notebook')
+    expect(messageShape(en.notes)).toEqual(messageShape(zhCN.notes))
+    expect(zhCN.notes.editor.titleRequired).toBe('请输入笔记标题。')
+    expect(zhCN.notes.folders.cycleWarning).toContain('子文件夹')
+  })
+
   it('重复任务文案在中英文中保持键名一致', () => {
     expect(Object.keys(en.todos.recurrence)).toEqual(Object.keys(zhCN.todos.recurrence))
     expect(Object.keys(en.todos.recurrence.weekday)).toEqual(

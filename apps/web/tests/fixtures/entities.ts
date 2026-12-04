@@ -1,3 +1,5 @@
+import type { Folder } from '@/api/folders'
+import type { Note, NoteDetail } from '@/api/notes'
 import type { StickyNote } from '@/api/stickyNotes'
 
 /**
@@ -10,6 +12,71 @@ export const noteFixtures = [
   { id: 'note-2', title: '第二条便签' },
   { id: 'note-1', title: '第一条便签' },
 ] as const
+
+export const folderFixtures: Folder[] = [
+  {
+    id: 1,
+    parent_id: null,
+    name: '工作',
+    position: 0,
+    created_at: '2026-11-01T08:00:00Z',
+    updated_at: '2026-11-01T08:00:00Z',
+  },
+  {
+    id: 2,
+    parent_id: 1,
+    name: '项目',
+    position: 0,
+    created_at: '2026-11-02T08:00:00Z',
+    updated_at: '2026-11-02T08:00:00Z',
+  },
+  {
+    id: 3,
+    parent_id: null,
+    name: '生活',
+    position: 1,
+    created_at: '2026-11-03T08:00:00Z',
+    updated_at: '2026-11-03T08:00:00Z',
+  },
+]
+
+export const markdownNoteFixtures: Note[] = [
+  {
+    id: 1,
+    folder_id: 2,
+    title: '项目决策记录',
+    content_md: '# 决策\n\n采用 **Markdown** 保存。',
+    content_text: '决策 采用 Markdown 保存。',
+    created_at: '2026-11-20T08:00:00Z',
+    updated_at: '2026-11-29T08:00:00Z',
+  },
+  {
+    id: 2,
+    folder_id: 1,
+    title: '会议清单',
+    content_md: '- 回顾进度\n- 确认下一步',
+    content_text: '回顾进度 确认下一步',
+    created_at: '2026-11-21T08:00:00Z',
+    updated_at: '2026-11-28T08:00:00Z',
+  },
+  {
+    id: 3,
+    folder_id: null,
+    title: '阅读摘记',
+    content_md: '> 保持好奇。',
+    content_text: '保持好奇。',
+    created_at: '2026-11-22T08:00:00Z',
+    updated_at: '2026-11-27T08:00:00Z',
+  },
+]
+
+export function copyMarkdownNoteFixtures(): Note[] {
+  return markdownNoteFixtures.map((note) => ({ ...note }))
+}
+
+export function toNoteDetail(note: Note): NoteDetail {
+  return { ...note, resolved_plugins: { katex: false, mermaid: false } }
+}
 
 export const tagFixtures = [
   {

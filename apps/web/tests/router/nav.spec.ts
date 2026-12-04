@@ -97,7 +97,7 @@ describe('collectNavItems', () => {
 })
 
 describe('应用路由 meta', () => {
-  it('真实路由注册三个页面导航子项，并保留登录页的公开边界', () => {
+  it('真实路由注册四个页面导航子项，并保留登录页的公开边界', () => {
     const layout = router.options.routes.find((route) => route.path === '/')
     const login = router.options.routes.find((route) => route.path === '/login')
 
@@ -133,6 +133,14 @@ describe('应用路由 meta', () => {
         dynamicImport: true,
       },
       {
+        name: 'notes',
+        path: 'notes',
+        title: 'nav.notes',
+        showInNav: true,
+        requiresAuth: true,
+        dynamicImport: true,
+      },
+      {
         name: 'calendar',
         path: 'calendar',
         title: 'nav.calendar',
@@ -147,6 +155,7 @@ describe('应用路由 meta', () => {
     expect(collectNavItems(router.options.routes)).toEqual([
       { title: 'nav.home', to: '/' },
       { title: 'nav.todos', to: '/todos' },
+      { title: 'nav.notes', to: '/notes' },
       { title: 'nav.calendar', to: '/calendar' },
     ])
     expect(router.hasRoute('sticky-notes')).toBe(false)

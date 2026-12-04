@@ -21,6 +21,12 @@ const routes: RouteRecordRaw[] = [
         meta: { requiresAuth: true, title: 'nav.todos', showInNav: true },
       },
       {
+        path: 'notes',
+        name: 'notes',
+        component: () => import('../views/NotesView.vue'),
+        meta: { requiresAuth: true, title: 'nav.notes', showInNav: true },
+      },
+      {
         path: 'calendar',
         name: 'calendar',
         component: () => import('../views/CalendarView.vue'),

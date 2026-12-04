@@ -57,7 +57,7 @@ describe('App', () => {
     const navigationLabels = wrapper
       .findAll('.v-bottom-navigation .v-btn, .v-navigation-drawer .v-list-item')
       .map((item) => item.text())
-    expect(navigationLabels.slice(0, 4)).toEqual(['首页', '便签', '待办', '日历'])
+    expect(navigationLabels.slice(0, 5)).toEqual(['首页', '便签', '待办', '笔记', '日历'])
     await noteAction.trigger('click')
     expect(useUiStore().stickyNoteDrawerOpen).toBe(true)
     useUiStore().closeStickyNotes()
