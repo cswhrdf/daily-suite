@@ -334,14 +334,421 @@ paths:
       responses:
         '204':
           description: 日程已删除，日历中的对应标记随之移除。
+  /api/folders/:
+    get:
+      operationId: folders_list
+      description: |-
+        文件夹的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
+        列表返回扁平的文件夹数组（含 ``parent_id`` 与 ``position``），默认按
+        ``position`` 升序，层级关系由前端按 ``parent_id`` 自行组树。
+      summary: 列出文件夹
+      tags:
+      - folders
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedFolderList'
+          description: 分页返回当前用户的文件夹列表。
+    post:
+      operationId: folders_create
+      description: |-
+        文件夹的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
+        ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
+        且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
+        ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+      summary: 新建文件夹
+      tags:
+      - folders
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Folder'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Folder'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Folder'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Folder'
+          description: 返回新建的文件夹。
+  /api/folders/{id}/:
+    get:
+      operationId: folders_retrieve
+      description: |-
+        文件夹的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
+        ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
+        且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
+        ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+      summary: 获取文件夹详情
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 文件夹 的 唯一整数值。
+        required: true
+      tags:
+      - folders
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Folder'
+          description: 返回指定文件夹。
+    patch:
+      operationId: folders_partial_update
+      description: |-
+        文件夹的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
+        ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
+        且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
+        ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+      summary: 局部更新文件夹
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 文件夹 的 唯一整数值。
+        required: true
+      tags:
+      - folders
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedFolder'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedFolder'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedFolder'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Folder'
+          description: 返回更新后的文件夹。
+    delete:
+      operationId: folders_destroy
+      description: |-
+        文件夹的增删改查视图集。
+
+        删除不级联：被删文件夹的直接子文件夹上移到被删文件夹的父级（``parent_id``
+        改指祖父；被删文件夹本身在根级时，子文件夹一并成为根级），该文件夹下的
+        笔记 ``folder_id`` 置空（移入根目录），笔记数据本身不删除。
+      summary: 删除文件夹
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 文件夹 的 唯一整数值。
+        required: true
+      tags:
+      - folders
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: 文件夹已删除，子文件夹上移一级，原文件夹下的笔记移入根目录。
+  /api/notes/:
+    get:
+      operationId: notes_list
+      description: |-
+        笔记的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+        列表默认按 ``updated_at`` 降序，关键字搜索走服务端生成的 ``content_text``，
+        因此不需要对 Markdown 源做全文扫描。列表项不返回 ``resolved_plugins``，
+        只有详情接口才附带四个作用域解析后的插件开关。
+      summary: 列出笔记
+      parameters:
+      - in: query
+        name: folder
+        schema:
+          type: integer
+        description: 按文件夹主键过滤；留空表示不按文件夹过滤。
+      - name: ordering
+        required: false
+        in: query
+        description: 用于排序结果的字段。
+        schema:
+          type: string
+      - name: page
+        required: false
+        in: query
+        description: 分页结果集中的页码。
+        schema:
+          type: integer
+      - name: search
+        required: false
+        in: query
+        description: 搜索关键词，匹配 ``content_text``。
+        schema:
+          type: string
+      tags:
+      - notes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNoteList'
+          description: 分页返回当前用户的笔记列表。
+    post:
+      operationId: notes_create
+      description: |-
+        笔记的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+        请求体只接收 ``title``、``content_md`` 与 ``folder_id``，``folder_id`` 可空，
+        为空表示笔记位于根目录；``content_text`` 与时间戳由服务端生成，客户端传入一律忽略。
+      summary: 新建笔记
+      tags:
+      - notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Note'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Note'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Note'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+          description: 返回新建的笔记。
+  /api/notes/{id}/:
+    get:
+      operationId: notes_retrieve
+      description: |-
+        笔记的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+        详情在列表字段之外额外返回 ``resolved_plugins``，即按就近覆盖规则解析后的
+        最终插件开关字典。
+      summary: 获取笔记详情
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 笔记 的 唯一整数值。
+        required: true
+      tags:
+      - notes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteDetail'
+          description: 返回指定笔记。
+    patch:
+      operationId: notes_partial_update
+      description: |-
+        笔记的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+        局部更新只写 ``title``、``content_md``、``folder_id``，``content_text`` 由服务端
+        按新的 Markdown 源重新提取，客户端传入一律忽略。
+      summary: 局部更新笔记
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 笔记 的 唯一整数值。
+        required: true
+      tags:
+      - notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedNote'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedNote'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedNote'
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NoteDetail'
+          description: 返回更新后的笔记。
+    delete:
+      operationId: notes_destroy
+      description: |-
+        笔记的增删改查视图集。
+
+        查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+        删除只移除笔记本身，不影响所属文件夹。
+      summary: 删除笔记
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 笔记 的 唯一整数值。
+        required: true
+      tags:
+      - notes
+      security:
+      - jwtAuth: []
+      responses:
+        '204':
+          description: 笔记已删除。
+  /api/plugin-configs/:
+    get:
+      operationId: plugin_configs_list
+      description: |-
+        插件开关配置的读写视图集。
+
+        只返回当前用户的配置，可按作用域类型、作用域主键与插件键过滤，三个条件都可选。
+        条目数量与插件数同量级，因此不分页，直接返回完整数组；
+        ``scope_type=user`` 时 ``scope_id`` 为空，其余作用域为对应实体主键。
+      summary: 列出插件配置
+      parameters:
+      - in: query
+        name: plugin_key
+        schema:
+          type: string
+        description: 按插件键过滤。
+      - in: query
+        name: scope_id
+        schema:
+          type: integer
+        description: 按作用域主键过滤；``scope_type=user`` 时为空。
+      - in: query
+        name: scope_type
+        schema:
+          $ref: '#/components/schemas/PluginConfigScopeEnum'
+        description: 按作用域类型过滤。
+      tags:
+      - plugin-configs
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PluginConfig'
+          description: 返回当前用户的插件配置数组。
+    put:
+      operationId: plugin_configs_update
+      description: |-
+        插件开关配置的读写视图集。
+
+        按「单个作用域」整作用域覆盖式写入：``configs`` 是该作用域的完整快照，
+        服务端以它为准重写该作用域的插件开关，而不是与已有记录做增量合并；
+        ``state=inherit`` 表示不在本层覆盖，解析时沿用上层取值。
+        返回该作用域更新后的完整配置数组。
+      summary: 批量更新某个作用域的插件配置
+      tags:
+      - plugin-configs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginConfigBulkUpdate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PluginConfigBulkUpdate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PluginConfigBulkUpdate'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PluginConfig'
+          description: 返回该作用域更新后的插件配置数组。
+  /api/plugin-definitions/:
+    get:
+      operationId: plugin_definitions_list
+      description: |-
+        插件定义的只读视图集。
+
+        注册表由开发者维护，属于全局系统级数据，条目数量少且不区分用户，
+        因此不分页，直接返回完整数组；客户端不得通过本接口写入任何字段。
+      summary: 列出插件定义
+      tags:
+      - plugin-definitions
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PluginDefinition'
+          description: 返回全部插件定义。
   /api/search/:
     get:
       operationId: search_retrieve
       description: |-
-        按关键字搜索当前用户的便签、待办与日程。
+        按关键字搜索当前用户的便签、待办、日程与笔记。
 
-        三个查询集在构造阶段都不访问数据库，只有被 ``types`` 选中的类型才会执行，
-        因此 ``types=todo`` 时其余两组的 ``items`` 与 ``total`` 恒为空值。
+        四个查询集在构造阶段都不访问数据库，只有被 ``types`` 选中的类型才会执行，
+        因此 ``types=todo`` 时其余三组的 ``items`` 与 ``total`` 恒为空值。
       summary: 全局搜索
       parameters:
       - in: query
@@ -356,7 +763,7 @@ paths:
         name: types
         schema:
           type: string
-        description: 限定搜索类型，逗号分隔或重复传参均可，可选 sticky_note、todo、event；缺省时三类全部搜索。
+        description: 限定搜索类型，逗号分隔或重复传参均可，可选 sticky_note、todo、event、note；缺省时四类全部搜索。
       tags:
       - search
       security:
@@ -1264,6 +1671,45 @@ components:
       required:
       - items
       - total
+    Folder:
+      type: object
+      description: |-
+        文件夹的读写序列化器。
+
+        ``parent_id`` 可空，为空表示根级文件夹；``position`` 由服务端维护
+        （新建时追加到同级末尾），客户端即使传入也会被忽略。
+        列表返回扁平结构，前端按 ``parent_id`` 自行组树。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        parent_id:
+          type: integer
+          nullable: true
+        name:
+          type: string
+          title: 名称
+          maxLength: 200
+        position:
+          type: integer
+          readOnly: true
+          title: 排序位置
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+      required:
+      - created_at
+      - id
+      - name
+      - position
+      - updated_at
     Login:
       type: object
       description: 登录请求体：用户名 + 密码。
@@ -1299,6 +1745,83 @@ components:
       - date
       - has_due_todos
       - has_events
+    Note:
+      type: object
+      description: |-
+        笔记的读写序列化器。
+
+        ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
+        markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
+        ``folder_id`` 可空，为空表示笔记位于根目录。
+        列表与详情共用本 schema，详情额外返回 ``resolved_plugins``。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        folder_id:
+          type: integer
+          nullable: true
+        title:
+          type: string
+          title: 标题
+          maxLength: 200
+        content_md:
+          type: string
+          title: Markdown 源
+        content_text:
+          type: string
+          readOnly: true
+          title: 纯文本
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+      required:
+      - content_md
+      - content_text
+      - created_at
+      - id
+      - title
+      - updated_at
+    NoteDetail:
+      type: object
+      description: |-
+        笔记详情序列化器：在列表字段之外附带插件开关的解析结果。
+
+        ``resolved_plugins`` 是「笔记 → 文件夹逐级向上 → 用户 → 全局默认」就近覆盖后的
+        最终开关字典，键为插件 ``key``，值为该插件在当前笔记上是否开启；
+        解析结果只读，逐层覆盖在服务端完成，客户端不需要自行合并。
+      allOf:
+      - $ref: '#/components/schemas/Note'
+      - type: object
+        properties:
+          resolved_plugins:
+            type: object
+            readOnly: true
+            additionalProperties:
+              type: boolean
+        required:
+        - resolved_plugins
+    NoteSearchGroup:
+      type: object
+      description: 笔记搜索结果分组。
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Note'
+        total:
+          type: integer
+          description: 笔记的完整匹配总数，不受 items 上限影响。
+      required:
+      - items
+      - total
     PaginatedEventList:
       type: object
       required:
@@ -1322,6 +1845,52 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Event'
+    PaginatedFolderList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Folder'
+    PaginatedNoteList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Note'
     PaginatedStickyNoteList:
       type: object
       required:
@@ -1439,6 +2008,76 @@ components:
             type: integer
             writeOnly: true
           writeOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+    PatchedFolder:
+      type: object
+      description: |-
+        文件夹的读写序列化器。
+
+        ``parent_id`` 可空，为空表示根级文件夹；``position`` 由服务端维护
+        （新建时追加到同级末尾），客户端即使传入也会被忽略。
+        列表返回扁平结构，前端按 ``parent_id`` 自行组树。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        parent_id:
+          type: integer
+          nullable: true
+        name:
+          type: string
+          title: 名称
+          maxLength: 200
+        position:
+          type: integer
+          readOnly: true
+          title: 排序位置
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+    PatchedNote:
+      type: object
+      description: |-
+        笔记的读写序列化器。
+
+        ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
+        markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
+        ``folder_id`` 可空，为空表示笔记位于根目录。
+        局部更新不含 ``resolved_plugins``，插件开关走独立的配置接口。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        folder_id:
+          type: integer
+          nullable: true
+        title:
+          type: string
+          title: 标题
+          maxLength: 200
+        content_md:
+          type: string
+          title: Markdown 源
+        content_text:
+          type: string
+          readOnly: true
+          title: 纯文本
         created_at:
           type: string
           format: date-time
@@ -1601,6 +2240,128 @@ components:
           format: date-time
           readOnly: true
           title: 更新时间
+    PluginConfig:
+      type: object
+      description: |-
+        插件开关配置的只读序列化器。
+
+        同一用户下，``plugin_key`` + ``scope_type`` + ``scope_id`` 组合唯一，
+        即每个作用域对每个插件只有一条记录；``scope_type=user`` 时 ``scope_id`` 为空，
+        其余作用域填写对应实体主键。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        plugin_key:
+          type: string
+        scope_type:
+          $ref: '#/components/schemas/PluginConfigScopeEnum'
+        scope_id:
+          type: integer
+          nullable: true
+        state:
+          $ref: '#/components/schemas/PluginConfigStateEnum'
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+      required:
+      - created_at
+      - id
+      - plugin_key
+      - scope_type
+      - state
+      - updated_at
+    PluginConfigBulkUpdate:
+      type: object
+      description: |-
+        批量更新单个作用域插件开关的请求体。
+
+        ``configs`` 是该作用域的完整快照，服务端据此整作用域覆盖式写入，
+        而不是与已有记录做增量合并；``scope_type=user`` 时 ``scope_id`` 为空。
+      properties:
+        scope_type:
+          $ref: '#/components/schemas/PluginConfigScopeEnum'
+        scope_id:
+          type: integer
+          nullable: true
+        configs:
+          type: array
+          items:
+            $ref: '#/components/schemas/PluginConfigStateInput'
+      required:
+      - configs
+      - scope_type
+    PluginConfigScopeEnum:
+      enum:
+      - user
+      - folder
+      - note
+      type: string
+      description: |-
+        * `user` - 用户作用域
+        * `folder` - 文件夹作用域
+        * `note` - 笔记作用域
+    PluginConfigStateEnum:
+      enum:
+      - inherit
+      - enabled
+      - disabled
+      type: string
+      description: |-
+        * `inherit` - 继承上层
+        * `enabled` - 强制开启
+        * `disabled` - 强制关闭
+    PluginConfigStateInput:
+      type: object
+      description: 单个插件的开关取值：``plugin_key`` 标识插件，``state`` 是它在目标作用域下的开关。
+      properties:
+        plugin_key:
+          type: string
+        state:
+          $ref: '#/components/schemas/PluginConfigStateEnum'
+      required:
+      - plugin_key
+      - state
+    PluginDefinition:
+      type: object
+      description: |-
+        插件定义的只读序列化器。
+
+        注册表由开发者维护，属于全局系统级数据，不区分用户且条目数量少，
+        因此列表接口不分页；``config_schema`` 可选，用于描述插件自身的配置结构。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        key:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+        default_enabled:
+          type: boolean
+          readOnly: true
+        config_schema:
+          type: object
+          nullable: true
+          readOnly: true
+      required:
+      - default_enabled
+      - description
+      - id
+      - key
+      - name
     PriorityEnum:
       enum:
       - low
@@ -1614,9 +2375,9 @@ components:
     SearchResponse:
       type: object
       description: |-
-        全局搜索响应：便签、待办、日程各一个分组。
+        全局搜索响应：便签、待办、日程、笔记各一个分组。
 
-        三个分组始终存在：未命中或未选中该类型时返回 ``items: []`` 与 ``total: 0``，
+        四个分组始终存在：未命中或未选中该类型时返回 ``items: []`` 与 ``total: 0``，
         前端无需判断分组是否存在。
       properties:
         sticky_notes:
@@ -1625,8 +2386,11 @@ components:
           $ref: '#/components/schemas/TodoSearchGroup'
         events:
           $ref: '#/components/schemas/EventSearchGroup'
+        notes:
+          $ref: '#/components/schemas/NoteSearchGroup'
       required:
       - events
+      - notes
       - sticky_notes
       - todos
     StatusEnum:
