@@ -1,0 +1,50 @@
+"""笔记模型模块。
+
+笔记以 Markdown 源为唯一事实来源：``content_md`` 保存用户编辑的原文，
+``content_text`` 是由服务端在保存时从原文提取的纯文本，仅供列表关键字搜索使用，
+客户端传入一律忽略。笔记可归属到某个文件夹，文件夹被删除时笔记回到根目录而不是
+被级联删除。
+"""
+
+from __future__ import annotations
+
+from django.db import models
+
+from toolkit.models.base import OwnedModel, owner_field
+
+# 标题为空时 ``__str__`` 的兜底展示名。
+NOTE_UNTITLED = "未命名笔记"
+
+
+class Note(OwnedModel):
+    """用户私有的 Markdown 笔记。
+
+    ``folder`` 可空，为空表示笔记位于根目录；删除文件夹时由数据库的
+    ``SET_NULL`` 把笔记移回根目录，笔记内容不随文件夹一起删除。
+    列表默认按更新时间降序，最近编辑的笔记排在最前。
+    """
+
+    owner = owner_field(related_name="notes")
+    folder = models.ForeignKey(
+        "toolkit.Folder",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="notes",
+        verbose_name="所属文件夹",
+    )
+    title = models.CharField(max_length=200, verbose_name="标题")
+    content_md = models.TextField(verbose_name="Markdown 源")
+    content_text = models.TextField(blank=True, default="", verbose_name="纯文本")
+
+    class Meta:
+        """模型元信息：列表按更新时间降序，并按用户 + 文件夹聚合查询。"""
+
+        verbose_name = "笔记"
+        verbose_name_plural = "笔记"
+        ordering = ("-updated_at",)
+        indexes = (models.Index(fields=("owner", "folder"), name="toolkit_note_owner_folder_idx"),)
+
+    def __str__(self) -> str:
+        """返回标题；标题为空时退化为兜底展示名，便于在 admin 与日志中辨认。"""
+        return self.title or NOTE_UNTITLED
