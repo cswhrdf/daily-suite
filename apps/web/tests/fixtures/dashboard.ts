@@ -21,12 +21,13 @@ export function dashboardFixture(): DashboardResponse {
   }
 }
 
-/** 全局搜索响应夹具，三组结构始终完整。 */
+/** 全局搜索响应夹具，四组结构始终完整。 */
 export function searchResponseFixture(note?: StickyNote): SearchResponse {
   return {
     sticky_notes: { items: note === undefined ? [] : [note], total: note === undefined ? 0 : 1 },
     todos: { items: copyTodoFixtures().slice(0, 1), total: 1 },
     events: { items: copyEventFixtures().slice(0, 1), total: 1 },
+    notes: { items: [], total: 0 },
   }
 }
 

@@ -176,6 +176,209 @@ export interface paths {
         patch: operations["events_partial_update"];
         trace?: never;
     };
+    "/api/folders/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出文件夹
+         * @description 文件夹的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
+         *     列表返回扁平的文件夹数组（含 ``parent_id`` 与 ``position``），默认按
+         *     ``position`` 升序，层级关系由前端按 ``parent_id`` 自行组树。
+         */
+        get: operations["folders_list"];
+        put?: never;
+        /**
+         * 新建文件夹
+         * @description 文件夹的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
+         *     ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
+         *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
+         *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+         */
+        post: operations["folders_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/folders/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取文件夹详情
+         * @description 文件夹的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
+         *     ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
+         *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
+         *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+         */
+        get: operations["folders_retrieve"];
+        put?: never;
+        post?: never;
+        /**
+         * 删除文件夹
+         * @description 文件夹的增删改查视图集。
+         *
+         *     删除不级联：被删文件夹的直接子文件夹上移到被删文件夹的父级（``parent_id``
+         *     改指祖父；被删文件夹本身在根级时，子文件夹一并成为根级），该文件夹下的
+         *     笔记 ``folder_id`` 置空（移入根目录），笔记数据本身不删除。
+         */
+        delete: operations["folders_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * 局部更新文件夹
+         * @description 文件夹的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
+         *     ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
+         *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
+         *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+         */
+        patch: operations["folders_partial_update"];
+        trace?: never;
+    };
+    "/api/notes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出笔记
+         * @description 笔记的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+         *     列表默认按 ``updated_at`` 降序，关键字搜索走服务端生成的 ``content_text``，
+         *     因此不需要对 Markdown 源做全文扫描。列表项不返回 ``resolved_plugins``，
+         *     只有详情接口才附带四个作用域解析后的插件开关。
+         */
+        get: operations["notes_list"];
+        put?: never;
+        /**
+         * 新建笔记
+         * @description 笔记的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+         *     请求体只接收 ``title``、``content_md`` 与 ``folder_id``，``folder_id`` 可空，
+         *     为空表示笔记位于根目录；``content_text`` 与时间戳由服务端生成，客户端传入一律忽略。
+         */
+        post: operations["notes_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取笔记详情
+         * @description 笔记的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+         *     详情在列表字段之外额外返回 ``resolved_plugins``，即按就近覆盖规则解析后的
+         *     最终插件开关字典。
+         */
+        get: operations["notes_retrieve"];
+        put?: never;
+        post?: never;
+        /**
+         * 删除笔记
+         * @description 笔记的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+         *     删除只移除笔记本身，不影响所属文件夹。
+         */
+        delete: operations["notes_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * 局部更新笔记
+         * @description 笔记的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+         *     局部更新只写 ``title``、``content_md``、``folder_id``，``content_text`` 由服务端
+         *     按新的 Markdown 源重新提取，客户端传入一律忽略。
+         */
+        patch: operations["notes_partial_update"];
+        trace?: never;
+    };
+    "/api/plugin-configs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出插件配置
+         * @description 插件开关配置的读写视图集。
+         *
+         *     只返回当前用户的配置，可按作用域类型、作用域主键与插件键过滤，三个条件都可选。
+         *     条目数量与插件数同量级，因此不分页，直接返回完整数组；
+         *     ``scope_type=user`` 时 ``scope_id`` 为空，其余作用域为对应实体主键。
+         */
+        get: operations["plugin_configs_list"];
+        /**
+         * 批量更新某个作用域的插件配置
+         * @description 插件开关配置的读写视图集。
+         *
+         *     按「单个作用域」整作用域覆盖式写入：``configs`` 是该作用域的完整快照，
+         *     服务端以它为准重写该作用域的插件开关，而不是与已有记录做增量合并；
+         *     ``state=inherit`` 表示不在本层覆盖，解析时沿用上层取值。
+         *     返回该作用域更新后的完整配置数组。
+         */
+        put: operations["plugin_configs_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/plugin-definitions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出插件定义
+         * @description 插件定义的只读视图集。
+         *
+         *     注册表由开发者维护，属于全局系统级数据，条目数量少且不区分用户，
+         *     因此不分页，直接返回完整数组；客户端不得通过本接口写入任何字段。
+         */
+        get: operations["plugin_definitions_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/search/": {
         parameters: {
             query?: never;
@@ -185,10 +388,10 @@ export interface paths {
         };
         /**
          * 全局搜索
-         * @description 按关键字搜索当前用户的便签、待办与日程。
+         * @description 按关键字搜索当前用户的便签、待办、日程与笔记。
          *
-         *     三个查询集在构造阶段都不访问数据库，只有被 ``types`` 选中的类型才会执行，
-         *     因此 ``types=todo`` 时其余两组的 ``items`` 与 ``total`` 恒为空值。
+         *     四个查询集在构造阶段都不访问数据库，只有被 ``types`` 选中的类型才会执行，
+         *     因此 ``types=todo`` 时其余三组的 ``items`` 与 ``total`` 恒为空值。
          */
         get: operations["search_retrieve"];
         put?: never;
@@ -581,6 +784,31 @@ export interface components {
             /** @description 日程的完整匹配总数，不受 items 上限影响。 */
             total: number;
         };
+        /**
+         * @description 文件夹的读写序列化器。
+         *
+         *     ``parent_id`` 可空，为空表示根级文件夹；``position`` 由服务端维护
+         *     （新建时追加到同级末尾），客户端即使传入也会被忽略。
+         *     列表返回扁平结构，前端按 ``parent_id`` 自行组树。
+         */
+        Folder: {
+            readonly id: number;
+            parent_id?: number | null;
+            /** 名称 */
+            name: string;
+            /** 排序位置 */
+            readonly position: number;
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+        };
         /** @description 登录请求体：用户名 + 密码。 */
         Login: {
             /**
@@ -606,6 +834,52 @@ export interface components {
             /** @description 该天是否有未完成待办到期。 */
             has_due_todos: boolean;
         };
+        /**
+         * @description 笔记的读写序列化器。
+         *
+         *     ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
+         *     markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
+         *     ``folder_id`` 可空，为空表示笔记位于根目录。
+         *     列表与详情共用本 schema，详情额外返回 ``resolved_plugins``。
+         */
+        Note: {
+            readonly id: number;
+            folder_id?: number | null;
+            /** 标题 */
+            title: string;
+            /** Markdown 源 */
+            content_md: string;
+            /** 纯文本 */
+            readonly content_text: string;
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+        };
+        /**
+         * @description 笔记详情序列化器：在列表字段之外附带插件开关的解析结果。
+         *
+         *     ``resolved_plugins`` 是「笔记 → 文件夹逐级向上 → 用户 → 全局默认」就近覆盖后的
+         *     最终开关字典，键为插件 ``key``，值为该插件在当前笔记上是否开启；
+         *     解析结果只读，逐层覆盖在服务端完成，客户端不需要自行合并。
+         */
+        NoteDetail: components["schemas"]["Note"] & {
+            readonly resolved_plugins: {
+                [key: string]: boolean;
+            };
+        };
+        /** @description 笔记搜索结果分组。 */
+        NoteSearchGroup: {
+            items: components["schemas"]["Note"][];
+            /** @description 笔记的完整匹配总数，不受 items 上限影响。 */
+            total: number;
+        };
         PaginatedEventList: {
             /** @example 123 */
             count: number;
@@ -620,6 +894,36 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Event"][];
+        };
+        PaginatedFolderList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["Folder"][];
+        };
+        PaginatedNoteList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["Note"][];
         };
         PaginatedStickyNoteList: {
             /** @example 123 */
@@ -693,6 +997,59 @@ export interface components {
             color?: components["schemas"]["EventColorEnum"];
             readonly tags?: components["schemas"]["TagSummary"][];
             tag_ids?: number[];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at?: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at?: string;
+        };
+        /**
+         * @description 文件夹的读写序列化器。
+         *
+         *     ``parent_id`` 可空，为空表示根级文件夹；``position`` 由服务端维护
+         *     （新建时追加到同级末尾），客户端即使传入也会被忽略。
+         *     列表返回扁平结构，前端按 ``parent_id`` 自行组树。
+         */
+        PatchedFolder: {
+            readonly id?: number;
+            parent_id?: number | null;
+            /** 名称 */
+            name?: string;
+            /** 排序位置 */
+            readonly position?: number;
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at?: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at?: string;
+        };
+        /**
+         * @description 笔记的读写序列化器。
+         *
+         *     ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
+         *     markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
+         *     ``folder_id`` 可空，为空表示笔记位于根目录。
+         *     局部更新不含 ``resolved_plugins``，插件开关走独立的配置接口。
+         */
+        PatchedNote: {
+            readonly id?: number;
+            folder_id?: number | null;
+            /** 标题 */
+            title?: string;
+            /** Markdown 源 */
+            content_md?: string;
+            /** 纯文本 */
+            readonly content_text?: string;
             /**
              * 创建时间
              * Format: date-time
@@ -805,6 +1162,74 @@ export interface components {
             readonly updated_at?: string;
         };
         /**
+         * @description 插件开关配置的只读序列化器。
+         *
+         *     同一用户下，``plugin_key`` + ``scope_type`` + ``scope_id`` 组合唯一，
+         *     即每个作用域对每个插件只有一条记录；``scope_type=user`` 时 ``scope_id`` 为空，
+         *     其余作用域填写对应实体主键。
+         */
+        PluginConfig: {
+            readonly id: number;
+            plugin_key: string;
+            scope_type: components["schemas"]["PluginConfigScopeEnum"];
+            scope_id?: number | null;
+            state: components["schemas"]["PluginConfigStateEnum"];
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+        };
+        /**
+         * @description 批量更新单个作用域插件开关的请求体。
+         *
+         *     ``configs`` 是该作用域的完整快照，服务端据此整作用域覆盖式写入，
+         *     而不是与已有记录做增量合并；``scope_type=user`` 时 ``scope_id`` 为空。
+         */
+        PluginConfigBulkUpdate: {
+            scope_type: components["schemas"]["PluginConfigScopeEnum"];
+            scope_id?: number | null;
+            configs: components["schemas"]["PluginConfigStateInput"][];
+        };
+        /**
+         * @description * `user` - 用户作用域
+         *     * `folder` - 文件夹作用域
+         *     * `note` - 笔记作用域
+         * @enum {string}
+         */
+        PluginConfigScopeEnum: "user" | "folder" | "note";
+        /**
+         * @description * `inherit` - 继承上层
+         *     * `enabled` - 强制开启
+         *     * `disabled` - 强制关闭
+         * @enum {string}
+         */
+        PluginConfigStateEnum: "inherit" | "enabled" | "disabled";
+        /** @description 单个插件的开关取值：``plugin_key`` 标识插件，``state`` 是它在目标作用域下的开关。 */
+        PluginConfigStateInput: {
+            plugin_key: string;
+            state: components["schemas"]["PluginConfigStateEnum"];
+        };
+        /**
+         * @description 插件定义的只读序列化器。
+         *
+         *     注册表由开发者维护，属于全局系统级数据，不区分用户且条目数量少，
+         *     因此列表接口不分页；``config_schema`` 可选，用于描述插件自身的配置结构。
+         */
+        PluginDefinition: {
+            readonly id: number;
+            readonly key: string;
+            readonly name: string;
+            readonly description: string;
+            readonly default_enabled: boolean;
+            readonly config_schema?: Record<string, never> | null;
+        };
+        /**
          * @description * `low` - 低
          *     * `medium` - 中
          *     * `high` - 高
@@ -812,15 +1237,16 @@ export interface components {
          */
         PriorityEnum: "low" | "medium" | "high";
         /**
-         * @description 全局搜索响应：便签、待办、日程各一个分组。
+         * @description 全局搜索响应：便签、待办、日程、笔记各一个分组。
          *
-         *     三个分组始终存在：未命中或未选中该类型时返回 ``items: []`` 与 ``total: 0``，
+         *     四个分组始终存在：未命中或未选中该类型时返回 ``items: []`` 与 ``total: 0``，
          *     前端无需判断分组是否存在。
          */
         SearchResponse: {
             sticky_notes: components["schemas"]["StickyNoteSearchGroup"];
             todos: components["schemas"]["TodoSearchGroup"];
             events: components["schemas"]["EventSearchGroup"];
+            notes: components["schemas"]["NoteSearchGroup"];
         };
         /**
          * @description * `pending` - 待处理
@@ -1283,12 +1709,332 @@ export interface operations {
             };
         };
     };
+    folders_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页返回当前用户的文件夹列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedFolderList"];
+                };
+            };
+        };
+    };
+    folders_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Folder"];
+                "application/x-www-form-urlencoded": components["schemas"]["Folder"];
+                "multipart/form-data": components["schemas"]["Folder"];
+            };
+        };
+        responses: {
+            /** @description 返回新建的文件夹。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+        };
+    };
+    folders_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 文件夹 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回指定文件夹。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+        };
+    };
+    folders_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 文件夹 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 文件夹已删除，子文件夹上移一级，原文件夹下的笔记移入根目录。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    folders_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 文件夹 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedFolder"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedFolder"];
+                "multipart/form-data": components["schemas"]["PatchedFolder"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的文件夹。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+        };
+    };
+    notes_list: {
+        parameters: {
+            query?: {
+                /** @description 按文件夹主键过滤；留空表示不按文件夹过滤。 */
+                folder?: number;
+                /** @description 用于排序结果的字段。 */
+                ordering?: string;
+                /** @description 分页结果集中的页码。 */
+                page?: number;
+                /** @description 搜索关键词，匹配 ``content_text``。 */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页返回当前用户的笔记列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedNoteList"];
+                };
+            };
+        };
+    };
+    notes_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Note"];
+                "application/x-www-form-urlencoded": components["schemas"]["Note"];
+                "multipart/form-data": components["schemas"]["Note"];
+            };
+        };
+        responses: {
+            /** @description 返回新建的笔记。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
+                };
+            };
+        };
+    };
+    notes_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 笔记 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回指定笔记。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetail"];
+                };
+            };
+        };
+    };
+    notes_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 笔记 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 笔记已删除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    notes_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 笔记 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedNote"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedNote"];
+                "multipart/form-data": components["schemas"]["PatchedNote"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的笔记。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteDetail"];
+                };
+            };
+        };
+    };
+    plugin_configs_list: {
+        parameters: {
+            query?: {
+                /** @description 按插件键过滤。 */
+                plugin_key?: string;
+                /** @description 按作用域主键过滤；``scope_type=user`` 时为空。 */
+                scope_id?: number;
+                /** @description 按作用域类型过滤。 */
+                scope_type?: components["schemas"]["PluginConfigScopeEnum"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回当前用户的插件配置数组。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginConfig"][];
+                };
+            };
+        };
+    };
+    plugin_configs_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PluginConfigBulkUpdate"];
+                "application/x-www-form-urlencoded": components["schemas"]["PluginConfigBulkUpdate"];
+                "multipart/form-data": components["schemas"]["PluginConfigBulkUpdate"];
+            };
+        };
+        responses: {
+            /** @description 返回该作用域更新后的插件配置数组。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginConfig"][];
+                };
+            };
+        };
+    };
+    plugin_definitions_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回全部插件定义。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginDefinition"][];
+                };
+            };
+        };
+    };
     search_retrieve: {
         parameters: {
             query: {
                 /** @description 搜索关键字，至少 2 个字符，在各类记录的主要文本字段上模糊匹配。 */
                 q: string;
-                /** @description 限定搜索类型，逗号分隔或重复传参均可，可选 sticky_note、todo、event；缺省时三类全部搜索。 */
+                /** @description 限定搜索类型，逗号分隔或重复传参均可，可选 sticky_note、todo、event、note；缺省时四类全部搜索。 */
                 types?: string;
             };
             header?: never;

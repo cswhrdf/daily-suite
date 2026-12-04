@@ -48,6 +48,7 @@ describe('首页聚合与全局搜索 API', () => {
       sticky_notes: { items: [], total: 0 },
       todos: { items: [], total: 0 },
       events: { items: [], total: 0 },
+      notes: { items: [], total: 0 },
     })
     expect(mocks.get).not.toHaveBeenCalled()
   })

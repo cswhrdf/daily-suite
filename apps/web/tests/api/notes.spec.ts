@@ -1,0 +1,147 @@
+import { AxiosError } from 'axios'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { create, get, list, listNext, listPage, remove, update } from '@/api/notes'
+
+beforeEach(() => {
+  void allure.epic('便签')
+  void allure.feature('api/notes')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
+
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  patch: vi.fn(),
+  delete: vi.fn(),
+}))
+
+vi.mock('@/api/http', () => ({
+  default: {
+    get: mocks.get,
+    post: mocks.post,
+    patch: mocks.patch,
+    delete: mocks.delete,
+  },
+}))
+
+const first = {
+  id: 1,
+  folder_id: 3,
+  title: '会议记录',
+  content_md: '# 周会\n\n待跟进事项',
+  content_text: '周会 待跟进事项',
+  created_at: '2026-12-01T08:00:00Z',
+  updated_at: '2026-12-03T08:00:00Z',
+}
+const second = {
+  id: 2,
+  folder_id: null,
+  title: '阅读摘记',
+  content_md: '**重点**',
+  content_text: '重点',
+  created_at: '2026-12-02T08:00:00Z',
+  updated_at: '2026-12-04T08:00:00Z',
+}
+const detail = { ...first, resolved_plugins: { markdown: true, mermaid: false } }
+
+beforeEach(() => {
+  mocks.get.mockReset()
+  mocks.post.mockReset()
+  mocks.patch.mockReset()
+  mocks.delete.mockReset()
+})
+
+describe('notes api', () => {
+  it('映射首页查询参数，续页不覆盖原游标参数', async () => {
+    const firstPage = {
+      count: 2,
+      next: '/notes/?page=3&ordering=-updated_at',
+      previous: '/notes/?ordering=-updated_at',
+      results: [first],
+    }
+    const secondPage = {
+      count: 2,
+      next: null,
+      previous: '/notes/?page=2&ordering=-updated_at',
+      results: [second],
+    }
+    mocks.get.mockResolvedValueOnce({ data: firstPage }).mockResolvedValueOnce({ data: secondPage })
+
+    await expect(
+      listPage({ folder: 3, search: '  周会  ', ordering: '-updated_at', page: 2 }),
+    ).resolves.toEqual(firstPage)
+    await expect(listNext('/notes/?page=3&ordering=-updated_at')).resolves.toEqual(secondPage)
+    expect(mocks.get).toHaveBeenNthCalledWith(1, '/notes/', {
+      params: { folder: 3, search: '周会', ordering: '-updated_at', page: 2 },
+    })
+    expect(mocks.get).toHaveBeenNthCalledWith(2, '/notes/?page=3&ordering=-updated_at')
+  })
+
+  it('自动跟随 next 获取全部笔记分页', async () => {
+    mocks.get
+      .mockResolvedValueOnce({
+        data: { count: 2, next: '/notes/?page=2', previous: null, results: [first] },
+      })
+      .mockResolvedValueOnce({
+        data: { count: 2, next: null, previous: '/notes/', results: [second] },
+      })
+
+    await expect(list({ search: ' 重点 ', ordering: 'title' })).resolves.toEqual([first, second])
+    expect(mocks.get).toHaveBeenNthCalledWith(1, '/notes/', {
+      params: { search: '重点', ordering: 'title' },
+    })
+    expect(mocks.get).toHaveBeenNthCalledWith(2, '/notes/?page=2')
+  })
+
+  it('省略空文件夹与空白搜索参数，并支持默认查询', async () => {
+    mocks.get.mockResolvedValue({
+      data: { count: 0, next: null, previous: null, results: [] },
+    })
+
+    await list({ folder: null, search: '   ' })
+    await list()
+    expect(mocks.get).toHaveBeenNthCalledWith(1, '/notes/', { params: {} })
+    expect(mocks.get).toHaveBeenNthCalledWith(2, '/notes/', { params: {} })
+  })
+
+  it('访问带尾斜杠的详情、新建、更新与删除端点', async () => {
+    const input = { title: '新笔记', content_md: '# 正文', folder_id: 3 }
+    mocks.get.mockResolvedValue({ data: detail })
+    mocks.post.mockResolvedValue({ data: first })
+    mocks.patch.mockResolvedValue({ data: { ...detail, title: '更新' } })
+    mocks.delete.mockResolvedValue({})
+
+    await expect(get(1)).resolves.toEqual(detail)
+    await expect(create(input)).resolves.toEqual(first)
+    await expect(update(1, { title: '更新' })).resolves.toMatchObject({
+      title: '更新',
+      resolved_plugins: { markdown: true, mermaid: false },
+    })
+    await expect(remove(1)).resolves.toBeUndefined()
+
+    expect(mocks.get).toHaveBeenCalledWith('/notes/1/')
+    expect(mocks.post).toHaveBeenCalledWith('/notes/', input)
+    expect(mocks.patch).toHaveBeenCalledWith('/notes/1/', { title: '更新' })
+    expect(mocks.delete).toHaveBeenCalledWith('/notes/1/')
+  })
+
+  it('所有端点错误都统一转换为 ApiError', async () => {
+    const error = new AxiosError('Network Error')
+    mocks.get.mockRejectedValue(error)
+    mocks.post.mockRejectedValue(error)
+    mocks.patch.mockRejectedValue(error)
+    mocks.delete.mockRejectedValue(error)
+
+    await expect(list()).rejects.toMatchObject({ kind: 'network' })
+    await expect(listPage()).rejects.toMatchObject({ kind: 'network' })
+    await expect(listNext('/notes/?page=2')).rejects.toMatchObject({ kind: 'network' })
+    await expect(get(1)).rejects.toMatchObject({ kind: 'network' })
+    await expect(create({ title: '标题', content_md: '正文' })).rejects.toMatchObject({
+      kind: 'network',
+    })
+    await expect(update(1, { folder_id: null })).rejects.toMatchObject({ kind: 'network' })
+    await expect(remove(1)).rejects.toMatchObject({ kind: 'network' })
+  })
+})

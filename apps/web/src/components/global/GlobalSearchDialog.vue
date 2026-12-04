@@ -47,6 +47,7 @@ function emptyResults(): SearchResponse {
     sticky_notes: { items: [], total: 0 },
     todos: { items: [], total: 0 },
     events: { items: [], total: 0 },
+    notes: { items: [], total: 0 },
   }
 }
 
