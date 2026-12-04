@@ -10,18 +10,32 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from django.db import transaction
-from drf_spectacular.utils import OpenApiResponse, extend_schema
+from django_filters.rest_framework import DjangoFilterBackend
+from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
+from rest_framework import mixins, viewsets
 from rest_framework.decorators import action
+from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
-from toolkit.filters import EventFilterSet, StickyNoteFilterSet, TodoFilterSet
+from toolkit.filters import EventFilterSet, NoteFilterSet, StickyNoteFilterSet, TodoFilterSet
 from toolkit.models.event import Event
+from toolkit.models.folder import Folder
+from toolkit.models.note import Note
+from toolkit.models.plugin import PluginConfig, PluginDefinition
 from toolkit.models.sticky_note import StickyNote
 from toolkit.models.tag import Tag
 from toolkit.models.todo import TODO_STATUS_PENDING, Todo
 from toolkit.schema import crud_schema_view
 from toolkit.serializers import (
     EventSerializer,
+    FolderSerializer,
+    NoteDetailSerializer,
+    NoteSerializer,
+    PluginConfigBulkUpdateSerializer,
+    PluginConfigQuerySerializer,
+    PluginConfigSerializer,
+    PluginDefinitionSerializer,
     StickyNoteConvertToTodoResultSerializer,
     StickyNoteConvertToTodoSerializer,
     StickyNoteReorderSerializer,
@@ -396,3 +410,360 @@ def _target_group_ids(moved: Todo, status_value: str, todos: dict[int, Todo]) ->
         if todo.pk == moved.pk
         or (todo.status == status_value and todo.parent_id == moved.parent_id)
     }
+
+
+# 文件夹六个操作的接口说明：列表强调扁平结构与默认排序，写入强调防环与只读字段，
+# 删除强调「不级联」的策略差异；三者的共通开头保持一致，便于前端对照。
+FOLDER_LIST_DESCRIPTION = (
+    "文件夹的增删改查视图集。\n"
+    "\n"
+    "查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；\n"
+    "列表返回扁平的文件夹数组（含 ``parent_id`` 与 ``position``），默认按\n"
+    "``position`` 升序，层级关系由前端按 ``parent_id`` 自行组树。"
+)
+FOLDER_WRITE_DESCRIPTION = (
+    "文件夹的增删改查视图集。\n"
+    "\n"
+    "查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；\n"
+    "``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，\n"
+    "且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。\n"
+    "``position`` 与时间戳由服务端维护，客户端传入一律忽略。"
+)
+FOLDER_DESTROY_DESCRIPTION = (
+    "文件夹的增删改查视图集。\n"
+    "\n"
+    "删除不级联：被删文件夹的直接子文件夹上移到被删文件夹的父级（``parent_id``\n"
+    "改指祖父；被删文件夹本身在根级时，子文件夹一并成为根级），该文件夹下的\n"
+    "笔记 ``folder_id`` 置空（移入根目录），笔记数据本身不删除。"
+)
+
+# 笔记五个操作的接口说明：列表强调索引搜索，写入强调服务端生成的 ``content_text``，
+# 详情强调就近覆盖后的 ``resolved_plugins``。
+NOTE_LIST_DESCRIPTION = (
+    "笔记的增删改查视图集。\n"
+    "\n"
+    "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
+    "列表默认按 ``updated_at`` 降序，关键字搜索走服务端生成的 ``content_text``，\n"
+    "因此不需要对 Markdown 源做全文扫描。列表项不返回 ``resolved_plugins``，\n"
+    "只有详情接口才附带四个作用域解析后的插件开关。"
+)
+NOTE_CREATE_DESCRIPTION = (
+    "笔记的增删改查视图集。\n"
+    "\n"
+    "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
+    "请求体只接收 ``title``、``content_md`` 与 ``folder_id``，``folder_id`` 可空，\n"
+    "为空表示笔记位于根目录；``content_text`` 与时间戳由服务端生成，客户端传入一律忽略。"
+)
+NOTE_RETRIEVE_DESCRIPTION = (
+    "笔记的增删改查视图集。\n"
+    "\n"
+    "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
+    "详情在列表字段之外额外返回 ``resolved_plugins``，即按就近覆盖规则解析后的\n"
+    "最终插件开关字典。"
+)
+NOTE_PARTIAL_UPDATE_DESCRIPTION = (
+    "笔记的增删改查视图集。\n"
+    "\n"
+    "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
+    "局部更新只写 ``title``、``content_md``、``folder_id``，``content_text`` 由服务端\n"
+    "按新的 Markdown 源重新提取，客户端传入一律忽略。"
+)
+NOTE_DESTROY_DESCRIPTION = (
+    "笔记的增删改查视图集。\n"
+    "\n"
+    "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
+    "删除只移除笔记本身，不影响所属文件夹。"
+)
+
+# 插件定义只有只读列表：注册表由开发者维护，接口不承担写入职责。
+PLUGIN_DEFINITION_LIST_DESCRIPTION = (
+    "插件定义的只读视图集。\n"
+    "\n"
+    "注册表由开发者维护，属于全局系统级数据，条目数量少且不区分用户，\n"
+    "因此不分页，直接返回完整数组；客户端不得通过本接口写入任何字段。"
+)
+
+# 插件配置是集合级读写：GET 支持三个可选过滤条件，PUT 按单作用域整体覆盖。
+PLUGIN_CONFIG_LIST_DESCRIPTION = (
+    "插件开关配置的读写视图集。\n"
+    "\n"
+    "只返回当前用户的配置，可按作用域类型、作用域主键与插件键过滤，三个条件都可选。\n"
+    "条目数量与插件数同量级，因此不分页，直接返回完整数组；\n"
+    "``scope_type=user`` 时 ``scope_id`` 为空，其余作用域为对应实体主键。"
+)
+PLUGIN_CONFIG_UPDATE_DESCRIPTION = (
+    "插件开关配置的读写视图集。\n"
+    "\n"
+    "按「单个作用域」整作用域覆盖式写入：``configs`` 是该作用域的完整快照，\n"
+    "服务端以它为准重写该作用域的插件开关，而不是与已有记录做增量合并；\n"
+    "``state=inherit`` 表示不在本层覆盖，解析时沿用上层取值。\n"
+    "返回该作用域更新后的完整配置数组。"
+)
+
+
+@extend_schema_view(
+    list=extend_schema(
+        summary="列出文件夹",
+        description=FOLDER_LIST_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=FolderSerializer(many=True),
+            description="分页返回当前用户的文件夹列表。",
+        ),
+    ),
+    create=extend_schema(
+        summary="新建文件夹",
+        description=FOLDER_WRITE_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=FolderSerializer,
+            description="返回新建的文件夹。",
+        ),
+    ),
+    retrieve=extend_schema(
+        summary="获取文件夹详情",
+        description=FOLDER_WRITE_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=FolderSerializer,
+            description="返回指定文件夹。",
+        ),
+    ),
+    partial_update=extend_schema(
+        summary="局部更新文件夹",
+        description=FOLDER_WRITE_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=FolderSerializer,
+            description="返回更新后的文件夹。",
+        ),
+    ),
+    destroy=extend_schema(
+        summary="删除文件夹",
+        description=FOLDER_DESTROY_DESCRIPTION,
+        responses={
+            204: OpenApiResponse(
+                response=None,
+                description="文件夹已删除，子文件夹上移一级，原文件夹下的笔记移入根目录。",
+            ),
+        },
+    ),
+)
+class FolderViewSet(OwnerScopedModelViewSet[Folder]):
+    """文件夹的增删改查视图集。
+
+    查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
+    ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
+    且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
+    ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+    """
+
+    serializer_class = FolderSerializer
+    # 归属过滤由基类统一追加；排序固定为同级手工位置，无需筛选与排序参数，故显式清空过滤链。
+    queryset = Folder.objects.order_by("position")
+    filter_backends = ()
+    # 契约只提供局部更新：整体替换文件夹会让漏传的 ``parent_id`` 在多层级结构里
+    # 产生难以预期的移动，故不开放 PUT。
+    http_method_names = ("get", "post", "patch", "delete", "head", "options")
+
+    def perform_create(self, serializer: BaseSerializer[Folder]) -> None:
+        """落库时归属当前用户，并把新文件夹追加到同级末尾。"""
+        owner = self.owner
+        parent: Folder | None = cast(
+            "Folder | None",
+            serializer.validated_data.get("parent"),
+        )
+        queryset = Folder.objects.filter(owner=owner, parent=parent)
+        with transaction.atomic():
+            _lock_owner_row(owner)
+            serializer.save(owner=owner, position=next_position(queryset))
+
+
+@extend_schema_view(
+    list=extend_schema(
+        summary="列出笔记",
+        description=NOTE_LIST_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=NoteSerializer(many=True),
+            description="分页返回当前用户的笔记列表。",
+        ),
+    ),
+    create=extend_schema(
+        summary="新建笔记",
+        description=NOTE_CREATE_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=NoteSerializer,
+            description="返回新建的笔记。",
+        ),
+    ),
+    retrieve=extend_schema(
+        summary="获取笔记详情",
+        description=NOTE_RETRIEVE_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=NoteDetailSerializer,
+            description="返回指定笔记。",
+        ),
+    ),
+    partial_update=extend_schema(
+        summary="局部更新笔记",
+        description=NOTE_PARTIAL_UPDATE_DESCRIPTION,
+        # 写入结构与列表一致：``resolved_plugins`` 由服务端派生，不进入请求体。
+        request=NoteSerializer,
+        responses=OpenApiResponse(
+            response=NoteDetailSerializer,
+            description="返回更新后的笔记。",
+        ),
+    ),
+    destroy=extend_schema(
+        summary="删除笔记",
+        description=NOTE_DESTROY_DESCRIPTION,
+        responses={
+            204: OpenApiResponse(
+                response=None,
+                description="笔记已删除。",
+            ),
+        },
+    ),
+)
+class NoteViewSet(OwnerScopedModelViewSet[Note]):
+    """笔记的增删改查视图集。
+
+    查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
+    列表默认按 ``updated_at`` 降序，``folder`` 与 ``search`` 两个查询参数分别按
+    文件夹与搜索索引文本筛选。详情与局部更新额外返回插件开关的解析结果。
+    """
+
+    serializer_class = NoteSerializer
+    # 归属过滤由基类统一追加，这里用 all() 提供模型信息供 schema 生成推导。
+    queryset = Note.objects.all()
+    filterset_class = NoteFilterSet
+    # 关键字搜索走过滤器里的 ``search``（标题 + 纯文本索引）：显式去掉 DRF 的
+    # SearchFilter，避免同名参数被它覆盖成「搜索关键词」的通用说明。
+    filter_backends = (DjangoFilterBackend, OrderingFilter)
+    # 显式白名单：只允许按这三个字段排序，避免客户端借助任意字段探测内部结构。
+    ordering_fields = ("updated_at", "created_at", "title")
+    ordering = ("-updated_at",)
+    # 契约只提供局部更新：Markdown 源较长，整体替换容易把未加载的字段误清空。
+    http_method_names = ("get", "post", "patch", "delete", "head", "options")
+
+    def get_serializer_class(self) -> type[BaseSerializer[Note]]:
+        """详情与局部更新返回带插件解析结果的序列化器，其余操作使用列表字段。"""
+        if self.action in {"retrieve", "partial_update"}:
+            return NoteDetailSerializer
+        return NoteSerializer
+
+
+@extend_schema_view(
+    list=extend_schema(
+        tags=["plugin-definitions"],
+        summary="列出插件定义",
+        description=PLUGIN_DEFINITION_LIST_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=PluginDefinitionSerializer(many=True),
+            description="返回全部插件定义。",
+        ),
+    ),
+)
+class PluginDefinitionViewSet(mixins.ListModelMixin, viewsets.GenericViewSet[PluginDefinition]):
+    """插件定义的只读视图集。
+
+    注册表由开发者维护，属于全局系统级数据，条目数量少且不区分用户，
+    因此不分页，直接返回完整数组；客户端不得通过本接口写入任何字段。
+    """
+
+    serializer_class = PluginDefinitionSerializer
+    queryset = PluginDefinition.objects.all()
+    # 注册表条目少且只需稳定按 key 升序，无需筛选与排序参数，故显式清空过滤链。
+    filter_backends = ()
+    # 条目数量与插件数同量级，分页只会让前端多一次翻页，故整表返回。
+    pagination_class = None
+    # 只保留读方法：注册表写入由开发者在前端之外完成。
+    http_method_names = ("get", "head", "options")
+
+
+class PluginConfigView(APIView):
+    """插件开关配置的集合级读写端点，仅提供列表与整作用域覆盖两种操作。
+
+    配置天然以「作用域」为聚合单位：前端总是整块提交某个笔记/文件夹/用户下的
+    开关快照，逐条增删改会留下半更新状态，因此不提供 detail 路由，改用集合级的
+    PUT 做覆盖式写入。
+    """
+
+    @extend_schema(
+        tags=["plugin-configs"],
+        # 集合级 GET 返回数组，固定为契约中的 ``plugin_configs_list``；
+        # 否则 drf-spectacular 会按非模型视图推测成 ``retrieve``。
+        operation_id="plugin_configs_list",
+        summary="列出插件配置",
+        description=PLUGIN_CONFIG_LIST_DESCRIPTION,
+        parameters=[PluginConfigQuerySerializer],
+        responses=OpenApiResponse(
+            response=PluginConfigSerializer(many=True),
+            description="返回当前用户的插件配置数组。",
+        ),
+    )
+    def get(self, request: Request) -> Response:
+        """按可选的作用域与插件键过滤当前用户的插件配置。
+
+        三个过滤条件互相独立，缺省时不追加任何条件；排序固定为
+        「作用域类型 + 作用域主键 + 插件键」，保证同一作用域的条目聚在一起。
+        """
+        query = PluginConfigQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        owner = cast("User", request.user)
+
+        queryset = PluginConfig.objects.filter(owner=owner)
+        for field in ("plugin_key", "scope_type", "scope_id"):
+            value = query.validated_data.get(field)
+            if value is not None:
+                queryset = queryset.filter(**{field: value})
+        rows = queryset.order_by("scope_type", "scope_id", "plugin_key")
+        return Response(PluginConfigSerializer(rows, many=True).data)
+
+    @extend_schema(
+        tags=["plugin-configs"],
+        summary="批量更新某个作用域的插件配置",
+        description=PLUGIN_CONFIG_UPDATE_DESCRIPTION,
+        request=PluginConfigBulkUpdateSerializer,
+        responses=OpenApiResponse(
+            response=PluginConfigSerializer(many=True),
+            description="返回该作用域更新后的插件配置数组。",
+        ),
+    )
+    def put(self, request: Request) -> Response:
+        """按单个作用域覆盖式写入插件开关。
+
+        ``configs`` 是该作用域的完整快照：先删除该作用域现有记录再批量写入，
+        请求体里未出现的插件即回到「继承上层」；``state=inherit`` 的记录也会
+        落库，用于显式表达「本层不覆盖」。
+        """
+        payload = PluginConfigBulkUpdateSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        payload.is_valid(raise_exception=True)
+        owner = cast("User", request.user)
+        scope_type: str = payload.validated_data["scope_type"]
+        scope_id: int | None = payload.validated_data.get("scope_id")
+        configs: list[dict[str, Any]] = payload.validated_data["configs"]
+
+        with transaction.atomic():
+            PluginConfig.objects.filter(
+                owner=owner,
+                scope_type=scope_type,
+                scope_id=scope_id,
+            ).delete()
+            PluginConfig.objects.bulk_create(
+                [
+                    PluginConfig(
+                        owner=owner,
+                        plugin_key=item["plugin_key"],
+                        scope_type=scope_type,
+                        scope_id=scope_id,
+                        state=item["state"],
+                    )
+                    for item in configs
+                ],
+            )
+        rows = PluginConfig.objects.filter(
+            owner=owner,
+            scope_type=scope_type,
+            scope_id=scope_id,
+        ).order_by("plugin_key")
+        return Response(PluginConfigSerializer(rows, many=True).data)

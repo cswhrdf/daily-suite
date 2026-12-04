@@ -344,6 +344,13 @@ paths:
         列表返回扁平的文件夹数组（含 ``parent_id`` 与 ``position``），默认按
         ``position`` 升序，层级关系由前端按 ``parent_id`` 自行组树。
       summary: 列出文件夹
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: 分页结果集中的页码。
+        schema:
+          type: integer
       tags:
       - folders
       security:
@@ -508,12 +515,11 @@ paths:
         description: 分页结果集中的页码。
         schema:
           type: integer
-      - name: search
-        required: false
-        in: query
-        description: 搜索关键词，匹配 ``content_text``。
+      - in: query
+        name: search
         schema:
           type: string
+        description: 搜索关键词，匹配 ``content_text``。
       tags:
       - notes
       security:
@@ -660,6 +666,7 @@ paths:
         name: plugin_key
         schema:
           type: string
+          minLength: 1
         description: 按插件键过滤。
       - in: query
         name: scope_id
@@ -669,8 +676,18 @@ paths:
       - in: query
         name: scope_type
         schema:
-          $ref: '#/components/schemas/PluginConfigScopeEnum'
-        description: 按作用域类型过滤。
+          enum:
+          - user
+          - folder
+          - note
+          type: string
+          minLength: 1
+        description: |-
+          按作用域类型过滤。
+
+          * `user` - 用户作用域
+          * `folder` - 文件夹作用域
+          * `note` - 笔记作用域
       tags:
       - plugin-configs
       security:
@@ -1753,7 +1770,7 @@ components:
         ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
         markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
         ``folder_id`` 可空，为空表示笔记位于根目录。
-        列表与详情共用本 schema，详情额外返回 ``resolved_plugins``。
+        列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
       properties:
         id:
           type: integer
@@ -1797,17 +1814,48 @@ components:
         ``resolved_plugins`` 是「笔记 → 文件夹逐级向上 → 用户 → 全局默认」就近覆盖后的
         最终开关字典，键为插件 ``key``，值为该插件在当前笔记上是否开启；
         解析结果只读，逐层覆盖在服务端完成，客户端不需要自行合并。
-      allOf:
-      - $ref: '#/components/schemas/Note'
-      - type: object
-        properties:
-          resolved_plugins:
-            type: object
-            readOnly: true
-            additionalProperties:
-              type: boolean
-        required:
-        - resolved_plugins
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        folder_id:
+          type: integer
+          nullable: true
+        title:
+          type: string
+          title: 标题
+          maxLength: 200
+        content_md:
+          type: string
+          title: Markdown 源
+        content_text:
+          type: string
+          readOnly: true
+          title: 纯文本
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 创建时间
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+        resolved_plugins:
+          type: object
+          additionalProperties:
+            type: boolean
+          description: 按就近覆盖规则解析当前笔记上每个插件的最终开关状态。
+          readOnly: true
+      required:
+      - content_md
+      - content_text
+      - created_at
+      - id
+      - resolved_plugins
+      - title
+      - updated_at
     NoteSearchGroup:
       type: object
       description: 笔记搜索结果分组。
@@ -2059,7 +2107,7 @@ components:
         ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
         markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
         ``folder_id`` 可空，为空表示笔记位于根目录。
-        局部更新不含 ``resolved_plugins``，插件开关走独立的配置接口。
+        列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
       properties:
         id:
           type: integer
@@ -2254,13 +2302,19 @@ components:
           readOnly: true
         plugin_key:
           type: string
+          readOnly: true
         scope_type:
-          $ref: '#/components/schemas/PluginConfigScopeEnum'
+          allOf:
+          - $ref: '#/components/schemas/PluginConfigScopeEnum'
+          readOnly: true
         scope_id:
           type: integer
+          readOnly: true
           nullable: true
         state:
-          $ref: '#/components/schemas/PluginConfigStateEnum'
+          allOf:
+          - $ref: '#/components/schemas/PluginConfigStateEnum'
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -2275,6 +2329,7 @@ components:
       - created_at
       - id
       - plugin_key
+      - scope_id
       - scope_type
       - state
       - updated_at
@@ -2354,9 +2409,11 @@ components:
           readOnly: true
         config_schema:
           type: object
-          nullable: true
+          additionalProperties: {}
           readOnly: true
+          nullable: true
       required:
+      - config_schema
       - default_enabled
       - description
       - id

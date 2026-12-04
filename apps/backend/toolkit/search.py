@@ -1,7 +1,7 @@
 """全局搜索视图模块。
 
-首页搜索框需要一次跨便签、待办、日程检索，并按类型分组返回，
-前端据此分别渲染三个结果区块。本模块只做「按关键字抓取候选」：
+首页搜索框需要一次跨便签、待办、日程与笔记检索，并按类型分组返回，
+前端据此分别渲染四个结果区块。本模块只做「按关键字抓取候选」：
 关键字在选定字段上做 ``icontains`` 匹配，结果按最近更新时间倒序，
 每组只返回前若干条用于展示，同时给出该类别的完整匹配总数，
 让前端可以提示「还有更多结果」而不必把全部命中一次性传回。
@@ -18,9 +18,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from toolkit.models.event import Event
+from toolkit.models.note import Note
 from toolkit.models.sticky_note import StickyNote
 from toolkit.models.todo import Todo
-from toolkit.serializers import EventSerializer, StickyNoteSerializer, TodoSerializer
+from toolkit.serializers import (
+    EventSerializer,
+    NoteSerializer,
+    StickyNoteSerializer,
+    TodoSerializer,
+)
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -32,7 +38,8 @@ if TYPE_CHECKING:
 STICKY_NOTE_TYPE = "sticky_note"
 TODO_TYPE = "todo"
 EVENT_TYPE = "event"
-SEARCH_TYPES: tuple[str, ...] = (STICKY_NOTE_TYPE, TODO_TYPE, EVENT_TYPE)
+NOTE_TYPE = "note"
+SEARCH_TYPES: tuple[str, ...] = (STICKY_NOTE_TYPE, TODO_TYPE, EVENT_TYPE, NOTE_TYPE)
 
 # 每组最多返回的条数：搜索是「先看有没有」的入口，前端三个区块各展示一屏即可，
 # 完整命中数由 ``total`` 给出，用户需要更多时再进入对应的业务列表页。
@@ -45,7 +52,8 @@ TYPES_PARAMETER = OpenApiParameter(
     location=OpenApiParameter.QUERY,
     required=False,
     description=(
-        "限定搜索类型，逗号分隔或重复传参均可，可选 sticky_note、todo、event；缺省时三类全部搜索。"
+        "限定搜索类型，逗号分隔或重复传参均可，可选 sticky_note、todo、event、note；"
+        "缺省时四类全部搜索。"
     ),
 )
 
@@ -53,7 +61,7 @@ TYPES_PARAMETER = OpenApiParameter(
 class SearchQuerySerializer(serializers.Serializer[Any]):
     """全局搜索的查询参数：``q`` 为必填关键字，至少 2 个字符。
 
-    单字符关键字几乎命中全部记录，既没有检索价值又会拖慢三张表的模糊匹配，
+    单字符关键字几乎命中全部记录，既没有检索价值又会拖慢四张表的模糊匹配，
     因此下限设为 2 个字符；首尾空白在长度校验前已被裁掉，纯空格按空值处理。
     """
 
@@ -91,16 +99,24 @@ class EventSearchGroupSerializer(serializers.Serializer[Any]):
     total = serializers.IntegerField(help_text="日程的完整匹配总数，不受 items 上限影响。")
 
 
-class SearchResponseSerializer(serializers.Serializer[Any]):
-    """全局搜索响应：便签、待办、日程各一个分组。
+class NoteSearchGroupSerializer(serializers.Serializer[Any]):
+    """笔记搜索结果分组。"""
 
-    三个分组始终存在：未命中或未选中该类型时返回 ``items: []`` 与 ``total: 0``，
+    items = NoteSerializer(many=True)
+    total = serializers.IntegerField(help_text="笔记的完整匹配总数，不受 items 上限影响。")
+
+
+class SearchResponseSerializer(serializers.Serializer[Any]):
+    """全局搜索响应：便签、待办、日程、笔记各一个分组。
+
+    四个分组始终存在：未命中或未选中该类型时返回 ``items: []`` 与 ``total: 0``，
     前端无需判断分组是否存在。
     """
 
     sticky_notes = StickyNoteSearchGroupSerializer()
     todos = TodoSearchGroupSerializer()
     events = EventSearchGroupSerializer()
+    notes = NoteSearchGroupSerializer()
 
 
 def _parse_types(query_params: QueryDict) -> tuple[str, ...]:
@@ -119,7 +135,7 @@ def _parse_types(query_params: QueryDict) -> tuple[str, ...]:
         return SEARCH_TYPES
     unknown = [part for part in selected if part not in SEARCH_TYPES]
     if unknown:
-        msg = "类型不在允许范围内，仅支持 sticky_note、todo、event。"
+        msg = "类型不在允许范围内，仅支持 sticky_note、todo、event、note。"
         # 以列表形式包装，使响应结构与其它字段错误一致：``{"types": ["…"]}``。
         raise serializers.ValidationError({"types": [msg]})
     return selected
@@ -167,24 +183,43 @@ def _event_matches(owner: User, keyword: str) -> QuerySet[Event]:
     )
 
 
-def _group_payload(queryset: QuerySet[Any], *, enabled: bool) -> dict[str, Any]:
+def _note_matches(owner: User, keyword: str) -> QuerySet[Note]:
+    """笔记在标题与服务端生成的纯文本索引上匹配，最近更新的排在前面。
+
+    Markdown 源不适合直接做模糊匹配（标记语法会淹没关键字），故只检索
+    ``content_text``；索引文本在保存时由服务端从源文本重新提取，始终与源同步。
+    """
+    return (
+        Note.objects.filter(owner=owner)
+        .filter(Q(title__icontains=keyword) | Q(content_text__icontains=keyword))
+        .order_by("-updated_at", "-pk")
+    )
+
+
+def _group_payload(
+    queryset: QuerySet[Any],
+    *,
+    enabled: bool,
+    prefetch: tuple[str, ...] = ("tags",),
+) -> dict[str, Any]:
     """按类型组装搜索结果分组。
 
     未选中的类型直接返回空分组，且不触发任何查询；选中的类型先统计完整命中数，
-    再取前 ``SEARCH_ITEMS_LIMIT`` 条并预取标签。返回的是模型实例而非已序列化数据，
-    统一交由响应序列化器输出，避免同一批数据被序列化两次。
+    再取前 ``SEARCH_ITEMS_LIMIT`` 条。``prefetch`` 列出需要预取的关联：便签、待办
+    与日程读取标签胶囊，笔记没有关联字段，调用点传空元组即可。返回的是模型实例
+    而非已序列化数据，统一交由响应序列化器输出，避免同一批数据被序列化两次。
     """
     if not enabled:
         return {"items": [], "total": 0}
     total = queryset.count()
-    items = list(queryset.prefetch_related("tags")[:SEARCH_ITEMS_LIMIT])
+    items = list(queryset.prefetch_related(*prefetch)[:SEARCH_ITEMS_LIMIT])
     return {"items": items, "total": total}
 
 
 class SearchView(APIView):
-    """跨便签、待办、日程的关键字搜索端点。
+    """跨便签、待办、日程与笔记的关键字搜索端点。
 
-    认证与权限沿用全局 ``IsAuthenticated``；三类记录都只检索当前登录用户自己的数据，
+    认证与权限沿用全局 ``IsAuthenticated``；四类记录都只检索当前登录用户自己的数据，
     因此搜索结果天然跨用户隔离，无需额外的对象级权限判断。
     """
 
@@ -195,10 +230,10 @@ class SearchView(APIView):
         responses=OpenApiResponse(response=SearchResponseSerializer, description="全局搜索结果"),
     )
     def get(self, request: Request) -> Response:
-        """按关键字搜索当前用户的便签、待办与日程。
+        """按关键字搜索当前用户的便签、待办、日程与笔记。
 
-        三个查询集在构造阶段都不访问数据库，只有被 ``types`` 选中的类型才会执行，
-        因此 ``types=todo`` 时其余两组的 ``items`` 与 ``total`` 恒为空值。
+        四个查询集在构造阶段都不访问数据库，只有被 ``types`` 选中的类型才会执行，
+        因此 ``types=todo`` 时其余三组的 ``items`` 与 ``total`` 恒为空值。
         """
         query = SearchQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
@@ -218,6 +253,11 @@ class SearchView(APIView):
             "events": _group_payload(
                 _event_matches(owner, keyword),
                 enabled=EVENT_TYPE in selected,
+            ),
+            "notes": _group_payload(
+                _note_matches(owner, keyword),
+                enabled=NOTE_TYPE in selected,
+                prefetch=(),
             ),
         }
         return Response(SearchResponseSerializer(payload).data)

@@ -18,6 +18,7 @@ from freezegun import freeze_time
 from rest_framework.test import APIClient
 
 from toolkit.models.event import Event
+from toolkit.models.note import Note
 from toolkit.models.sticky_note import StickyNote
 from toolkit.models.tag import TAG_COLOR_CHOICES, Tag
 from toolkit.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING, Todo
@@ -97,6 +98,21 @@ def create_note(
 def create_tag(owner: User, name: str = "工作") -> Tag:
     """直接经 ORM 建一条标签。"""
     return Tag.objects.create(owner=owner, name=name, color=TAG_COLOR)
+
+
+def create_markdown_note(
+    owner: User,
+    *,
+    title: str = "笔记",
+    content_text: str = "",
+) -> Note:
+    """直接经 ORM 建一条笔记；搜索只读 ``content_text``，故预置索引文本即可。"""
+    return Note.objects.create(
+        owner=owner,
+        title=title,
+        content_md="# 内容",
+        content_text=content_text,
+    )
 
 
 def create_other_user(username: str = "stranger") -> User:
@@ -337,34 +353,37 @@ def test_search_rejects_keyword_shorter_than_two_characters(auth_client: APIClie
 
 @pytest.mark.django_db
 def test_search_rejects_unknown_type(auth_client: APIClient) -> None:
-    response = auth_client.get(reverse("search"), {"q": "家庭", "types": "todo,note"})
+    response = auth_client.get(reverse("search"), {"q": "家庭", "types": "todo,folder"})
 
     assert response.status_code == 400
-    assert "仅支持 sticky_note、todo、event" in response.json()["types"][0]
+    assert "仅支持 sticky_note、todo、event、note" in response.json()["types"][0]
 
 
 # ---------- 全局搜索：匹配与分组 ----------
 
 
 @pytest.mark.django_db
-def test_search_returns_three_groups_with_matches(
+def test_search_returns_four_groups_with_matches(
     auth_client: APIClient,
     auth_user: User,
 ) -> None:
     create_note(auth_user, title="家庭采购清单", content="牛奶与鸡蛋")
     create_todo(auth_user, title="家庭聚餐食材")
     create_event(auth_user, title="周末安排", description="家庭聚餐")
+    create_markdown_note(auth_user, title="家庭记账", content_text="本月家庭开支")
     create_note(auth_user, title="与搜索无关的便签")
 
     payload = get_search(auth_client, {"q": "家庭"})
 
-    assert set(payload) == {"sticky_notes", "todos", "events"}
+    assert set(payload) == {"sticky_notes", "todos", "events", "notes"}
     assert [item["title"] for item in payload["sticky_notes"]["items"]] == ["家庭采购清单"]
     assert payload["sticky_notes"]["total"] == 1
     assert [item["title"] for item in payload["todos"]["items"]] == ["家庭聚餐食材"]
     assert payload["todos"]["total"] == 1
     assert [item["title"] for item in payload["events"]["items"]] == ["周末安排"]
     assert payload["events"]["total"] == 1
+    assert [item["title"] for item in payload["notes"]["items"]] == ["家庭记账"]
+    assert payload["notes"]["total"] == 1
 
 
 @pytest.mark.django_db
@@ -390,11 +409,31 @@ def test_search_limits_type_subset(
     create_note(auth_user, title="家庭便签")
     create_todo(auth_user, title="家庭待办")
     create_event(auth_user, title="家庭日程")
+    create_markdown_note(auth_user, title="家庭笔记")
 
     payload = get_search(auth_client, {"q": "家庭", "types": "todo"})
 
     assert payload["todos"]["total"] == 1
     assert payload["sticky_notes"] == {"items": [], "total": 0}
+    assert payload["events"] == {"items": [], "total": 0}
+    assert payload["notes"] == {"items": [], "total": 0}
+
+
+@pytest.mark.django_db
+def test_search_matches_note_content_text_only(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    # Markdown 源里有关键字、索引文本里没有：不应命中（搜索只看 ``content_text``）。
+    Note.objects.create(owner=auth_user, title="随手记", content_md="# 家庭计划")
+    create_markdown_note(auth_user, title="会议纪要", content_text="讨论家庭预算")
+
+    payload = get_search(auth_client, {"q": "家庭", "types": "note"})
+
+    assert payload["notes"]["total"] == 1
+    assert [item["title"] for item in payload["notes"]["items"]] == ["会议纪要"]
+    assert payload["sticky_notes"] == {"items": [], "total": 0}
+    assert payload["todos"] == {"items": [], "total": 0}
     assert payload["events"] == {"items": [], "total": 0}
 
 
@@ -402,7 +441,7 @@ def test_search_limits_type_subset(
 def test_search_returns_empty_groups_when_nothing_matches(auth_client: APIClient) -> None:
     payload = get_search(auth_client, {"q": "没有任何记录"})
 
-    for group in ("sticky_notes", "todos", "events"):
+    for group in ("sticky_notes", "todos", "events", "notes"):
         assert payload[group] == {"items": [], "total": 0}
 
 
@@ -433,12 +472,14 @@ def test_search_accepts_repeated_and_blank_types(
     assert repeated["todos"]["total"] == 1
     assert repeated["sticky_notes"]["total"] == 1
     assert repeated["events"]["total"] == 0
+    assert repeated["notes"]["total"] == 0
 
-    # 全部为空白时按「未限定类型」处理，三类都会搜索。
+    # 全部为空白时按「未限定类型」处理，四类都会搜索。
     blank = get_search(auth_client, {"q": "家庭", "types": ""})
     assert blank["todos"]["total"] == 1
     assert blank["sticky_notes"]["total"] == 1
     assert blank["events"]["total"] == 0
+    assert blank["notes"]["total"] == 0
 
 
 @pytest.mark.django_db
@@ -452,8 +493,9 @@ def test_search_uses_constant_query_count(
     create_todo(auth_user, title="家庭待办").tags.add(tag)
     create_event(auth_user, title="家庭日程").tags.add(tag)
 
-    # 每类各一次计数、一次取数、一次标签预取，合计 9 次，与命中条数无关。
-    with django_assert_num_queries(9):
+    # 每类各一次计数、一次取数、一次标签预取；笔记无关联字段，只多两次查询，
+    # 合计 11 次，与命中条数无关。
+    with django_assert_num_queries(11):
         response = auth_client.get(reverse("search"), {"q": "家庭"})
 
     assert response.status_code == 200

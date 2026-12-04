@@ -13,6 +13,17 @@ from dateutil.rrule import rrulestr
 from rest_framework import serializers
 
 from toolkit.models.event import EVENT_COLOR_CHOICES, Event
+from toolkit.models.folder import Folder
+from toolkit.models.note import Note
+from toolkit.models.plugin import (
+    PLUGIN_CONFIG_STATE_CHOICES,
+    SCOPE_TYPE_CHOICES,
+    SCOPE_TYPE_FOLDER,
+    SCOPE_TYPE_NOTE,
+    SCOPE_TYPE_USER,
+    PluginConfig,
+    PluginDefinition,
+)
 from toolkit.models.sticky_note import STICKY_NOTE_COLOR_CHOICES, StickyNote
 from toolkit.models.tag import TAG_COLOR_CHOICES, Tag
 from toolkit.models.todo import (
@@ -21,6 +32,9 @@ from toolkit.models.todo import (
     TODO_STATUS_PENDING,
     Todo,
 )
+from toolkit.services.folder import validate_folder_parent
+from toolkit.services.markdown import extract_plain_text, sanitize_html
+from toolkit.services.plugin_config import resolve_plugin_config
 from toolkit.services.todo_state import derive_completed_at, status_transition
 
 if TYPE_CHECKING:
@@ -484,3 +498,301 @@ class TodoMoveSerializer(serializers.Serializer[Any]):
             "empty": "ordered_ids 不能为空。",
         },
     )
+
+
+class FolderSerializer(serializers.ModelSerializer[Folder]):
+    """文件夹的读写序列化器。
+
+    ``parent_id`` 可空，为空表示根级文件夹；``position`` 由服务端维护
+    （新建时追加到同级末尾），客户端即使传入也会被忽略。
+    列表返回扁平结构，前端按 ``parent_id`` 自行组树。
+    """
+
+    # 上级文件夹对外统一用 ``parent_id`` 表达，与笔记、待办的外键风格保持一致。
+    parent_id = serializers.PrimaryKeyRelatedField(
+        source="parent",
+        queryset=Folder.objects.all(),
+        required=False,
+        allow_null=True,
+        error_messages={"does_not_exist": "上级文件夹不存在。"},
+    )
+
+    class Meta:
+        """序列化器配置：暴露字段与只读约束。"""
+
+        model = Folder
+        fields = ("id", "parent_id", "name", "position", "created_at", "updated_at")
+        read_only_fields = ("id", "position", "created_at", "updated_at")
+
+    def validate_parent_id(self, value: Folder | None) -> Folder | None:
+        """校验上级文件夹的归属与层级，违反时错误定位到 ``parent_id``。
+
+        跨用户主键同样能通过存在性校验，因此先按归属拦一次；防环规则收敛在
+        :func:`toolkit.services.folder.validate_folder_parent`，本方法只负责转交，
+        让接口错误与模型层共用同一套中文文案。
+        """
+        if value is None:
+            return None
+        owner: User = self.context["request"].user
+        if value.owner_id != owner.pk:
+            msg = "只能把文件夹挂到当前用户自己的文件夹下。"
+            raise serializers.ValidationError(msg)
+        validate_folder_parent(value, current=self.instance)
+        return value
+
+
+def _build_content_text(markdown_source: str) -> str:
+    """把 Markdown 源清洗内嵌 HTML 后提取为搜索索引文本。
+
+    ``content_md`` 本身原样落库，清洗只作用于派生索引：先按白名单去掉 Markdown
+    中内嵌的危险 HTML（脚本、事件属性等），再抽取纯文本，避免脚本源码进入索引。
+    """
+    return extract_plain_text(sanitize_html(markdown_source))
+
+
+class NoteSerializer(serializers.ModelSerializer[Note]):
+    """笔记的读写序列化器。
+
+    ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
+    markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
+    ``folder_id`` 可空，为空表示笔记位于根目录。
+    列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
+    """
+
+    # 所属文件夹对外用 ``folder_id`` 表达，可空表示笔记位于根目录。
+    folder_id = serializers.PrimaryKeyRelatedField(
+        source="folder",
+        queryset=Folder.objects.all(),
+        required=False,
+        allow_null=True,
+        error_messages={"does_not_exist": "文件夹不存在。"},
+    )
+
+    class Meta:
+        """序列化器配置：``content_text`` 与时间戳一律由服务端维护。"""
+
+        model = Note
+        fields = (
+            "id",
+            "folder_id",
+            "title",
+            "content_md",
+            "content_text",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "content_text", "created_at", "updated_at")
+
+    def validate_folder_id(self, value: Folder | None) -> Folder | None:
+        """只允许把笔记放进当前用户自己的文件夹。"""
+        if value is None:
+            return None
+        owner: User = self.context["request"].user
+        if value.owner_id != owner.pk:
+            msg = "只能把笔记放到当前用户自己的文件夹下。"
+            raise serializers.ValidationError(msg)
+        return value
+
+    def create(self, validated_data: dict[str, Any]) -> Note:
+        """创建笔记，并由 Markdown 源生成搜索索引文本。"""
+        validated_data["content_text"] = _build_content_text(validated_data["content_md"])
+        return super().create(validated_data)
+
+    def update(self, instance: Note, validated_data: dict[str, Any]) -> Note:
+        """更新笔记；无论本次是否改动 ``content_md`` 都重算索引文本。
+
+        重算而非沿用旧值，可保证索引与 Markdown 源永远一致，部分更新只带
+        ``title`` 时也不会把旧索引留下。
+        """
+        content_md: str = validated_data.get("content_md", instance.content_md)
+        validated_data["content_text"] = _build_content_text(content_md)
+        return super().update(instance, validated_data)
+
+
+class NoteDetailSerializer(NoteSerializer):
+    """笔记详情序列化器：在列表字段之外附带插件开关的解析结果。
+
+    ``resolved_plugins`` 是「笔记 → 文件夹逐级向上 → 用户 → 全局默认」就近覆盖后的
+    最终开关字典，键为插件 ``key``，值为该插件在当前笔记上是否开启；
+    解析结果只读，逐层覆盖在服务端完成，客户端不需要自行合并。
+    """
+
+    resolved_plugins = serializers.SerializerMethodField()
+
+    class Meta:
+        """序列化器配置：详情在列表字段之后追加 ``resolved_plugins``。"""
+
+        model = Note
+        fields = (
+            "id",
+            "folder_id",
+            "title",
+            "content_md",
+            "content_text",
+            "created_at",
+            "updated_at",
+            "resolved_plugins",
+        )
+        read_only_fields = (
+            "id",
+            "content_text",
+            "created_at",
+            "updated_at",
+            "resolved_plugins",
+        )
+
+    def get_resolved_plugins(self, note: Note) -> dict[str, bool]:
+        """按就近覆盖规则解析当前笔记上每个插件的最终开关状态。"""
+        user: User = self.context["request"].user
+        return resolve_plugin_config(user, note)
+
+
+class PluginDefinitionSerializer(serializers.ModelSerializer[PluginDefinition]):
+    """插件定义的只读序列化器。
+
+    注册表由开发者维护，属于全局系统级数据，不区分用户且条目数量少，
+    因此列表接口不分页；``config_schema`` 可选，用于描述插件自身的配置结构。
+    """
+
+    # 显式声明全部字段为只读：注册表只能由开发者维护，接口不接受任何写入。
+    key = serializers.CharField(read_only=True)
+    name = serializers.CharField(read_only=True)
+    description = serializers.CharField(read_only=True)
+    default_enabled = serializers.BooleanField(read_only=True)
+    config_schema = serializers.DictField(read_only=True, allow_null=True)
+
+    class Meta:
+        """序列化器配置：七个字段全部只读。"""
+
+        model = PluginDefinition
+        fields = ("id", "key", "name", "description", "default_enabled", "config_schema")
+        read_only_fields = ("id",)
+
+
+class PluginConfigSerializer(serializers.ModelSerializer[PluginConfig]):
+    """插件开关配置的只读序列化器。
+
+    同一用户下，``plugin_key`` + ``scope_type`` + ``scope_id`` 组合唯一，
+    即每个作用域对每个插件只有一条记录；``scope_type=user`` 时 ``scope_id`` 为空，
+    其余作用域填写对应实体主键。
+    """
+
+    plugin_key = serializers.CharField(read_only=True)
+    scope_type = serializers.ChoiceField(choices=SCOPE_TYPE_CHOICES, read_only=True)
+    scope_id = serializers.IntegerField(read_only=True, allow_null=True)
+    state = serializers.ChoiceField(choices=PLUGIN_CONFIG_STATE_CHOICES, read_only=True)
+
+    class Meta:
+        """序列化器配置：写入统一走整作用域覆盖接口，本序列化器只负责读出。"""
+
+        model = PluginConfig
+        fields = ("id", "plugin_key", "scope_type", "scope_id", "state", "created_at", "updated_at")
+        read_only_fields = ("id", "created_at", "updated_at")
+
+
+class PluginConfigQuerySerializer(serializers.Serializer[Any]):
+    """插件配置列表的查询参数：作用域类型、作用域主键与插件键都可选。"""
+
+    plugin_key = serializers.CharField(
+        required=False,
+        help_text="按插件键过滤。",
+    )
+    scope_type = serializers.ChoiceField(
+        choices=SCOPE_TYPE_CHOICES,
+        required=False,
+        help_text="按作用域类型过滤。",
+        error_messages={"invalid_choice": "作用域类型不在允许范围内。"},
+    )
+    scope_id = serializers.IntegerField(
+        required=False,
+        help_text="按作用域主键过滤；``scope_type=user`` 时为空。",
+        error_messages={"invalid": "作用域主键必须是整数。"},
+    )
+
+
+class PluginConfigStateInputSerializer(serializers.Serializer[Any]):
+    """单个插件的开关取值：``plugin_key`` 标识插件，``state`` 是它在目标作用域下的开关。"""
+
+    plugin_key = serializers.CharField(
+        error_messages={
+            "required": "请提供插件键。",
+            "blank": "插件键不能为空。",
+        },
+    )
+    state = serializers.ChoiceField(
+        choices=PLUGIN_CONFIG_STATE_CHOICES,
+        error_messages={"invalid_choice": "开关状态不在允许范围内。"},
+    )
+
+
+# 非用户级作用域 → 校验归属所需模型；用户级作用域没有作用域主键，故不在表中。
+_SCOPE_MODELS: dict[str, type[Folder | Note]] = {
+    SCOPE_TYPE_FOLDER: Folder,
+    SCOPE_TYPE_NOTE: Note,
+}
+
+# 错误文案里使用的中文作用域名，与上面两张表的键保持一致。
+_SCOPE_LABELS: dict[str, str] = {
+    SCOPE_TYPE_FOLDER: "文件夹",
+    SCOPE_TYPE_NOTE: "笔记",
+}
+
+
+class PluginConfigBulkUpdateSerializer(serializers.Serializer[Any]):
+    """批量更新单个作用域插件开关的请求体。
+
+    ``configs`` 是该作用域的完整快照，服务端据此整作用域覆盖式写入，
+    而不是与已有记录做增量合并；``scope_type=user`` 时 ``scope_id`` 为空。
+    """
+
+    scope_type = serializers.ChoiceField(
+        choices=SCOPE_TYPE_CHOICES,
+        error_messages={"invalid_choice": "作用域类型不在允许范围内。"},
+    )
+    scope_id = serializers.IntegerField(
+        required=False,
+        allow_null=True,
+        error_messages={"invalid": "作用域主键必须是整数。"},
+    )
+    configs = PluginConfigStateInputSerializer(many=True)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        """校验作用域主键的必填性与归属，并确认插件键都是注册表中的有效条目。
+
+        用户级作用域没有作用域主键，传入即报错；文件夹/笔记作用域必须提供
+        属于当前用户的主键，他人或不存在的记录统一按「不存在」处理，避免借
+        错误文案探测他人数据是否存在。
+        """
+        scope_type: str = attrs["scope_type"]
+        scope_id: int | None = attrs.get("scope_id")
+        if scope_type == SCOPE_TYPE_USER:
+            if scope_id is not None:
+                msg = "用户作用域不需要作用域主键。"
+                raise serializers.ValidationError({"scope_id": msg})
+        else:
+            if scope_id is None:
+                msg = "该作用域必须提供作用域主键。"
+                raise serializers.ValidationError({"scope_id": msg})
+            self._ensure_scope_owned(scope_type, scope_id)
+        self._ensure_plugin_keys(attrs["configs"])
+        return attrs
+
+    def _ensure_scope_owned(self, scope_type: str, scope_id: int) -> None:
+        """确认作用域主键指向当前用户自己的文件夹或笔记。"""
+        model = _SCOPE_MODELS[scope_type]
+        owner: User = self.context["request"].user
+        if not model.objects.filter(pk=scope_id, owner=owner).exists():
+            msg = f"作用域主键对应的{_SCOPE_LABELS[scope_type]}不存在。"
+            raise serializers.ValidationError({"scope_id": msg})
+
+    def _ensure_plugin_keys(self, configs: list[dict[str, Any]]) -> None:
+        """确认 ``configs`` 中的插件键不重复且都已注册。"""
+        keys = [item["plugin_key"] for item in configs]
+        if len(set(keys)) != len(keys):
+            msg = "configs 中的插件键不能重复。"
+            raise serializers.ValidationError({"configs": [msg]})
+        known = set(PluginDefinition.objects.filter(key__in=keys).values_list("key", flat=True))
+        unknown = [key for key in keys if key not in known]
+        if unknown:
+            msg = f"插件不存在：{'、'.join(unknown)}。"
+            raise serializers.ValidationError({"configs": [msg]})

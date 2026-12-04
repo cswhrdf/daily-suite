@@ -9,7 +9,16 @@ from rest_framework.routers import DefaultRouter
 
 from toolkit.dashboard import DashboardView
 from toolkit.search import SearchView
-from toolkit.views import EventViewSet, StickyNoteViewSet, TagViewSet, TodoViewSet
+from toolkit.views import (
+    EventViewSet,
+    FolderViewSet,
+    NoteViewSet,
+    PluginConfigView,
+    PluginDefinitionViewSet,
+    StickyNoteViewSet,
+    TagViewSet,
+    TodoViewSet,
+)
 
 router = DefaultRouter()
 # 显式指定 basename，保证路由名固定为 tag-list / tag-detail，不随模型类名变化。
@@ -21,11 +30,20 @@ router.register("sticky-notes", StickyNoteViewSet, basename="stickynote")
 router.register("todos", TodoViewSet, basename="todo")
 # 日程路由名固定为 event-list / event-detail，列表支持时间范围相交查询。
 router.register("events", EventViewSet, basename="event")
+# 文件夹与笔记路由名固定为 folder-* / note-*，层级关系由前端按 ``parent_id`` 组树。
+router.register("folders", FolderViewSet, basename="folder")
+router.register("notes", NoteViewSet, basename="note")
 
-# 首页聚合与全局搜索不是模型视图集，直接以函数路由挂在路由表之后；
-# 两者都带尾斜杠，与 ``APPEND_SLASH`` 及前端请求路径保持一致。
+# 首页聚合、全局搜索与插件相关端点不是标准模型视图集，直接以函数路由挂在路由表之后；
+# 全部带尾斜杠，与 ``APPEND_SLASH`` 及前端请求路径保持一致。
 urlpatterns = [
     *router.urls,
     path("dashboard/", DashboardView.as_view(), name="dashboard"),
     path("search/", SearchView.as_view(), name="search"),
+    path(
+        "plugin-definitions/",
+        PluginDefinitionViewSet.as_view({"get": "list"}),
+        name="plugin-definition-list",
+    ),
+    path("plugin-configs/", PluginConfigView.as_view(), name="plugin-config"),
 ]

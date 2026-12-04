@@ -312,4 +312,11 @@ SPECTACULAR_SETTINGS = {
     # 因此这里把参与安全方案推导的认证类收窄为 JWTAuthentication（白名单方式），
     # 而不是再额外声明全局 SECURITY，避免同一操作出现重复的 jwtAuth 条目。
     "AUTHENTICATION_WHITELIST": ["rest_framework_simplejwt.authentication.JWTAuthentication"],
+    # 插件的两个枚举会被多个 schema 复用（列表、批量写入、查询参数），按字段名自动
+    # 命名会得到 ScopeTypeEnum / StateEnum 这类泛化名字；显式登记后可稳定输出
+    # PluginConfigScopeEnum / PluginConfigStateEnum，与手写契约保持一致。
+    "ENUM_NAME_OVERRIDES": {
+        "PluginConfigScopeEnum": "toolkit.models.plugin.SCOPE_TYPE_CHOICES",
+        "PluginConfigStateEnum": "toolkit.models.plugin.PLUGIN_CONFIG_STATE_CHOICES",
+    },
 }
