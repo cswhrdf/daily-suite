@@ -6,7 +6,7 @@ import { MathExtension } from '@/components/notes/extensions/math'
 import { createMarkdownEditor, destroyMarkdownEditors, getMarkdown, setMarkdown } from './testUtils'
 
 beforeEach(() => {
-  void allure.epic('便签')
+  void allure.epic('笔记')
   void allure.feature('components/notes/extensions/math')
   void allure.layer('unit')
   void allure.severity('normal')

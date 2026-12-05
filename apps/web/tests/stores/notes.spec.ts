@@ -9,7 +9,7 @@ import { useNotesStore } from '@/stores/notes'
 import { copyMarkdownNoteFixtures, folderFixtures, toNoteDetail } from '../fixtures/entities'
 import { at, required } from '../utils/data'
 beforeEach(() => {
-  void allure.epic('便签')
+  void allure.epic('笔记')
   void allure.feature('stores/notes')
   void allure.layer('unit')
   void allure.severity('normal')

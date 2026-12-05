@@ -11,7 +11,7 @@ import {
 import type { PluginConfigBulkUpdate } from '@/api/plugins'
 
 beforeEach(() => {
-  void allure.epic('便签')
+  void allure.epic('笔记')
   void allure.feature('api/plugins')
   void allure.layer('unit')
   void allure.severity('normal')

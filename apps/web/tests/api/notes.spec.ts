@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { create, get, list, listNext, listPage, remove, update } from '@/api/notes'
 
 beforeEach(() => {
-  void allure.epic('便签')
+  void allure.epic('笔记')
   void allure.feature('api/notes')
   void allure.layer('unit')
   void allure.severity('normal')

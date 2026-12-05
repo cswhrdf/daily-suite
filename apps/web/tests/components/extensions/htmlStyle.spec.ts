@@ -10,7 +10,7 @@ import {
 import { createMarkdownEditor, destroyMarkdownEditors, getMarkdown, setMarkdown } from './testUtils'
 
 beforeEach(() => {
-  void allure.epic('便签')
+  void allure.epic('笔记')
   void allure.feature('components/notes/extensions/htmlStyle')
   void allure.layer('unit')
   void allure.severity('normal')
