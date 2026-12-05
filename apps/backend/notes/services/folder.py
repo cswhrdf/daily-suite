@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from rest_framework import serializers
 
 if TYPE_CHECKING:
-    from toolkit.models.folder import Folder
+    from notes.models.folder import Folder
 
 # 指向自身时的错误文案。
 FOLDER_PARENT_SELF_MESSAGE = "文件夹不能作为自己的上级。"

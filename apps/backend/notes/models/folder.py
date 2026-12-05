@@ -12,7 +12,7 @@ from __future__ import annotations
 from django.db import models
 
 from core.models.base import OwnedModel, owner_field
-from toolkit.models.note import Note
+from notes.models.note import Note
 
 # 名称留空时 ``__str__`` 的兜底展示名。
 FOLDER_UNTITLED = "未命名文件夹"
@@ -104,11 +104,13 @@ class Folder(OwnedModel):
 
         verbose_name = "文件夹"
         verbose_name_plural = "文件夹"
-        # 索引名上限 30 字符（Django 校验 E034），故 owner/para/pos 缩写。
+        # 索引名上限 30 字符（Django 校验 E034），故 owner/par/pos 缩写。
+        # PostgreSQL 索引名在同一 schema 内全局唯一，迁移图中新旧表共存时
+        # 沿用旧名会冲突，故使用与新表前缀一致的名字。
         indexes = (
             models.Index(
                 fields=("owner", "parent", "position"),
-                name="toolkit_folder_own_par_pos_idx",
+                name="notes_folder_own_par_pos_idx",
             ),
         )
 

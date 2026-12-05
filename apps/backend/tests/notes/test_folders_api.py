@@ -14,9 +14,9 @@ from django.contrib.auth.models import User
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from toolkit.models.folder import Folder
-from toolkit.models.note import Note
-from toolkit.services.folder import (
+from notes.models.folder import Folder
+from notes.models.note import Note
+from notes.services.folder import (
     FOLDER_PARENT_DESCENDANT_MESSAGE,
     FOLDER_PARENT_SELF_MESSAGE,
 )

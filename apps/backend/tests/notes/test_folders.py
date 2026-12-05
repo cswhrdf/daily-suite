@@ -8,9 +8,9 @@ import allure
 import pytest
 from rest_framework import serializers
 
-from toolkit.models.folder import FOLDER_UNTITLED, Folder
-from toolkit.models.note import Note
-from toolkit.services.folder import (
+from notes.models.folder import FOLDER_UNTITLED, Folder
+from notes.models.note import Note
+from notes.services.folder import (
     FOLDER_PARENT_DESCENDANT_MESSAGE,
     FOLDER_PARENT_SELF_MESSAGE,
     validate_folder_parent,

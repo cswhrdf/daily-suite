@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import allure
 import pytest
 
-from toolkit.models.note import NOTE_UNTITLED, Note
+from notes.models.note import NOTE_UNTITLED, Note
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User

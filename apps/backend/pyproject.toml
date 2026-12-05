@@ -113,7 +113,7 @@ testpaths = ["tests"]
 # 覆盖率不放进 addopts：VS Code 测试面板与本地跑单个/子集测试都会带上 addopts，
 # `--cov-fail-under=100` 会让未跑满全量的用例被覆盖率门槛误判失败。
 # 覆盖率门禁由 CI 与门禁命令显式传参：
-# `uv run pytest --cov=config --cov=core --cov=tags --cov=stickynotes --cov=todos --cov=events --cov=toolkit --cov-fail-under=100`。
+# `uv run pytest --cov=config --cov=core --cov=tags --cov=stickynotes --cov=todos --cov=events --cov=notes --cov=toolkit --cov-fail-under=100`。
 addopts = "-ra"
 
 # ---------- uv 包索引 ----------
@@ -123,8 +123,8 @@ addopts = "-ra"
 [tool.coverage.run]
 # 度量范围：config（配置与认证装配）、core（跨应用的共享基础层）、
 # tags（标签基础字典）、stickynotes（便签业务）、todos（待办业务）、
-# events（日程业务）与 toolkit（其余业务应用）。
-source = ["config", "core", "tags", "stickynotes", "todos", "events", "toolkit"]
+# events（日程业务）、notes（笔记业务）与 toolkit（插件与聚合层）。
+source = ["config", "core", "tags", "stickynotes", "todos", "events", "notes", "toolkit"]
 # 分支覆盖同样计入：只有行覆盖 100% 不够，条件分支必须都走到。
 branch = true
 # 下列文件均为脚手架模板/运行时装配代码，不含可测业务逻辑，故排除：
@@ -188,7 +188,7 @@ ignore = [
 
 [tool.ruff.lint.isort]
 # 本地应用与 config 同为第一方包，避免 isort 把 toolkit 判成第三方而单独分组。
-known-first-party = ["config", "core", "tags", "stickynotes", "todos", "events", "toolkit"]
+known-first-party = ["config", "core", "tags", "stickynotes", "todos", "events", "notes", "toolkit"]
 
 # ---------- mypy / django-stubs ----------
 [tool.mypy]
@@ -197,8 +197,9 @@ python_version = "3.12"
 strict = true
 plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
 # 类型检查范围：config（配置与认证）、core（共享基础层）、tags（标签基础字典）、
-# stickynotes（便签业务）、todos（待办业务）、events（日程业务）、toolkit（其余业务应用）与 tests。
-files = ["config", "core", "tags", "stickynotes", "todos", "events", "toolkit", "tests"]
+# stickynotes（便签业务）、todos（待办业务）、events（日程业务）、notes（笔记业务）、
+# toolkit（插件与聚合层）与 tests。
+files = ["config", "core", "tags", "stickynotes", "todos", "events", "notes", "toolkit", "tests"]
 # Django 自动生成的迁移文件不参与类型检查。
 exclude = ["/migrations/"]
 

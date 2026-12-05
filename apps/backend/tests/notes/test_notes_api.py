@@ -10,8 +10,8 @@ from django.contrib.auth.models import User
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from toolkit.models.folder import Folder
-from toolkit.models.note import Note
+from notes.models.folder import Folder
+from notes.models.note import Note
 from toolkit.models.plugin import (
     PLUGIN_CONFIG_STATE_DISABLED,
     PLUGIN_CONFIG_STATE_ENABLED,

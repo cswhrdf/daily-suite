@@ -49,12 +49,14 @@ INSTALLED_APPS = [
     "django_celery_beat",
     "django_celery_results",
     # 本地应用：core 为跨应用的共享基础层，tags 为横向基础字典，
-    # stickynotes 承载便签，todos 承载待办，events 承载日程，toolkit 承载其余业务实体。
+    # stickynotes 承载便签，todos 承载待办，events 承载日程，notes 承载笔记，
+    # toolkit 承载插件与聚合层。
     "core",
     "tags",
     "stickynotes",
     "todos",
     "events",
+    "notes",
     "toolkit",
 ]
 

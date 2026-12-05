@@ -25,8 +25,8 @@ from toolkit.models.plugin import (
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
-    from toolkit.models.folder import Folder
-    from toolkit.models.note import Note
+    from notes.models.folder import Folder
+    from notes.models.note import Note
 
 
 def resolve_plugin_config(user: User, note: Note) -> dict[str, bool]:

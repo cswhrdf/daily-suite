@@ -5,7 +5,7 @@ from __future__ import annotations
 import allure
 import pytest
 
-from toolkit.services.markdown import extract_plain_text, sanitize_html
+from notes.services.markdown import extract_plain_text, sanitize_html
 
 pytestmark = [
     allure.epic("笔记"),

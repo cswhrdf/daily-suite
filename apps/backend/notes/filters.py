@@ -1,7 +1,7 @@
-"""toolkit 应用的过滤器模块。
+"""笔记应用的过滤器模块。
 
-列表接口的查询参数集中在此声明，便于把「参数名」与「模型字段名」不一致的场景
-（如 ``tag`` 对应 ``tags`` 关联表）显式表达出来，而不用在视图里手写查询参数解析。
+列表接口的查询参数集中在此声明，便于把「参数名」与「模型字段名」的对应关系
+显式表达出来，而不用在视图里手写查询参数解析。
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import django_filters
 from django.db.models import Q
 
-from toolkit.models.note import Note
+from notes.models.note import Note
 
 if TYPE_CHECKING:
     from django.db.models import QuerySet

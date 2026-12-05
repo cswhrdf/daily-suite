@@ -19,12 +19,12 @@ from rest_framework.views import APIView
 
 from events.models.event import Event
 from events.serializers import EventSerializer
+from notes.models.note import Note
+from notes.serializers import NoteSerializer
 from stickynotes.models.sticky_note import StickyNote
 from stickynotes.serializers import StickyNoteSerializer
 from todos.models.todo import Todo
 from todos.serializers import TodoSerializer
-from toolkit.models.note import Note
-from toolkit.serializers import NoteSerializer
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User

@@ -27,7 +27,7 @@ class Note(OwnedModel):
 
     owner = owner_field(related_name="notes")
     folder = models.ForeignKey(
-        "toolkit.Folder",
+        "notes.Folder",
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
@@ -46,10 +46,12 @@ class Note(OwnedModel):
         verbose_name_plural = "笔记"
         ordering = ("position",)
         # 索引名上限 30 字符（Django 校验 E034），故 owner/fol/pos 缩写。
+        # PostgreSQL 索引名在同一 schema 内全局唯一，迁移图中新旧表共存时
+        # 沿用旧名会冲突，故使用与新表前缀一致的名字。
         indexes = (
             models.Index(
                 fields=("owner", "folder", "position"),
-                name="toolkit_note_own_fol_pos_idx",
+                name="notes_note_own_fol_pos_idx",
             ),
         )
 
