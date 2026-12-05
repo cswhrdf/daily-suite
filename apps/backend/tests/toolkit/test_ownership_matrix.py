@@ -16,9 +16,9 @@ from django.contrib.auth.models import User
 from django.urls import reverse
 from rest_framework.test import APIClient
 
+from stickynotes.models.sticky_note import StickyNote
 from tags.models.tag import TAG_COLOR_CHOICES, Tag
 from toolkit.models.event import Event
-from toolkit.models.sticky_note import StickyNote
 from toolkit.models.todo import TODO_STATUS_PENDING, Todo
 
 pytestmark = [

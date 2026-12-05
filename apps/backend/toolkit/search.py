@@ -17,14 +17,14 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from stickynotes.models.sticky_note import StickyNote
+from stickynotes.serializers import StickyNoteSerializer
 from toolkit.models.event import Event
 from toolkit.models.note import Note
-from toolkit.models.sticky_note import StickyNote
 from toolkit.models.todo import Todo
 from toolkit.serializers import (
     EventSerializer,
     NoteSerializer,
-    StickyNoteSerializer,
     TodoSerializer,
 )
 

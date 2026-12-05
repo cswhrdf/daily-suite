@@ -66,11 +66,13 @@ class StickyNote(OwnedModel):
         verbose_name_plural = "便签"
         # 列表接口的固定过滤条件为 (owner, is_archived)，再按 position 排序，
         # 组合索引可让「某用户未归档便签」的查询直接走索引。
-        # 索引名上限 30 字符（Django 校验 E034），故用 sn/arch/pos 缩写。
+        # 索引名上限 30 字符（Django 校验 E034），故用 arch/pos 缩写；
+        # PostgreSQL 的索引名在同一 schema 内全局唯一，拆分后旧表与新表会在
+        # 迁移图中共存，沿用旧索引名会报「已存在」，故前缀改为新应用名。
         indexes = (
             models.Index(
                 fields=("owner", "is_archived", "position"),
-                name="toolkit_sn_owner_arch_pos_idx",
+                name="stickynotes_owner_arch_pos_idx",
             ),
         )
 

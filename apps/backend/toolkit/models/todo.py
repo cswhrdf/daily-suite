@@ -67,7 +67,7 @@ class Todo(OwnedModel):
         verbose_name="父任务",
     )
     source_sticky_note = models.ForeignKey(
-        "toolkit.StickyNote",
+        "stickynotes.StickyNote",
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
