@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
-  HtmlStyleExtension,
   NOTE_ALLOWED_CLASSES,
+  configureHtmlMarkdown,
   sanitizeNoteHtml,
 } from '@/components/notes/extensions/htmlStyle'
 
-import { createMarkdownEditor, destroyMarkdownEditors, getMarkdown, setMarkdown } from './testUtils'
+import { createMarkdownParser } from './testUtils'
 
 beforeEach(() => {
   void allure.epic('笔记')
@@ -16,11 +16,7 @@ beforeEach(() => {
   void allure.severity('normal')
 })
 
-afterEach(() => {
-  destroyMarkdownEditors()
-})
-
-describe('HtmlStyleExtension', () => {
+describe('HTML 样式 Markdown 规则', () => {
   it('仅保留结构标签和白名单 class，剔除 style、事件与主动内容', () => {
     const sanitized = sanitizeNoteHtml(
       '<section class="note-info evil" style="color:red" onclick="window.bad()">' +
@@ -37,53 +33,26 @@ describe('HtmlStyleExtension', () => {
     expect(NOTE_ALLOWED_CLASSES).toContain('note-info')
   })
 
-  it('保留允许的 HTML 块并完成 Markdown 往返', () => {
-    const editor = createMarkdownEditor(HtmlStyleExtension)
-    const markdown = '<div class="note-warning"><span class="note-highlight">重点</span></div>'
-
-    setMarkdown(editor, markdown)
-
-    expect(getMarkdown(editor)).toBe(markdown)
-    const rendered = editor.view.dom.querySelector('[data-note-html="block"] > div')
-    expect(rendered?.getAttribute('class')).toBe('note-warning')
-    expect(rendered?.querySelector('span')?.textContent).toBe('重点')
-  })
-
-  it('支持 section 与行内 span，不在源文本中引入内部属性', () => {
-    const editor = createMarkdownEditor(HtmlStyleExtension)
-    const block = '<section class="note-success">完成</section>'
-    const inline = '前文 <span class="note-muted">辅助说明</span> 后文'
-
-    setMarkdown(editor, block)
-    expect(getMarkdown(editor)).toBe(block)
-
-    setMarkdown(editor, inline)
-    expect(getMarkdown(editor)).toBe(inline)
-    expect(editor.view.dom.querySelector('[data-note-html="inline"] > span')?.textContent).toBe(
-      '辅助说明',
+  it('块级与行内 HTML 都生成带净化源文本的预览占位', () => {
+    const parser = createMarkdownParser(configureHtmlMarkdown)
+    const block = parser.render(
+      '<div class="note-warning unsafe" style="position:fixed"><span class="note-highlight">重点</span></div>',
     )
+    const inline = parser.render('前文 <span class="note-muted">辅助说明</span> 后文')
+
+    expect(block).toContain('data-note-html-block')
+    expect(block).toContain('note-warning')
+    expect(block).not.toContain('unsafe')
+    expect(block).not.toContain('position:fixed')
+    expect(inline).toContain('data-note-html-inline')
+    expect(inline).toContain('note-muted')
   })
 
-  it('Markdown 输入与 NodeView 展示都经过同一套净化规则', () => {
-    const editor = createMarkdownEditor(HtmlStyleExtension)
+  it('Markdown html 选项关闭时不生成 HTML 占位节点', () => {
+    const parser = createMarkdownParser(configureHtmlMarkdown, false)
+    const html = parser.render('<div class="note-warning">纯文本</div>')
 
-    setMarkdown(
-      editor,
-      '<div class="note-error unsafe" style="position:fixed" onmouseover="bad()">' +
-        '危险内容<script>bad()</script></div>',
-    )
-
-    expect(getMarkdown(editor)).toBe('<div class="note-error">危险内容</div>')
-    expect(editor.view.dom.querySelector('[style]')).toBeNull()
-    expect(editor.view.dom.querySelector('script')).toBeNull()
-  })
-
-  it('Markdown html 选项关闭时按纯文本转义，不生成 HTML 节点', () => {
-    const editor = createMarkdownEditor(HtmlStyleExtension, false)
-
-    setMarkdown(editor, '<div class="note-warning">纯文本</div>')
-
-    expect(getMarkdown(editor)).toBe('&lt;div class="note-warning"&gt;纯文本&lt;/div&gt;')
-    expect(editor.view.dom.querySelector('[data-note-html]')).toBeNull()
+    expect(html).toBe('<p>&lt;div class=&quot;note-warning&quot;&gt;纯文本&lt;/div&gt;</p>\n')
+    expect(html).not.toContain('data-note-html-block')
   })
 })

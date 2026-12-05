@@ -102,6 +102,22 @@ describe('i18n locale 映射', () => {
     expect(en.nav.notes).toBe('Notebook')
     expect(messageShape(en.notes)).toEqual(messageShape(zhCN.notes))
     expect(zhCN.notes.editor.titleRequired).toBe('请输入笔记标题。')
+    expect(zhCN.notes.editor.view).toEqual({
+      label: '展示模式',
+      edit: '编辑模式',
+      preview: '预览模式',
+      split: '分屏模式',
+      previewLabel: '只读 Markdown 预览',
+      diagramError: '图表渲染失败。',
+    })
+    expect(en.notes.editor.view).toEqual({
+      label: 'View mode',
+      edit: 'Edit mode',
+      preview: 'Preview mode',
+      split: 'Split mode',
+      previewLabel: 'Read-only Markdown preview',
+      diagramError: 'Diagram rendering failed.',
+    })
     expect(zhCN.notes.folders.cycleWarning).toContain('子文件夹')
   })
 

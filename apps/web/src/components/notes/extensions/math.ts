@@ -1,54 +1,12 @@
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import type { NodeView } from '@tiptap/pm/view'
-import { Extension, Node, mergeAttributes, type NodeViewRenderer } from '@tiptap/vue-3'
-import katex from 'katex'
-import type { MarkdownNodeSpec } from 'tiptap-markdown'
-
 import {
   escapeHtml,
   type MarkdownBlockRule,
   type MarkdownInlineRule,
   type MarkdownIt,
   type MarkdownRenderRule,
-  readStringAttribute,
 } from './markdownUtils'
 
 const configuredParsers = new WeakSet<MarkdownIt>()
-
-function renderKatex(source: string, displayMode: boolean): string {
-  return katex.renderToString(source, { displayMode, throwOnError: false })
-}
-
-function createMathNodeView(
-  node: ProseMirrorNode,
-  displayMode: boolean,
-  expectedType: string,
-): NodeView {
-  const dom = document.createElement(displayMode ? 'div' : 'span')
-  dom.className = displayMode ? 'note-math-block' : 'note-math-inline'
-  dom.dataset['type'] = displayMode ? 'math-block' : 'math-inline'
-
-  const render = (currentNode: ProseMirrorNode): void => {
-    const source = readStringAttribute(currentNode, 'source')
-    dom.dataset['source'] = source
-    dom.innerHTML = renderKatex(source, displayMode)
-  }
-  render(node)
-
-  return {
-    dom,
-    update(updatedNode) {
-      if (updatedNode.type.name !== expectedType) {
-        return false
-      }
-      render(updatedNode)
-      return true
-    },
-    destroy() {
-      dom.replaceChildren()
-    },
-  }
-}
 
 const mathInlineRule: MarkdownInlineRule = (state, silent) => {
   const start = state.pos
@@ -140,8 +98,8 @@ function renderMathToken(
   return `<${tag} data-type="${type}" data-source="${escapeHtml(source)}"></${tag}>`
 }
 
-function configureMathMarkdown(markdownIt: MarkdownIt): void {
-  // tiptap-markdown 每次解析都会调用 setup，用 WeakSet 防止重复注册规则。
+export function configureMathMarkdown(markdownIt: MarkdownIt): void {
+  // 同一解析器重复配置时保持规则幂等，避免预览更新重复注册。
   if (configuredParsers.has(markdownIt)) {
     return
   }
@@ -155,150 +113,6 @@ function configureMathMarkdown(markdownIt: MarkdownIt): void {
   markdownIt.renderer.rules['math_block'] = (tokens, index) => renderMathToken(tokens, index, true)
   markdownIt.renderer.rules['math_unclosed_block'] = (tokens, index) => {
     const source = tokens[index]?.content ?? ''
-    return `<div data-type="math-unclosed-block" data-source="${escapeHtml(source)}"></div>`
+    return `<div data-type="math-unclosed-block" data-source="${escapeHtml(source)}">${escapeHtml(source)}</div>`
   }
 }
-
-export const MathInline = Node.create({
-  name: 'mathInline',
-  group: 'inline',
-  inline: true,
-  atom: true,
-
-  addAttributes() {
-    return {
-      source: {
-        default: '',
-        rendered: false,
-        parseHTML: (element) => element.getAttribute('data-source') ?? '',
-      },
-    }
-  },
-
-  parseHTML() {
-    return [{ tag: 'span[data-type="math-inline"]' }]
-  },
-
-  renderHTML({ node, HTMLAttributes }) {
-    return [
-      'span',
-      mergeAttributes(HTMLAttributes, {
-        'data-source': readStringAttribute(node, 'source'),
-        'data-type': 'math-inline',
-      }),
-    ]
-  },
-
-  addNodeView(): NodeViewRenderer {
-    return ({ node }) => createMathNodeView(node, false, this.name)
-  },
-
-  addStorage(): { markdown: MarkdownNodeSpec } {
-    return {
-      markdown: {
-        serialize(state, node) {
-          state.write(`$${readStringAttribute(node, 'source')}$`)
-        },
-        parse: { setup: configureMathMarkdown },
-      },
-    }
-  },
-})
-
-export const MathBlock = Node.create({
-  name: 'mathBlock',
-  group: 'block',
-  atom: true,
-
-  addAttributes() {
-    return {
-      source: {
-        default: '',
-        rendered: false,
-        parseHTML: (element) => element.getAttribute('data-source') ?? '',
-      },
-    }
-  },
-
-  parseHTML() {
-    return [{ tag: 'div[data-type="math-block"]' }]
-  },
-
-  renderHTML({ node, HTMLAttributes }) {
-    return [
-      'div',
-      mergeAttributes(HTMLAttributes, {
-        'data-source': readStringAttribute(node, 'source'),
-        'data-type': 'math-block',
-      }),
-    ]
-  },
-
-  addNodeView(): NodeViewRenderer {
-    return ({ node }) => createMathNodeView(node, true, this.name)
-  },
-
-  addStorage(): { markdown: MarkdownNodeSpec } {
-    return {
-      markdown: {
-        serialize(state, node) {
-          state.write(`$$\n${readStringAttribute(node, 'source')}\n$$`)
-          state.closeBlock(node)
-        },
-        parse: { setup: configureMathMarkdown },
-      },
-    }
-  },
-})
-
-const MathUnclosedBlock = Node.create({
-  name: 'mathUnclosedBlock',
-  group: 'block',
-  atom: true,
-
-  addAttributes() {
-    return {
-      source: {
-        default: '',
-        rendered: false,
-        parseHTML: (element) => element.getAttribute('data-source') ?? '',
-      },
-    }
-  },
-
-  parseHTML() {
-    return [{ tag: 'div[data-type="math-unclosed-block"]' }]
-  },
-
-  renderHTML({ node, HTMLAttributes }) {
-    const source = readStringAttribute(node, 'source')
-    return [
-      'div',
-      mergeAttributes(HTMLAttributes, {
-        'data-source': source,
-        'data-type': 'math-unclosed-block',
-      }),
-      source,
-    ]
-  },
-
-  addStorage(): { markdown: MarkdownNodeSpec } {
-    return {
-      markdown: {
-        serialize(state, node) {
-          state.write(readStringAttribute(node, 'source'))
-          state.closeBlock(node)
-        },
-        parse: { setup: configureMathMarkdown },
-      },
-    }
-  },
-})
-
-export const MathExtension = Extension.create({
-  name: 'math',
-
-  addExtensions() {
-    return [MathInline, MathBlock, MathUnclosedBlock]
-  },
-})

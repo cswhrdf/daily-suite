@@ -1,0 +1,227 @@
+<script setup lang="ts">
+import DOMPurify from 'dompurify'
+import katex from 'katex'
+import MarkdownIt from 'markdown-it'
+import mermaid from 'mermaid'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+
+import {
+  configureHtmlMarkdown,
+  configureMathMarkdown,
+  configureMermaidMarkdown,
+  PLUGIN_KEY_HTML_STYLE,
+  PLUGIN_KEY_MATH,
+  PLUGIN_KEY_MERMAID,
+  sanitizeNoteHtml,
+} from '@/components/notes/extensions'
+
+import 'katex/dist/katex.min.css'
+
+const props = withDefaults(
+  defineProps<{
+    content: string
+    pluginKeys?: readonly string[]
+  }>(),
+  { pluginKeys: () => [] },
+)
+
+let nextDiagramId = 0
+
+interface MermaidTarget {
+  container: HTMLElement
+  id: string
+  preview: HTMLElement
+  source: string
+}
+
+const { t } = useI18n()
+const previewElement = ref<HTMLElement | null>(null)
+let renderRevision = 0
+
+const renderedHtml = computed(() => {
+  const enabled = new Set(props.pluginKeys)
+  const parser = new MarkdownIt({
+    html: enabled.has(PLUGIN_KEY_HTML_STYLE),
+    linkify: true,
+  })
+  if (enabled.has(PLUGIN_KEY_MATH)) {
+    configureMathMarkdown(parser)
+  }
+  if (enabled.has(PLUGIN_KEY_MERMAID)) {
+    configureMermaidMarkdown(parser)
+  }
+  if (enabled.has(PLUGIN_KEY_HTML_STYLE)) {
+    configureHtmlMarkdown(parser)
+  }
+  return DOMPurify.sanitize(parser.render(props.content), {
+    FORBID_ATTR: ['style'],
+    FORBID_CONTENTS: ['script', 'iframe', 'object', 'style'],
+    FORBID_TAGS: ['script', 'iframe', 'object', 'style'],
+  })
+})
+
+/** 水合编辑器扩展输出的安全占位节点，避免预览维护另一套 Markdown 规则。 */
+function hydrateStaticPlugins(root: HTMLElement): void {
+  root
+    .querySelectorAll<HTMLElement>('[data-type="math-inline"], [data-type="math-block"]')
+    .forEach((element) => {
+      const displayMode = element.dataset['type'] === 'math-block'
+      element.classList.add(displayMode ? 'note-math-block' : 'note-math-inline')
+      element.innerHTML = katex.renderToString(element.dataset['source'] ?? '', {
+        displayMode,
+        throwOnError: false,
+      })
+    })
+  root.querySelectorAll<HTMLElement>('[data-type="math-unclosed-block"]').forEach((element) => {
+    element.textContent = element.dataset['source'] ?? ''
+  })
+  root
+    .querySelectorAll<HTMLElement>('[data-note-html-block], [data-note-html-inline]')
+    .forEach((element) => {
+      element.innerHTML = sanitizeNoteHtml(element.dataset['source'] ?? '')
+    })
+}
+
+function prepareMermaidTargets(root: HTMLElement, revision: number): MermaidTarget[] {
+  return [...root.querySelectorAll<HTMLElement>('pre[data-type="mermaid"]')].map((placeholder) => {
+    const container = document.createElement('div')
+    container.className = 'note-mermaid'
+    container.dataset['type'] = 'mermaid'
+    container.dataset['status'] = 'loading'
+    const preview = document.createElement('div')
+    preview.className = 'note-mermaid-preview'
+    placeholder.classList.add('note-mermaid-source')
+    container.append(preview)
+    placeholder.replaceWith(container)
+    container.append(placeholder)
+    return {
+      container,
+      id: `note-preview-mermaid-${String(revision)}-${String(nextDiagramId++)}`,
+      preview,
+      source: placeholder.textContent.replace(/\n$/, ''),
+    }
+  })
+}
+
+async function renderMermaid(target: MermaidTarget, revision: number): Promise<void> {
+  try {
+    mermaid.initialize({ securityLevel: 'strict', startOnLoad: false })
+    const { svg } = await mermaid.render(target.id, target.source)
+    if (revision !== renderRevision) {
+      document.getElementById(target.id)?.remove()
+      return
+    }
+    target.preview.innerHTML = DOMPurify.sanitize(svg, {
+      FORBID_TAGS: ['script', 'iframe', 'object'],
+      USE_PROFILES: { svg: true, svgFilters: true },
+    })
+    target.container.dataset['status'] = 'ready'
+  } catch (error: unknown) {
+    document.getElementById(target.id)?.remove()
+    if (revision !== renderRevision) {
+      return
+    }
+    target.preview.textContent =
+      error instanceof Error ? error.message : t('notes.editor.view.diagramError')
+    target.container.dataset['status'] = 'error'
+  }
+}
+
+function updatePreview(): void {
+  const root = previewElement.value
+  if (root === null) {
+    return
+  }
+  renderRevision += 1
+  const revision = renderRevision
+  root.innerHTML = renderedHtml.value
+  hydrateStaticPlugins(root)
+  for (const target of prepareMermaidTargets(root, revision)) {
+    void renderMermaid(target, revision)
+  }
+}
+
+watch(renderedHtml, updatePreview, { flush: 'post' })
+onMounted(updatePreview)
+onBeforeUnmount(() => {
+  renderRevision += 1
+})
+</script>
+
+<template>
+  <div
+    ref="previewElement"
+    :aria-label="t('notes.editor.view.previewLabel')"
+    class="note-preview"
+    data-test="note-preview"
+    role="document"
+    tabindex="0"
+  />
+</template>
+
+<style scoped lang="scss">
+.note-preview {
+  min-height: 420px;
+  padding: var(--v-style-spacing-5) 0 64px;
+  font-size: 16px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  outline: none;
+
+  &:focus-visible {
+    outline: 2px solid rgb(var(--v-theme-primary));
+    outline-offset: 2px;
+  }
+
+  > :deep(*:first-child) {
+    margin-top: 0;
+  }
+
+  :deep(h1),
+  :deep(h2),
+  :deep(h3) {
+    margin-block: 1.5em 0.5em;
+    line-height: 1.35;
+  }
+
+  :deep(p) {
+    margin-block: 0.75em;
+  }
+
+  :deep(ul),
+  :deep(ol) {
+    padding-inline-start: var(--v-style-spacing-6);
+  }
+
+  :deep(blockquote) {
+    padding-left: var(--v-style-spacing-4);
+    border-left: 3px solid rgb(var(--v-theme-primary));
+  }
+
+  :deep(pre) {
+    padding: var(--v-style-spacing-3);
+    overflow-x: auto;
+    color: rgb(var(--v-theme-on-surface));
+    background: rgb(var(--v-theme-on-surface), 0.06);
+    border-radius: var(--v-style-radius-md);
+  }
+
+  :deep(img),
+  :deep(svg) {
+    max-width: 100%;
+  }
+
+  :deep(.note-mermaid-preview) {
+    margin-block: var(--v-style-spacing-3);
+    overflow-x: auto;
+  }
+}
+
+@media (width <= 600px) {
+  .note-preview {
+    min-height: 360px;
+    padding-bottom: var(--v-style-spacing-8);
+  }
+}
+</style>

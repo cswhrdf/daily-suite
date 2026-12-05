@@ -1,27 +1,32 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { ref } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import NoteEditor from '@/components/notes/NoteEditor.vue'
+import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
+
+import { noteCodeMirrorMockState, resetNoteCodeMirrorMock } from '../fixtures/noteCodeMirrorMock'
+
+vi.mock('@/components/notes/noteCodeMirror', async () => {
+  const mocks = await import('../fixtures/noteCodeMirrorMock')
+  return { createNoteCodeMirror: mocks.createMockNoteCodeMirror }
+})
+
 beforeEach(() => {
   void allure.epic('笔记')
-  void allure.feature('components/NoteEditor')
+  void allure.feature('components/NoteSourceEditor')
   void allure.layer('unit')
   void allure.severity('normal')
+  resetNoteCodeMirrorMock()
 })
 
-vi.mock('@tiptap/vue-3', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tiptap/vue-3')>()
-  return {
-    ...actual,
-    EditorContent: { template: '<div data-test="unmounted-editor" />' },
-    useEditor: () => ref(undefined),
-  }
+afterEach(() => {
+  document.body.innerHTML = ''
 })
 
-describe('NoteEditor 生命周期边界', () => {
-  it('编辑器实例尚未建立时安全退化并报告未就绪', async () => {
-    const wrapper = mount(NoteEditor, { props: { content: '# 初始源文本' } })
+describe('NoteSourceEditor 生命周期边界', () => {
+  it('初始只读与卸载后的公开方法均安全退化', async () => {
+    const wrapper = mount(NoteSourceEditor, {
+      props: { content: '# 初始源文本', disabled: true },
+    })
     const vm = wrapper.vm as unknown as {
       focus: () => void
       getMarkdown: () => string
@@ -29,17 +34,22 @@ describe('NoteEditor 生命周期边界', () => {
       runCommand: (command: 'bold') => void
       setContent: (content: string) => void
     }
+    const view = noteCodeMirrorMockState.view
 
+    expect(noteCodeMirrorMockState.options?.disabled).toBe(true)
     expect(vm.getMarkdown()).toBe('# 初始源文本')
     expect(vm.isReady).toBe(false)
-    vm.setContent('# 尚不能写入')
-    vm.focus()
     vm.runCommand('bold')
-    expect(wrapper.find('[data-test="unmounted-editor"]').exists()).toBe(false)
+    expect(view?.applyEdit).not.toHaveBeenCalled()
 
-    await wrapper.setProps({ content: '# 新源文本', disabled: true })
+    await wrapper.setProps({ content: '# 新源文本' })
     await flushPromises()
     expect(vm.getMarkdown()).toBe('# 新源文本')
     wrapper.unmount()
+    expect(view?.destroy).toHaveBeenCalledOnce()
+    vm.focus()
+    vm.runCommand('bold')
+    vm.setContent('# 已卸载')
+    expect(view?.applyEdit).not.toHaveBeenCalled()
   })
 })

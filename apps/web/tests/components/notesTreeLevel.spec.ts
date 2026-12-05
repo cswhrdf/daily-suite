@@ -58,6 +58,7 @@ function mountLevel(
       activeNoteId: 2,
       collapsedFolderIds: new Set<number>(),
       creating: false,
+      dirty: false,
       disabled: false,
       dragging: false,
       entries: entriesValue,
@@ -77,6 +78,34 @@ function element(dataset: Record<string, string>, children: HTMLElement[] = []):
 }
 
 describe('NotesTreeLevel', () => {
+  it('只在当前笔记行显示保存指示，并同步未保存状态', async () => {
+    const wrapper = mountLevel()
+    const indicator = wrapper.get('[data-test="note-saved-indicator"]')
+    expect(indicator.attributes('title')).toBe('已保存')
+    expect(indicator.attributes('aria-label')).toBe('已保存')
+    expect(
+      indicator.element.closest('.notes-tree-note-row')?.querySelector('button')?.textContent,
+    ).toBe(at(copyMarkdownNoteFixtures(), 1).title)
+    expect(wrapper.findAll('[data-test="note-saved-indicator"]')).toHaveLength(1)
+
+    await wrapper.setProps({ dirty: true })
+    expect(indicator.attributes('title')).toBe('有未保存修改')
+    expect(indicator.get('.v-icon').classes()).toContain('text-warning')
+
+    await wrapper.setProps({ activeNoteId: 3 })
+    expect(wrapper.findAll('[data-test="note-saved-indicator"]')).toHaveLength(1)
+    expect(
+      wrapper
+        .get('[data-test="note-saved-indicator"]')
+        .element.closest('.notes-tree-note-row')
+        ?.querySelector('button')?.textContent,
+    ).toBe(at(copyMarkdownNoteFixtures(), 2).title)
+
+    await wrapper.setProps({ creating: true })
+    expect(wrapper.find('[data-test="note-saved-indicator"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('渲染混合树并转发选择、折叠、新建和更多操作', async () => {
     const wrapper = mountLevel()
     expect(wrapper.find('[data-test="note-select-2"]').exists()).toBe(true)

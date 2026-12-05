@@ -550,6 +550,14 @@ const zhCN = {
       titleRequired: '请输入笔记标题。',
       content: 'Markdown 正文编辑区',
       toolbar: 'Markdown 格式工具栏',
+      view: {
+        label: '展示模式',
+        edit: '编辑模式',
+        preview: '预览模式',
+        split: '分屏模式',
+        previewLabel: '只读 Markdown 预览',
+        diagramError: '图表渲染失败。',
+      },
       commands: {
         bold: '加粗',
         italic: '斜体',

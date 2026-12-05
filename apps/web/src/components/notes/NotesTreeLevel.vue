@@ -16,6 +16,7 @@ const props = defineProps<{
   activeNoteId: number | null
   collapsedFolderIds: ReadonlySet<number>
   creating: boolean
+  dirty: boolean
   disabled: boolean
   dragging: boolean
   entries: readonly NotesTreeEntry[]
@@ -233,6 +234,7 @@ defineExpose({ canMove, finishMove, targetParent })
           :active-note-id="activeNoteId"
           :collapsed-folder-ids="collapsedFolderIds"
           :creating="creating"
+          :dirty="dirty"
           :disabled="disabled"
           :dragging="dragging"
           :entries="entry.folderEntries"
@@ -274,6 +276,21 @@ defineExpose({ canMove, finishMove, targetParent })
           <v-icon aria-hidden="true" icon="mdi-note-text-outline" size="19" />
           <span>{{ entry.note.title }}</span>
         </button>
+        <span
+          v-if="activeNoteId === entry.note.id && !creating"
+          :aria-label="dirty ? t('notes.editor.unsaved') : t('notes.editor.saved')"
+          class="notes-tree-save-status"
+          data-test="note-saved-indicator"
+          role="img"
+          :title="dirty ? t('notes.editor.unsaved') : t('notes.editor.saved')"
+        >
+          <v-icon
+            aria-hidden="true"
+            :color="dirty ? 'warning' : 'success'"
+            icon="mdi-circle"
+            size="10"
+          />
+        </span>
       </div>
     </div>
   </vue-draggable>
@@ -319,6 +336,14 @@ defineExpose({ canMove, finishMove, targetParent })
 .notes-tree-toggle-spacer {
   flex-shrink: 0;
   width: 24px;
+}
+
+.notes-tree-save-status {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--v-style-spacing-4);
 }
 
 .notes-tree-select {

@@ -1,13 +1,13 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { computed, defineComponent } from 'vue'
 import { VSelect, VTextField } from 'vuetify/components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
 import type { Note, NoteQuery } from '@/api/notes'
-import NoteEditor from '@/components/notes/NoteEditor.vue'
+import NotePreview from '@/components/notes/NotePreview.vue'
+import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import router from '@/router'
@@ -21,6 +21,8 @@ import {
   pluginConfigFixture,
   toNoteDetail,
 } from '../fixtures/entities'
+import { NoteSourceEditorStub, noteSourceEditorRunCommand } from '../fixtures/noteEditorStub'
+import { NotePreviewStub } from '../fixtures/notePreviewStub'
 import { at, required } from '../utils/data'
 beforeEach(() => {
   void allure.epic('笔记')
@@ -50,7 +52,6 @@ const mocks = vi.hoisted(() => ({
   listDefinitions: vi.fn(),
   listConfigs: vi.fn(),
   updateConfigs: vi.fn(),
-  runCommand: vi.fn(),
 }))
 
 vi.mock('@/api/notes', () => ({
@@ -76,24 +77,6 @@ vi.mock('@/api/plugins', async (importOriginal) => {
     listConfigs: mocks.listConfigs,
     updateConfigs: mocks.updateConfigs,
   }
-})
-
-const NoteEditorStub = defineComponent({
-  name: 'NoteEditor',
-  props: {
-    content: { type: String, required: true },
-    disabled: { type: Boolean, default: false },
-    pluginKeys: { type: Array, default: () => [] },
-  },
-  emits: ['save', 'update:content'],
-  setup(props, { expose }) {
-    expose({
-      getMarkdown: () => props.content,
-      isReady: computed(() => !props.disabled),
-      runCommand: mocks.runCommand,
-    })
-  },
-  template: '<div data-test="note-editor-stub" />',
 })
 
 function deferred<T>(): {
@@ -133,7 +116,10 @@ async function mountView(): Promise<MountedView> {
   const store = useNotesStore()
   const wrapper = mount(NotesView, {
     attachTo: document.body,
-    global: { plugins: [pinia], stubs: { NoteEditor: NoteEditorStub } },
+    global: {
+      plugins: [pinia],
+      stubs: { NoteSourceEditor: NoteSourceEditorStub, NotePreview: NotePreviewStub },
+    },
   })
   await flushPromises()
   return { wrapper, store }
@@ -202,6 +188,7 @@ async function clickFolderAction(
 beforeEach(() => {
   display.smAndDown = false
   Object.values(mocks).forEach((mock) => mock.mockReset())
+  noteSourceEditorRunCommand.mockReset()
   mocks.listPage.mockImplementation((query?: NoteQuery) => {
     const search = query?.search?.toLocaleLowerCase() ?? ''
     const notes = copyMarkdownNoteFixtures().filter(
@@ -229,6 +216,99 @@ afterEach(() => {
 })
 
 describe('NotesView', () => {
+  it('保存图标位于顶栏首位，移除旧状态 chip，所有按钮都有悬浮提示', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+
+    const toolbar = wrapper.get('.notes-editor-toolbar')
+    expect(toolbar.findAll('button')[0]?.attributes('data-test')).toBe('note-save')
+    expect(wrapper.find('.notes-editor-topbar .v-chip').exists()).toBe(false)
+    const save = wrapper.get('[data-test="note-save"]')
+    expect(save.text()).toBe('')
+    expect(save.find('.mdi-content-save-outline').exists()).toBe(true)
+    expect(save.attributes('aria-label')).toBe('保存笔记')
+    expect(save.attributes('title')).toBe('保存笔记')
+
+    const testIds = [
+      ...['bold', 'italic', 'heading', 'bulletList', 'orderedList', 'blockquote', 'codeBlock'].map(
+        (command) => `note-toolbar-${command}`,
+      ),
+      'note-toolbar-undo',
+      'note-toolbar-redo',
+      'note-view-edit',
+      'note-view-preview',
+      'note-view-split',
+      'note-plugins-open',
+      'note-delete',
+    ]
+    for (const testId of testIds) {
+      const button = wrapper.get(`[data-test="${testId}"]`)
+      expect(button.attributes('title'), testId).toBe(button.attributes('aria-label'))
+      expect(button.attributes('title'), testId).not.toBe('')
+    }
+    wrapper.unmount()
+  })
+
+  it('三态展示模式正确切换编辑与预览，分屏实时同步草稿并保留标题', async () => {
+    mocks.get.mockResolvedValueOnce({
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      resolved_plugins: { math_katex: true, mermaid: false, html_style: false },
+    })
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(NoteSourceEditor).exists()).toBe(true)
+    expect(wrapper.findComponent(NotePreview).exists()).toBe(false)
+
+    await wrapper.get('[data-test="note-view-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(NoteSourceEditor).exists()).toBe(false)
+    expect(wrapper.findComponent(NotePreview).props('pluginKeys')).toEqual(['math_katex'])
+    expect(wrapper.get('[data-test="note-title"]').isVisible()).toBe(true)
+    for (const command of ['bold', 'italic', 'undo', 'redo']) {
+      expect(
+        wrapper.get(`[data-test="note-toolbar-${command}"]`).attributes('disabled'),
+      ).toBeDefined()
+    }
+
+    await wrapper.get('[data-test="note-view-split"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.notes-editor-body-split').exists()).toBe(true)
+    expect(wrapper.findComponent(NoteSourceEditor).exists()).toBe(true)
+    expect(wrapper.findComponent(NotePreview).exists()).toBe(true)
+    wrapper.findComponent(NoteSourceEditor).vm.$emit('update:content', '# 分屏新正文')
+    await flushPromises()
+    expect(wrapper.findComponent(NotePreview).props('content')).toBe('# 分屏新正文')
+    expect(wrapper.get('[data-test="note-title"]').isVisible()).toBe(true)
+
+    await wrapper.get('[data-test="note-view-edit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(NoteSourceEditor).exists()).toBe(true)
+    expect(wrapper.findComponent(NotePreview).exists()).toBe(false)
+    expect(wrapper.get('[data-test="note-title"]').isVisible()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('左侧树只对当前笔记显示已保存与未保存状态', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('[data-test="note-saved-indicator"]').exists()).toBe(false)
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+
+    const indicator = wrapper.get('[data-test="note-saved-indicator"]')
+    expect(indicator.attributes('title')).toBe('已保存')
+    expect(wrapper.findAll('[data-test="note-saved-indicator"]')).toHaveLength(1)
+    expect(
+      indicator.element.closest('.notes-tree-note-row')?.querySelector('button')?.textContent,
+    ).toBe('项目决策记录')
+
+    await fillNoteTitle(wrapper, '尚未保存的标题')
+    expect(indicator.attributes('title')).toBe('有未保存修改')
+    expect(wrapper.find('.notes-editor-topbar .v-chip').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('注册受保护导航路由，渲染合并树并打开带插件解析结果的详情', async () => {
     const { wrapper, store } = await mountView()
     const route = router.options.routes
@@ -275,7 +355,7 @@ describe('NotesView', () => {
     for (const command of commands) {
       await wrapper.get(`[data-test="note-toolbar-${command}"]`).trigger('click')
     }
-    expect(mocks.runCommand.mock.calls).toEqual(commands.map((command) => [command]))
+    expect(noteSourceEditorRunCommand.mock.calls).toEqual(commands.map((command) => [command]))
 
     await wrapper.get('[data-test="note-delete"]').trigger('click')
     const deletion = deferred<unknown>()
@@ -285,7 +365,7 @@ describe('NotesView', () => {
     deletion.reject(apiError('删除失败'))
     await flushPromises()
     expect(wrapper.get('[data-test="note-toolbar-bold"]').attributes('disabled')).toBeUndefined()
-    expect(wrapper.find('[data-test="note-editor-stub"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="note-source-editor-stub"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -296,9 +376,14 @@ describe('NotesView', () => {
     await clickDocument('note-select-1')
     await flushPromises()
 
-    expect(wrapper.findAll('.notes-editor-toolbar button')).toHaveLength(7)
+    expect(wrapper.findAll('.notes-editor-toolbar [data-test^="note-toolbar-"]')).toHaveLength(7)
     expect(wrapper.find('[data-test="note-toolbar-undo"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="note-toolbar-redo"]').exists()).toBe(false)
+    await wrapper.get('[data-test="note-view-split"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.notes-editor-body-split-mobile').exists()).toBe(true)
+    expect(wrapper.find('[data-test="note-source-editor-stub"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="note-preview-stub"]').exists()).toBe(true)
     for (const testId of ['note-plugins-open', 'note-delete', 'note-save']) {
       const button = wrapper.get(`[data-test="${testId}"]`)
       expect(button.isVisible()).toBe(true)
@@ -307,18 +392,22 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('只把详情中值为 true 的插件键交给编辑器，详情未加载时保持空集合', async () => {
+  it('源码编辑器保持正文受控，预览只接收详情中值为 true 的插件键', async () => {
+    const detail = toNoteDetail(at(copyMarkdownNoteFixtures(), 0))
     mocks.get.mockResolvedValueOnce({
-      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      ...detail,
       resolved_plugins: { math_katex: true, mermaid: false, html_style: true },
     })
     const { wrapper } = await mountView()
     await wrapper.get('[data-test="note-create"]').trigger('click')
-    expect(wrapper.findComponent(NoteEditor).props('pluginKeys')).toEqual([])
+    expect(wrapper.findComponent(NoteSourceEditor).props('content')).toBe('')
 
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()
-    expect(wrapper.findComponent(NoteEditor).props('pluginKeys')).toEqual([
+    expect(wrapper.findComponent(NoteSourceEditor).props('content')).toBe(detail.content_md)
+    await wrapper.get('[data-test="note-view-split"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(NotePreview).props('pluginKeys')).toEqual([
       'html_style',
       'math_katex',
     ])
@@ -358,7 +447,7 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('笔记级三态按 note 作用域保存，并刷新解析结果重建编辑器', async () => {
+  it('笔记级三态按 note 作用域保存，刷新插件时保留源码编辑器实例', async () => {
     mocks.get.mockResolvedValueOnce({
       ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
       resolved_plugins: { math_katex: true, mermaid: true, html_style: false },
@@ -366,7 +455,7 @@ describe('NotesView', () => {
     const { wrapper } = await mountView()
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()
-    expect(wrapper.findComponent(NoteEditor).props('pluginKeys')).toEqual(['math_katex', 'mermaid'])
+    const editorElement = wrapper.get('[data-test="note-source-editor-stub"]').element
     await fillNoteTitle(wrapper, '尚未保存的标题')
 
     await wrapper.get('[data-test="note-plugins-open"]').trigger('click')
@@ -396,7 +485,16 @@ describe('NotesView', () => {
       ],
     })
     expect(mocks.get).toHaveBeenCalledTimes(2)
-    expect(wrapper.findComponent(NoteEditor).props('pluginKeys')).toEqual(['html_style', 'mermaid'])
+    expect(wrapper.get('[data-test="note-source-editor-stub"]').element).toBe(editorElement)
+    expect(wrapper.findComponent(NoteSourceEditor).props('content')).toBe(
+      at(copyMarkdownNoteFixtures(), 0).content_md,
+    )
+    await wrapper.get('[data-test="note-view-split"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(NotePreview).props('pluginKeys')).toEqual([
+      'html_style',
+      'mermaid',
+    ])
     expect(noteTitleValue(wrapper)).toBe('尚未保存的标题')
     expect(wrapper.find('[data-test="plugin-config-save-note"]').exists()).toBe(false)
     wrapper.unmount()
@@ -490,7 +588,7 @@ describe('NotesView', () => {
     expect(mocks.create).not.toHaveBeenCalled()
 
     await fillNoteTitle(wrapper, '  新笔记  ')
-    wrapper.findComponent(NoteEditor).vm.$emit('update:content', '# 新正文')
+    wrapper.findComponent(NoteSourceEditor).vm.$emit('update:content', '# 新正文')
     await flushPromises()
     const created: Note = {
       ...at(copyMarkdownNoteFixtures(), 0),
@@ -532,7 +630,7 @@ describe('NotesView', () => {
     expect(mocks.update).not.toHaveBeenCalled()
 
     await fillNoteTitle(wrapper, '更新标题')
-    wrapper.findComponent(NoteEditor).vm.$emit('update:content', '更新正文')
+    wrapper.findComponent(NoteSourceEditor).vm.$emit('update:content', '更新正文')
     const updated = {
       ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
       title: '更新标题',
@@ -547,7 +645,7 @@ describe('NotesView', () => {
       folder_id: 2,
     })
     expect(useSnackbarState().state.message).toBe('笔记修改已保存。')
-    expect(wrapper.text()).toContain('已保存')
+    expect(wrapper.get('[data-test="note-saved-indicator"]').attributes('title')).toBe('已保存')
 
     await fillNoteTitle(wrapper, '失败标题')
     mocks.update.mockRejectedValueOnce(apiError('保存失败'))
@@ -687,7 +785,9 @@ describe('NotesView', () => {
       ordered_ids: [3, 1],
     })
     expect(noteTitleValue(wrapper)).toBe('尚未保存的标题')
-    expect(wrapper.text()).toContain('有未保存修改')
+    expect(wrapper.get('[data-test="note-saved-indicator"]').attributes('title')).toBe(
+      '有未保存修改',
+    )
     expect(useSnackbarState().state.message).toBe('位置与顺序已保存。')
     wrapper.unmount()
   })

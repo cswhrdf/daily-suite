@@ -1,8 +1,4 @@
-import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
-import type { NodeView } from '@tiptap/pm/view'
-import { Extension, Node, mergeAttributes, type NodeViewRenderer } from '@tiptap/vue-3'
 import DOMPurify from 'dompurify'
-import type { MarkdownNodeSpec } from 'tiptap-markdown'
 
 import './htmlStyle.css'
 
@@ -11,7 +7,6 @@ import {
   type MarkdownBlockRule,
   type MarkdownInlineRule,
   type MarkdownIt,
-  readStringAttribute,
 } from './markdownUtils'
 
 export const NOTE_ALLOWED_CLASSES = [
@@ -46,35 +41,6 @@ export function sanitizeNoteHtml(html: string): string {
     }
   })
   return doc.body.innerHTML
-}
-
-function createHtmlNodeView(
-  node: ProseMirrorNode,
-  expectedType: 'htmlBlock' | 'htmlInline',
-): NodeView {
-  const inline = expectedType === 'htmlInline'
-  const dom = document.createElement(inline ? 'span' : 'div')
-  dom.dataset['noteHtml'] = inline ? 'inline' : 'block'
-  dom.setAttribute(inline ? 'data-note-html-inline' : 'data-note-html-block', '')
-
-  const render = (currentNode: ProseMirrorNode): void => {
-    dom.innerHTML = sanitizeNoteHtml(readStringAttribute(currentNode, 'html'))
-  }
-  render(node)
-
-  return {
-    dom,
-    update(updatedNode) {
-      if (updatedNode.type.name !== expectedType) {
-        return false
-      }
-      render(updatedNode)
-      return true
-    },
-    destroy() {
-      dom.replaceChildren()
-    },
-  }
 }
 
 const htmlSpanRule: MarkdownInlineRule = (state, silent) => {
@@ -118,8 +84,8 @@ const htmlBlockRule: MarkdownBlockRule = (state, startLine, endLine, silent) => 
   return true
 }
 
-function configureHtmlMarkdown(markdownIt: MarkdownIt): void {
-  // tiptap-markdown 每次解析都会调用 setup，用 WeakSet 防止重复注册规则。
+export function configureHtmlMarkdown(markdownIt: MarkdownIt): void {
+  // 同一解析器重复配置时保持规则幂等，避免预览更新重复注册。
   if (configuredParsers.has(markdownIt)) {
     return
   }
@@ -146,101 +112,3 @@ function configureHtmlMarkdown(markdownIt: MarkdownIt): void {
     return html === '' ? '' : `<div data-note-html-block data-source="${escapeHtml(html)}"></div>`
   }
 }
-
-function htmlAttributes(node: ProseMirrorNode): Record<string, string> {
-  return { 'data-source': readStringAttribute(node, 'html') }
-}
-
-export const HtmlBlock = Node.create({
-  name: 'htmlBlock',
-  group: 'block',
-  atom: true,
-
-  addAttributes() {
-    return {
-      html: {
-        default: '',
-        rendered: false,
-        parseHTML: (element) => element.getAttribute('data-source') ?? '',
-      },
-    }
-  },
-
-  parseHTML() {
-    return [{ tag: 'div[data-note-html-block]' }]
-  },
-
-  renderHTML({ node, HTMLAttributes }) {
-    return [
-      'div',
-      mergeAttributes(HTMLAttributes, htmlAttributes(node), { 'data-note-html-block': '' }),
-    ]
-  },
-
-  addNodeView(): NodeViewRenderer {
-    return ({ node }) => createHtmlNodeView(node, 'htmlBlock')
-  },
-
-  addStorage(): { markdown: MarkdownNodeSpec } {
-    return {
-      markdown: {
-        serialize(state, node) {
-          state.write(readStringAttribute(node, 'html'))
-          state.closeBlock(node)
-        },
-        parse: { setup: configureHtmlMarkdown },
-      },
-    }
-  },
-})
-
-export const HtmlInline = Node.create({
-  name: 'htmlInline',
-  group: 'inline',
-  inline: true,
-  atom: true,
-
-  addAttributes() {
-    return {
-      html: {
-        default: '',
-        rendered: false,
-        parseHTML: (element) => element.getAttribute('data-source') ?? '',
-      },
-    }
-  },
-
-  parseHTML() {
-    return [{ tag: 'span[data-note-html-inline]' }]
-  },
-
-  renderHTML({ node, HTMLAttributes }) {
-    return [
-      'span',
-      mergeAttributes(HTMLAttributes, htmlAttributes(node), { 'data-note-html-inline': '' }),
-    ]
-  },
-
-  addNodeView(): NodeViewRenderer {
-    return ({ node }) => createHtmlNodeView(node, 'htmlInline')
-  },
-
-  addStorage(): { markdown: MarkdownNodeSpec } {
-    return {
-      markdown: {
-        serialize(state, node) {
-          state.write(readStringAttribute(node, 'html'))
-        },
-        parse: { setup: configureHtmlMarkdown },
-      },
-    }
-  },
-})
-
-export const HtmlStyleExtension = Extension.create({
-  name: 'htmlStyle',
-
-  addExtensions() {
-    return [HtmlBlock, HtmlInline]
-  },
-})

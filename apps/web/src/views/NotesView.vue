@@ -6,8 +6,9 @@ import { useDisplay } from 'vuetify'
 import type { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
 import type { Note, NoteDetail, NoteInput } from '@/api/notes'
-import NoteEditor from '@/components/notes/NoteEditor.vue'
+import NotePreview from '@/components/notes/NotePreview.vue'
 import NotesBrowser from '@/components/notes/NotesBrowser.vue'
+import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
 import {
   editorFormattingTools,
   editorHistoryTools,
@@ -55,7 +56,14 @@ const folderDeleting = ref(false)
 const folderNameInput = ref<{ focus: () => void } | null>(null)
 const folderPluginTarget = ref<Folder | null>(null)
 const notePluginsOpen = ref(false)
-const editorRef = ref<InstanceType<typeof NoteEditor> | null>(null)
+const editorRef = ref<InstanceType<typeof NoteSourceEditor> | null>(null)
+const viewModes = [
+  { value: 'edit', icon: 'mdi-pencil-outline', label: 'notes.editor.view.edit' },
+  { value: 'preview', icon: 'mdi-eye-outline', label: 'notes.editor.view.preview' },
+  { value: 'split', icon: 'mdi-view-split-vertical', label: 'notes.editor.view.split' },
+] as const
+type ViewMode = (typeof viewModes)[number]['value']
+const viewMode = ref<ViewMode>('edit')
 
 const folderDialogOpen = computed({
   get: () => folderDraft.value !== null,
@@ -83,12 +91,9 @@ const enabledPluginKeys = computed(() =>
     .map(([key]) => key)
     .sort(),
 )
-const editorKey = computed(() => {
-  const noteKey = isCreating.value
-    ? `new-${String(createRevision.value)}`
-    : `note-${String(store.activeNoteId)}`
-  return `${noteKey}-plugins-${enabledPluginKeys.value.join(',')}`
-})
+const editorKey = computed(() =>
+  isCreating.value ? `new-${String(createRevision.value)}` : `note-${String(store.activeNoteId)}`,
+)
 const editorReady = computed(() => Boolean(editorRef.value?.isReady))
 const dirty = computed(() => formSnapshot() !== savedSnapshot.value)
 const selectedNoteTitle = computed(() => {
@@ -401,6 +406,7 @@ onMounted(() => {
       <notes-browser
         v-if="!smAndDown"
         :creating="isCreating"
+        :dirty="dirty"
         @create-folder="openCreateFolder"
         @create-note="startCreate"
         @delete-folder="folderDeleteTarget = $event"
@@ -418,17 +424,56 @@ onMounted(() => {
               role="toolbar"
             >
               <v-btn
-                v-for="tool in editorFormattingTools"
-                :key="tool.command"
-                :aria-label="t(tool.label)"
-                :data-test="`note-toolbar-${tool.command}`"
-                :disabled="!editorReady"
-                :icon="tool.icon"
+                :aria-label="t('notes.editor.save')"
+                color="primary"
+                data-test="note-save"
+                icon="mdi-content-save-outline"
+                :loading="saving"
+                size="small"
+                :title="t('notes.editor.save')"
+                variant="text"
+                @click="saveNote"
+              />
+              <v-btn-toggle
+                v-model="viewMode"
+                :aria-label="t('notes.editor.view.label')"
+                class="notes-editor-tool-group"
+                color="primary"
+                mandatory
+                rounded="lg"
                 size="small"
                 variant="text"
-                @click="runToolbarCommand(tool.command)"
-              />
-              <template v-if="!smAndDown">
+              >
+                <v-btn
+                  v-for="mode in viewModes"
+                  :key="mode.value"
+                  :aria-label="t(mode.label)"
+                  :data-test="`note-view-${mode.value}`"
+                  :icon="mode.icon"
+                  :title="t(mode.label)"
+                  :value="mode.value"
+                />
+              </v-btn-toggle>
+              <v-btn-group class="notes-editor-tool-group" rounded="lg" variant="text">
+                <v-btn
+                  v-for="tool in editorFormattingTools"
+                  :key="tool.command"
+                  :aria-label="t(tool.label)"
+                  :data-test="`note-toolbar-${tool.command}`"
+                  :disabled="!editorReady"
+                  :icon="tool.icon"
+                  size="small"
+                  :title="t(tool.label)"
+                  variant="text"
+                  @click="runToolbarCommand(tool.command)"
+                />
+              </v-btn-group>
+              <v-btn-group
+                v-if="!smAndDown"
+                class="notes-editor-tool-group"
+                rounded="lg"
+                variant="text"
+              >
                 <v-btn
                   v-for="tool in editorHistoryTools"
                   :key="tool.command"
@@ -437,46 +482,36 @@ onMounted(() => {
                   :disabled="!editorReady"
                   :icon="tool.icon"
                   size="small"
+                  :title="t(tool.label)"
                   variant="text"
                   @click="runToolbarCommand(tool.command)"
                 />
-              </template>
-            </div>
-            <v-spacer class="notes-editor-topbar-spacer" />
-            <div class="notes-editor-actions">
-              <v-chip :color="dirty ? 'warning' : 'success'" size="small" variant="tonal">
-                {{ dirty ? t('notes.editor.unsaved') : t('notes.editor.saved') }}
-              </v-chip>
-              <v-btn
-                v-if="!isCreating && store.activeNoteId !== null"
-                :aria-label="t('notes.editor.plugins')"
-                data-test="note-plugins-open"
-                icon="mdi-tune-variant"
-                size="small"
-                variant="text"
-                @click="notePluginsOpen = true"
-              />
-              <v-btn
-                v-if="!isCreating"
-                :aria-label="t('notes.editor.delete')"
-                color="error"
-                data-test="note-delete"
-                :disabled="saving"
-                icon="mdi-delete-outline"
-                size="small"
-                variant="text"
-                @click="noteDeleteOpen = true"
-              />
-              <v-btn
-                color="primary"
-                data-test="note-save"
-                :loading="saving"
-                prepend-icon="mdi-content-save-outline"
-                size="small"
-                @click="saveNote"
-              >
-                {{ t('notes.editor.save') }}
-              </v-btn>
+              </v-btn-group>
+              <v-spacer class="notes-editor-topbar-spacer" />
+              <v-btn-group class="notes-editor-actions" divided rounded="lg" variant="text">
+                <v-btn
+                  v-if="!isCreating && store.activeNoteId !== null"
+                  :aria-label="t('notes.editor.plugins')"
+                  data-test="note-plugins-open"
+                  icon="mdi-tune-variant"
+                  size="small"
+                  :title="t('notes.editor.plugins')"
+                  variant="text"
+                  @click="notePluginsOpen = true"
+                />
+                <v-btn
+                  v-if="!isCreating"
+                  :aria-label="t('notes.editor.delete')"
+                  color="error"
+                  data-test="note-delete"
+                  :disabled="saving"
+                  icon="mdi-delete-outline"
+                  size="small"
+                  :title="t('notes.editor.delete')"
+                  variant="text"
+                  @click="noteDeleteOpen = true"
+                />
+              </v-btn-group>
             </div>
           </div>
           <v-divider />
@@ -511,14 +546,29 @@ onMounted(() => {
                   {{ t('notes.editor.titleRequired') }}
                 </p>
               </div>
-              <note-editor
-                :key="editorKey"
-                ref="editorRef"
-                v-model:content="draftContent"
-                :disabled="saving || deleting"
-                :plugin-keys="enabledPluginKeys"
-                @save="saveNote"
-              />
+              <div
+                class="notes-editor-body"
+                :class="{
+                  'notes-editor-body-split': viewMode === 'split',
+                  'notes-editor-body-split-mobile': viewMode === 'split' && smAndDown,
+                }"
+              >
+                <note-source-editor
+                  v-if="viewMode !== 'preview'"
+                  :key="editorKey"
+                  ref="editorRef"
+                  v-model:content="draftContent"
+                  class="notes-editor-pane"
+                  :disabled="saving || deleting"
+                  @save="saveNote"
+                />
+                <note-preview
+                  v-if="viewMode !== 'edit'"
+                  class="notes-preview-pane"
+                  :content="draftContent"
+                  :plugin-keys="enabledPluginKeys"
+                />
+              </div>
             </article>
           </div>
         </template>
@@ -564,6 +614,7 @@ onMounted(() => {
           v-if="browserOpen"
           class="notes-browser-mobile"
           :creating="isCreating"
+          :dirty="dirty"
           @create-folder="openCreateFolder"
           @create-note="startCreate"
           @delete-folder="folderDeleteTarget = $event"
@@ -763,16 +814,16 @@ onMounted(() => {
 
 .notes-editor-toolbar {
   display: flex;
+  flex: 1;
   flex-wrap: wrap;
+  gap: var(--v-style-spacing-1);
   align-items: center;
   min-width: 0;
 }
 
+.notes-editor-tool-group,
 .notes-editor-actions {
-  display: flex;
   flex-shrink: 0;
-  gap: var(--v-style-spacing-1);
-  align-items: center;
 }
 
 .notes-editor-scroll {
@@ -792,6 +843,33 @@ onMounted(() => {
   max-width: 780px;
   margin-inline: auto;
   padding-block: var(--v-style-spacing-8) 64px;
+}
+
+.notes-document:has(.notes-editor-body-split) {
+  max-width: none;
+}
+
+.notes-editor-body-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--v-style-spacing-4);
+
+  .notes-preview-pane {
+    min-width: 0;
+    padding-inline-start: var(--v-style-spacing-4);
+    border-left: var(--v-style-border-divider);
+  }
+}
+
+.notes-editor-body-split-mobile {
+  grid-template-columns: minmax(0, 1fr);
+
+  .notes-preview-pane {
+    padding-block-start: var(--v-style-spacing-4);
+    padding-inline-start: 0;
+    border-top: var(--v-style-border-divider);
+    border-left: 0;
+  }
 }
 
 .notes-title-field {

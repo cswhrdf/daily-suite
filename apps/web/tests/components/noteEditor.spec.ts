@@ -1,41 +1,14 @@
-// @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
-import { Markdown } from 'tiptap-markdown'
-import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import NoteEditor from '@/components/notes/NoteEditor.vue'
+import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
 import type { ToolbarCommand } from '@/components/notes/editorToolbar'
-import {
-  PLUGIN_KEY_HTML_STYLE,
-  PLUGIN_KEY_MATH,
-  PLUGIN_KEY_MERMAID,
-} from '@/components/notes/extensions'
 
-// jsdom 未实现 Range 布局 API，prosemirror-view 的 scrollToSelection 依赖它们，
-// 打桩返回空矩形／空列表，避免 unhandled error 拖垮门禁。
-Range.prototype.getClientRects = function (): DOMRectList {
-  return { length: 0, item: () => null } as unknown as DOMRectList
-}
-Range.prototype.getBoundingClientRect = function (): DOMRect {
-  return {
-    x: 0,
-    y: 0,
-    width: 0,
-    height: 0,
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    toJSON: () => ({}),
-  }
-}
+import { noteCodeMirrorMockState, resetNoteCodeMirrorMock } from '../fixtures/noteCodeMirrorMock'
 
-beforeEach(() => {
-  void allure.epic('笔记')
-  void allure.feature('components/NoteEditor')
-  void allure.layer('unit')
-  void allure.severity('normal')
+vi.mock('@/components/notes/noteCodeMirror', async () => {
+  const mocks = await import('../fixtures/noteCodeMirrorMock')
+  return { createNoteCodeMirror: mocks.createMockNoteCodeMirror }
 })
 
 interface EditorVm {
@@ -48,116 +21,101 @@ interface EditorVm {
 
 async function mountEditor(
   content = '# 标题\n\n**加粗** 与 *斜体*。',
-  pluginKeys: readonly string[] = [],
+  disabled = false,
 ): Promise<{ vm: EditorVm; wrapper: ReturnType<typeof mount> }> {
-  const wrapper = mount(NoteEditor, {
-    props: { content, pluginKeys },
+  const wrapper = mount(NoteSourceEditor, {
+    props: { content, disabled },
     attachTo: document.body,
   })
   await flushPromises()
   return { vm: wrapper.vm as unknown as EditorVm, wrapper }
 }
 
+beforeEach(() => {
+  void allure.epic('笔记')
+  void allure.feature('components/NoteSourceEditor')
+  void allure.layer('unit')
+  void allure.severity('normal')
+  resetNoteCodeMirrorMock()
+})
+
 afterEach(() => {
-  vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
 
-describe('NoteEditor', () => {
-  it('以 Markdown 初始化、序列化并稳定往返，外部更新不形成输入回环', async () => {
-    const { vm, wrapper } = await mountEditor(
-      '# 标题\n\n**加粗**\n\n- 第一项\n- 第二项\n\n> 引用\n\n```\nconst value = 1\n```',
-    )
-    const initial = vm.getMarkdown()
+describe('NoteSourceEditor', () => {
+  it('直接同步 Markdown 源文本，外部写入与相同内容更新不会回环', async () => {
+    const { vm, wrapper } = await mountEditor()
+    const options = noteCodeMirrorMockState.options
+    const view = noteCodeMirrorMockState.view
     expect(vm.isReady).toBe(true)
-    expect(initial).toContain('# 标题')
-    expect(initial).toContain('**加粗**')
-    expect(initial).toContain('- 第一项')
-    expect(initial).toContain('> 引用')
-    expect(initial).toContain('const value = 1')
+    expect(vm.getMarkdown()).toBe('# 标题\n\n**加粗** 与 *斜体*。')
+    expect(options?.content).toBe(vm.getMarkdown())
+    expect(options?.ariaLabel).toBe('Markdown 正文编辑区')
 
-    vm.setContent(initial)
-    expect(vm.getMarkdown()).toBe(initial)
-    expect(wrapper.emitted('update:content')).toBeUndefined()
+    options?.onChange('用户输入')
+    expect(wrapper.emitted('update:content')).toEqual([['用户输入']])
+
+    vm.setContent('用户输入')
+    vm.setContent('# 程序写入')
+    expect(vm.getMarkdown()).toBe('# 程序写入')
+    expect(wrapper.emitted('update:content')).toHaveLength(1)
 
     await wrapper.setProps({ content: '## 外部标题\n\n外部正文' })
     await flushPromises()
+    expect(view?.setContent).toHaveBeenCalledWith('## 外部标题\n\n外部正文')
     expect(vm.getMarkdown()).toBe('## 外部标题\n\n外部正文')
-    expect(wrapper.emitted('update:content')).toBeUndefined()
+    expect(wrapper.emitted('update:content')).toHaveLength(1)
 
-    await wrapper.setProps({ content: '## 外部标题\n\n外部正文' })
-    await nextTick()
-    expect(vm.getMarkdown()).toBe('## 外部标题\n\n外部正文')
     vm.focus()
+    expect(view?.focus).toHaveBeenCalledOnce()
     wrapper.unmount()
+    expect(view?.destroy).toHaveBeenCalledOnce()
   })
 
-  it('基础格式命令进入真实文档，编辑事件输出 Markdown', async () => {
+  it('格式命令使用当前选区，历史命令交给 CodeMirror history', async () => {
     const { vm, wrapper } = await mountEditor('正文')
-    const commands = [
-      'bold',
-      'italic',
-      'heading',
-      'bulletList',
-      'orderedList',
-      'blockquote',
-      'codeBlock',
-      'undo',
-      'redo',
-    ] as const
-    for (const command of commands) {
-      vm.runCommand(command)
-    }
-    expect(vm.getMarkdown()).toContain('正文')
-    expect(wrapper.emitted('update:content')).not.toBeUndefined()
+    const view = noteCodeMirrorMockState.view
+    noteCodeMirrorMockState.selection = { from: 0, to: 2 }
+
+    vm.runCommand('bold')
+    expect(view?.applyEdit).toHaveBeenCalledWith({
+      from: 0,
+      to: 2,
+      insert: '**正文**',
+      selection: { anchor: 2, head: 4 },
+    })
+    expect(vm.getMarkdown()).toBe('**正文**')
+    expect(wrapper.emitted('update:content')).toEqual([['**正文**']])
+
+    vm.runCommand('undo')
+    vm.runCommand('redo')
+    expect(view?.runHistory).toHaveBeenNthCalledWith(1, 'undo')
+    expect(view?.runHistory).toHaveBeenNthCalledWith(2, 'redo')
+    expect(view?.focus).toHaveBeenCalledTimes(3)
     wrapper.unmount()
   })
 
-  it('按 pluginKeys 注册数学与 Mermaid 扩展，Markdown 往返不丢源文本', async () => {
-    const source = '行内公式 $x^2$。\n\n```mermaid\ngraph TD; A-->B;\n```'
-    const { vm, wrapper } = await mountEditor(source, [PLUGIN_KEY_MATH, PLUGIN_KEY_MERMAID])
-
-    expect(wrapper.find('[data-type="math-inline"]').exists()).toBe(true)
-    expect(wrapper.find('[data-type="mermaid"]').exists()).toBe(true)
-    const initial = vm.getMarkdown()
-    expect(initial).toContain('$x^2$')
-    expect(initial).toContain('```mermaid')
-    expect(initial).toContain('graph TD; A-->B;')
-    vm.setContent(initial)
-    expect(vm.getMarkdown()).toBe(initial)
-    wrapper.unmount()
-  })
-
-  it('只在 html_style 开启时向 Markdown 解析器传递 html 选项', async () => {
-    const configure = vi.spyOn(Markdown, 'configure')
-    const plain = await mountEditor('普通正文')
-    expect(configure).toHaveBeenLastCalledWith(expect.objectContaining({ html: false }))
-    plain.wrapper.unmount()
-
-    const styled = await mountEditor('<div class="note-info">提示</div>', [PLUGIN_KEY_HTML_STYLE])
-    expect(configure).toHaveBeenLastCalledWith(expect.objectContaining({ html: true }))
-    expect(styled.wrapper.find('[data-note-html-block]').exists()).toBe(true)
-    expect(styled.vm.getMarkdown()).toContain('<div class="note-info">提示</div>')
-    styled.wrapper.unmount()
-  })
-
-  it('Ctrl／Cmd+S 只发出保存事件，禁用后工具与快捷键均不执行', async () => {
+  it('保存回调支持 Ctrl／Cmd+S 适配层，禁用后快捷键与工具均不执行', async () => {
     const { vm, wrapper } = await mountEditor()
-    const content = wrapper.get('[data-test="note-markdown-editor"]')
-    await content.trigger('keydown', { key: 'a' })
-    await content.trigger('keydown', { key: 's', ctrlKey: true })
-    await content.trigger('keydown', { key: 's', metaKey: true })
+    const options = noteCodeMirrorMockState.options
+    const view = noteCodeMirrorMockState.view
+    options?.onSave()
+    options?.onSave()
     expect(wrapper.emitted('save')).toEqual([[], []])
 
     await wrapper.setProps({ disabled: true })
     await flushPromises()
-    expect(wrapper.find('[contenteditable="true"]').exists()).toBe(false)
+    expect(view?.setDisabled).toHaveBeenCalledWith(true)
     expect(vm.isReady).toBe(false)
-    await content.trigger('keydown', { key: 's', ctrlKey: true })
+    options?.onSave()
     expect(wrapper.emitted('save')).toHaveLength(2)
     const before = vm.getMarkdown()
     vm.runCommand('bold')
+    vm.runCommand('undo')
     expect(vm.getMarkdown()).toBe(before)
+    expect(view?.applyEdit).not.toHaveBeenCalled()
+    expect(view?.runHistory).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 })

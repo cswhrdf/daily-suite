@@ -550,6 +550,14 @@ const en = {
       titleRequired: 'Enter a note title.',
       content: 'Markdown content editor',
       toolbar: 'Markdown formatting toolbar',
+      view: {
+        label: 'View mode',
+        edit: 'Edit mode',
+        preview: 'Preview mode',
+        split: 'Split mode',
+        previewLabel: 'Read-only Markdown preview',
+        diagramError: 'Diagram rendering failed.',
+      },
       commands: {
         bold: 'Bold',
         italic: 'Italic',

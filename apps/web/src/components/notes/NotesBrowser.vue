@@ -21,6 +21,7 @@ import {
 
 defineProps<{
   creating: boolean
+  dirty: boolean
 }>()
 
 const emit = defineEmits<{
@@ -268,6 +269,7 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
           :active-note-id="store.activeNoteId"
           :collapsed-folder-ids="collapsedFolderIds"
           :creating="creating"
+          :dirty="dirty"
           :disabled="draggingDisabled"
           :dragging="dragging"
           :entries="rootEntries"
