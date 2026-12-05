@@ -15,9 +15,16 @@
 
 from __future__ import annotations
 
+import html
+import re
+from typing import TYPE_CHECKING
+
 import nh3
 from markdown_it import MarkdownIt
 from mdit_py_plugins.dollarmath import dollarmath_plugin
+
+if TYPE_CHECKING:
+    from markdown_it.token import Token
 
 # 解析器无内部可变状态，模块级复用即可；``dollarmath`` 让公式以
 # ``math_inline``/``math_block`` token 进入解析结果。
@@ -96,13 +103,44 @@ _ALLOWED_URL_SCHEMES = frozenset({"http", "https", "mailto"})
 # 连同内容一起丢弃的标签，避免脚本源码残留在输出里。
 _CLEAN_CONTENT_TAGS = frozenset({"script", "style"})
 
+# 匹配任意 HTML 标签，用于把片段还原成纯文本。
+_HTML_TAG_PATTERN = re.compile(r"<[^>]+>")
+
+
+def _extract_text_from_html(fragment: str) -> str:
+    """把一段 HTML 片段还原成用于搜索索引的纯文本。
+
+    先把标签替换为空白，使 ``<br>`` 或相邻块级标签成为分隔符、避免前后文本粘连；
+    再用 :func:`html.unescape` 解码 ``&amp;`` 这类实体，最后压缩连续空白并去掉
+    首尾空白。
+    """
+    without_tags = _HTML_TAG_PATTERN.sub(" ", fragment)
+    unescaped = html.unescape(without_tags)
+    return " ".join(unescaped.split())
+
+
+def _extract_inline_text(children: list[Token] | None) -> str:
+    """拼接 inline token 的子 token 文本。
+
+    文本、行内代码、公式与图片替代文本直接取 ``content``；``html_inline`` 先经
+    :func:`sanitize_html` 清洗，再去标签与解码实体。
+    """
+    parts: list[str] = []
+    for child in children or []:
+        if child.type in _INLINE_TEXT_TOKEN_TYPES:
+            parts.append(child.content)
+        elif child.type == "html_inline":
+            parts.append(_extract_text_from_html(sanitize_html(child.content)))
+    return "".join(parts).strip()
+
 
 def extract_plain_text(markdown_source: str) -> str:
     """从 Markdown 源抽取用于搜索索引的纯文本。
 
     普通文本、行内代码、图片替代文本以及公式源码都会被保留；结构标记、链接地址
-    与原始 HTML 不进入索引。各文本块之间用换行分隔，既保留块边界，又不会在中文
-    正文里插入多余空格。
+    不进入索引。内嵌 HTML 会先经 :func:`sanitize_html` 清洗、再去标签与解码实体，
+    因此危险标签连同内容被剔除，但同一行 HTML 块尾部的正文仍会进入索引。各文本块
+    之间用换行分隔，既保留块边界，又不会在中文正文里插入多余空格。
     """
     blocks: list[str] = []
     for token in _PARSER.parse(markdown_source):
@@ -110,12 +148,12 @@ def extract_plain_text(markdown_source: str) -> str:
             content = token.content.strip()
             if content:
                 blocks.append(content)
+        elif token.type == "html_block":
+            block_text = _extract_text_from_html(sanitize_html(token.content))
+            if block_text:
+                blocks.append(block_text)
         elif token.type == "inline":
-            inline_text = "".join(
-                child.content
-                for child in token.children or []
-                if child.type in _INLINE_TEXT_TOKEN_TYPES
-            ).strip()
+            inline_text = _extract_inline_text(token.children)
             if inline_text:
                 blocks.append(inline_text)
     return "\n".join(blocks)

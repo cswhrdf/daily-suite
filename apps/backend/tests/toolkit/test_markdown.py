@@ -59,6 +59,47 @@ def test_extract_plain_text_skips_empty_blocks() -> None:
     assert text == ""
 
 
+def test_extract_plain_text_keeps_markdown_after_single_line_html_block() -> None:
+    # markdown-it 把整行识别为 html_block，尾部 ``# 正常`` 不能随标签一起丢失。
+    text = extract_plain_text('<div onclick="x">内容</div># 正常')
+
+    assert "内容" in text
+    assert "正常" in text
+    assert "onclick" not in text
+    assert "<div>" not in text
+
+
+def test_extract_plain_text_drops_dangerous_html_inside_block() -> None:
+    text = extract_plain_text("<div>含 <b>强调</b> 与 <script>bad()</script></div>")
+
+    assert "含" in text
+    assert "强调" in text
+    assert "与" in text
+    assert "bad()" not in text
+    assert "<script>" not in text
+
+
+def test_extract_plain_text_keeps_text_around_inline_html() -> None:
+    # dollarmath 把 $x=1$ 解析为 math_inline，索引里保留公式源码（不含定界符）。
+    text = extract_plain_text('前文 <span class="katex">$x=1$</span> 后文')
+
+    assert "前文" in text
+    assert "后文" in text
+    assert "x=1" in text
+
+
+def test_extract_plain_text_decodes_entities_and_separates_br() -> None:
+    text = extract_plain_text("<div>甲 &amp; 乙<br>丙</div>")
+
+    assert "甲 & 乙" in text
+    assert "丙" in text
+
+
+def test_extract_plain_text_ignores_html_only_fragment() -> None:
+    # 仅剩被丢弃的脚本时，html_block 清洗后为空，不应产生空文本块。
+    assert extract_plain_text("<script>alert(1)</script>") == ""
+
+
 def test_sanitize_html_keeps_whitelisted_tags_attributes_and_classes() -> None:
     cleaned = sanitize_html(
         '<p class="note">文字</p>'
