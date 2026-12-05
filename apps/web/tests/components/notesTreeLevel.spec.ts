@@ -1,0 +1,264 @@
+import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { VueDraggable } from 'vue-draggable-plus'
+import type { DraggableEvent } from 'vue-draggable-plus'
+
+import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
+import { useNotesStore } from '@/stores/notes'
+import type { NotesTreeEntry } from '@/utils/notes'
+
+import { copyMarkdownNoteFixtures, folderFixtures } from '../fixtures/entities'
+import { at } from '../utils/data'
+
+function fakeDragEvent(partial: {
+  from?: HTMLElement
+  to?: HTMLElement
+  item?: HTMLElement
+  oldIndex?: number
+  newIndex?: number
+}): DraggableEvent {
+  return partial as unknown as DraggableEvent
+}
+
+beforeEach(() => {
+  void allure.epic('笔记')
+  void allure.feature('components/NotesTreeLevel')
+  void allure.layer('unit')
+  void allure.severity('normal')
+  setActivePinia(createPinia())
+})
+
+function entries(): NotesTreeEntry[] {
+  const notes = copyMarkdownNoteFixtures()
+  return [
+    {
+      key: 'folder-1',
+      type: 'folder',
+      id: 1,
+      folder: { ...at(folderFixtures, 0), children: [] },
+      folderEntries: [
+        {
+          key: 'note-2',
+          type: 'note',
+          id: 2,
+          note: at(notes, 1),
+        },
+      ],
+    },
+    { key: 'note-3', type: 'note', id: 3, note: at(notes, 2) },
+  ]
+}
+
+function mountLevel(
+  entriesValue: NotesTreeEntry[] = entries(),
+): ReturnType<typeof mount<typeof NotesTreeLevel>> {
+  return mount(NotesTreeLevel, {
+    props: {
+      activeNoteId: 2,
+      collapsedFolderIds: new Set<number>(),
+      creating: false,
+      disabled: false,
+      dragging: false,
+      entries: entriesValue,
+      parentId: null,
+      selectedFolderId: 1,
+    },
+  })
+}
+
+function element(dataset: Record<string, string>, children: HTMLElement[] = []): HTMLElement {
+  const value = document.createElement('div')
+  Object.assign(value.dataset, dataset)
+  for (const child of children) {
+    value.append(child)
+  }
+  return value
+}
+
+describe('NotesTreeLevel', () => {
+  it('渲染混合树并转发选择、折叠、新建和更多操作', async () => {
+    const wrapper = mountLevel()
+    expect(wrapper.find('[data-test="note-select-2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="note-select-3"]').exists()).toBe(true)
+    await wrapper.get('[data-test="folder-select-1"]').trigger('click')
+    await wrapper.get('[data-test="note-select-2"]').trigger('click')
+    await wrapper.get('[data-test="folder-toggle-1"]').trigger('click')
+    await wrapper.get('[data-test="folder-create-child-1"]').trigger('click')
+    await wrapper.get('[data-test="folder-actions-1"]').trigger('click')
+    wrapper.findComponent(VueDraggable).vm.$emit('start')
+    wrapper.findComponent(VueDraggable).vm.$emit('end', {
+      from: element({ parentId: '' }),
+      to: element({ parentId: '' }),
+      item: element({}),
+    })
+    expect(wrapper.emitted('drag-start')).toHaveLength(1)
+    expect(wrapper.emitted('drag-end')).toBeUndefined()
+    expect(wrapper.emitted('select-folder')).toEqual([[1]])
+    expect(wrapper.emitted('select-note')).toEqual([[2]])
+    expect(wrapper.emitted('toggle-folder')).toEqual([[1]])
+    expect(wrapper.emitted('create-folder')).toEqual([[1]])
+    expect(document.querySelector('[data-test="folder-edit-1"]')).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('嵌套层向根节点转发全部树操作', () => {
+    const wrapper = mountLevel()
+    const levels = wrapper.findAllComponents(NotesTreeLevel)
+    const nested = at(levels, levels.length - 1)
+    const folder = at(folderFixtures, 1)
+    const move = { type: 'note' as const, id: 2, parentId: 1, orderedIds: [2] }
+    nested.vm.$emit('create-folder', 2)
+    nested.vm.$emit('delete-folder', folder)
+    nested.vm.$emit('drag-end')
+    nested.vm.$emit('drag-start')
+    nested.vm.$emit('move', move)
+    nested.vm.$emit('plugins-folder', folder)
+    nested.vm.$emit('rename-folder', folder)
+    nested.vm.$emit('select-folder', 2)
+    nested.vm.$emit('select-note', 2)
+    nested.vm.$emit('toggle-folder', 2)
+    expect(wrapper.emitted('create-folder')).toEqual([[2]])
+    expect(wrapper.emitted('delete-folder')).toEqual([[folder]])
+    expect(wrapper.emitted('drag-end')).toHaveLength(1)
+    expect(wrapper.emitted('drag-start')).toHaveLength(1)
+    expect(wrapper.emitted('move')).toEqual([[move]])
+    expect(wrapper.emitted('plugins-folder')).toEqual([[folder]])
+    expect(wrapper.emitted('rename-folder')).toEqual([[folder]])
+    expect(wrapper.emitted('select-folder')).toEqual([[2]])
+    expect(wrapper.emitted('select-note')).toEqual([[2]])
+    expect(wrapper.emitted('toggle-folder')).toEqual([[2]])
+    wrapper.unmount()
+  })
+
+  it('折叠状态、搜索禁用与拖拽中自动展开均有对应表现', async () => {
+    const wrapper = mountLevel()
+    await wrapper.setProps({ collapsedFolderIds: new Set([1]) })
+    expect(wrapper.find('[data-test="notes-tree-folder-1"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="folder-toggle-1"]').attributes('aria-expanded')).toBe('false')
+    await wrapper.setProps({ dragging: true })
+    expect(wrapper.find('[data-test="notes-tree-folder-1"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="folder-toggle-1"]').attributes('aria-label')).toContain('折叠')
+    await wrapper.setProps({ entries: [{ ...at(entries(), 1) }] })
+    expect(wrapper.find('[data-test="folder-select-1"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('识别根目录与数字父级，拒绝无效目标及文件夹自身后代', () => {
+    const store = useNotesStore()
+    store.folders = folderFixtures.map((folder) => ({ ...folder }))
+    const wrapper = mountLevel()
+    const root = element({ parentId: '' })
+    const child = element({ parentId: '2' })
+    const note = element({ nodeType: 'note', nodeId: '3' })
+    const folder = element({ nodeType: 'folder', nodeId: '1' })
+
+    expect(wrapper.vm.targetParent(root)).toBeNull()
+    expect(wrapper.vm.targetParent(child)).toBe(2)
+    expect(wrapper.vm.targetParent(element({}))).toBeUndefined()
+    expect(wrapper.vm.targetParent(element({ parentId: 'invalid' }))).toBeUndefined()
+    expect(wrapper.vm.targetParent(element({ parentId: '0' }))).toBeUndefined()
+    expect(wrapper.vm.canMove({ dragged: note, to: root })).toBe(true)
+    expect(wrapper.vm.canMove({ dragged: folder, to: child })).toBe(false)
+    expect(wrapper.vm.canMove({ dragged: folder, to: root })).toBe(true)
+    expect(
+      wrapper.vm.canMove({ dragged: element({ nodeType: 'folder', nodeId: 'bad' }), to: root }),
+    ).toBe(false)
+    expect(wrapper.vm.canMove({ dragged: folder, to: element({}) })).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('从目标容器读取对应类型顺序并忽略无变化及无效拖放', async () => {
+    const wrapper = mountLevel()
+    const dragged = element({ nodeType: 'note', nodeId: '3' })
+    const folder = element({ nodeType: 'folder', nodeId: '1' })
+    const validNote = element({ nodeType: 'note', nodeId: '2' })
+    const invalidNote = element({ nodeType: 'note', nodeId: 'bad' })
+    const target = element({ parentId: '1' }, [folder, dragged, validNote, invalidNote])
+
+    await wrapper.vm.finishMove(
+      fakeDragEvent({
+        from: target,
+        to: target,
+        item: dragged,
+        oldIndex: 1,
+        newIndex: 1,
+      }),
+    )
+    expect(wrapper.emitted('move')).toBeUndefined()
+    await wrapper.vm.finishMove(
+      fakeDragEvent({
+        from: target,
+        to: target,
+        item: dragged,
+        oldIndex: 0,
+        newIndex: 1,
+      }),
+    )
+    expect(wrapper.emitted('move')?.[0]).toEqual([
+      { type: 'note', id: 3, parentId: 1, orderedIds: [3, 2] },
+    ])
+
+    await wrapper.vm.finishMove(
+      fakeDragEvent({
+        from: element({ parentId: '' }),
+        to: target,
+        item: folder,
+      }),
+    )
+    expect(wrapper.emitted('move')?.[1]).toEqual([
+      { type: 'folder', id: 1, parentId: 1, orderedIds: [1] },
+    ])
+    expect(wrapper.emitted('drag-end')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('等待目标列表重渲染后再收集跨文件夹顺序', async () => {
+    const wrapper = mountLevel()
+    const source = element({ parentId: '' })
+    const dragged = element({ nodeType: 'note', nodeId: '3' })
+    const target = element({ parentId: '1' }, [element({ nodeType: 'note', nodeId: '2' })])
+
+    const pending = wrapper.vm.finishMove(
+      fakeDragEvent({ from: source, to: target, item: dragged, oldIndex: 0, newIndex: 1 }),
+    ) as Promise<void>
+    expect(wrapper.emitted('move')).toBeUndefined()
+    target.append(dragged)
+    await pending
+
+    expect(wrapper.emitted('move')).toEqual([
+      [{ type: 'note', id: 3, parentId: 1, orderedIds: [2, 3] }],
+    ])
+    wrapper.unmount()
+  })
+
+  it('无效类型、主键、父级或不包含拖动项时不提交移动', async () => {
+    const wrapper = mountLevel()
+    const source = element({ parentId: '' })
+    const target = element({ parentId: '1' })
+    const cases = [
+      element({ nodeType: 'unknown', nodeId: '1' }),
+      element({ nodeType: 'note', nodeId: 'bad' }),
+    ]
+    for (const item of cases) {
+      await wrapper.vm.finishMove(fakeDragEvent({ from: source, to: target, item }))
+    }
+    await wrapper.vm.finishMove(
+      fakeDragEvent({
+        from: source,
+        to: element({}),
+        item: element({ nodeType: 'note', nodeId: '3' }),
+      }),
+    )
+    await wrapper.vm.finishMove(
+      fakeDragEvent({
+        from: source,
+        to: target,
+        item: element({ nodeType: 'note', nodeId: '3' }),
+      }),
+    )
+    expect(wrapper.emitted('move')).toBeUndefined()
+    expect(wrapper.emitted('drag-end')).toBeUndefined()
+    wrapper.unmount()
+  })
+})

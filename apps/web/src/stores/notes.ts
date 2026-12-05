@@ -5,23 +5,25 @@ import type { ApiError } from '@/api/errors'
 import {
   create as createFolder,
   list as listFolders,
+  move as moveFolder,
   remove as removeFolder,
   update as updateFolder,
   type Folder,
   type FolderInput,
+  type FolderMoveInput,
   type FolderPatch,
 } from '@/api/folders'
 import {
   create as createNote,
   get as getNote,
-  listNext as listNextNotes,
-  listPage as listNotePage,
+  list as listNotes,
+  move as moveNote,
   remove as removeNote,
   update as updateNote,
   type Note,
   type NoteDetail,
   type NoteInput,
-  type NotePage,
+  type NoteMoveInput,
   type NotePatch,
 } from '@/api/notes'
 import { createRequestState, type RequestState } from '@/types/request'
@@ -42,22 +44,12 @@ export interface NoteFilters {
   search: string
 }
 
-interface NotePagination {
-  count: number
-  next: string | null
-  previous: string | null
-}
-
-function emptyPagination(): NotePagination {
-  return { count: 0, next: null, previous: null }
-}
-
 function entityKey(id: number): string {
   return String(id)
 }
 
-function byUpdatedAt(left: Note, right: Note): number {
-  return right.updated_at.localeCompare(left.updated_at) || right.id - left.id
+function byPosition(left: Note, right: Note): number {
+  return left.position - right.position || left.id - right.id
 }
 
 /** 笔记、文件夹与当前详情共享的请求状态。 */
@@ -66,13 +58,11 @@ export const useNotesStore = defineStore('notes', () => {
   const ids = ref<string[]>([])
   const folders = ref<Folder[]>([])
   const filters = ref<NoteFilters>({ folder: null, search: '' })
-  const pagination = ref<NotePagination>(emptyPagination())
   const listRequest = ref<RequestState<ApiError>>(createRequestState<ApiError>())
   const foldersRequest = ref<RequestState<ApiError>>(createRequestState<ApiError>())
   const detailRequest = ref<RequestState<ApiError>>(createRequestState<ApiError>())
   const activeNoteId = ref<number | null>(null)
   const activeDetail = ref<NoteDetail | null>(null)
-  const loadingMore = ref(false)
   const mutationPendingIds = ref(createMutationPendingIds())
   let listSequence = 0
   let detailSequence = 0
@@ -83,7 +73,7 @@ export const useNotesStore = defineStore('notes', () => {
         const note = itemsById.value[id]
         return note === undefined ? [] : [note]
       })
-      .sort(byUpdatedAt),
+      .sort(byPosition),
   )
   const visible = computed<Note[]>(() => {
     const search = filters.value.search.trim().toLocaleLowerCase()
@@ -130,26 +120,17 @@ export const useNotesStore = defineStore('notes', () => {
 
   async function fetchNotes(nextFilters: NoteFilters = filters.value): Promise<void> {
     const sequence = ++listSequence
-    loadingMore.value = false
     filters.value = { ...nextFilters }
     listRequest.value.status = listRequest.value.lastLoadedAt === null ? 'loading' : 'refreshing'
     listRequest.value.error = null
     try {
-      const page = await listNotePage({
-        ordering: '-updated_at',
-        ...(nextFilters.folder === null ? {} : { folder: nextFilters.folder }),
-        ...(nextFilters.search.trim() === '' ? {} : { search: nextFilters.search.trim() }),
-      })
+      // 树的每个拖拽落点都需要目标组全量主键，自动续页后再一次性替换本地索引。
+      const notes = await listNotes({ ordering: 'position' })
       if (sequence !== listSequence) {
         return
       }
-      itemsById.value = indexById(page.results, (note) => entityKey(note.id))
-      ids.value = entityIds(page.results, (note) => entityKey(note.id))
-      pagination.value = {
-        count: page.count,
-        next: page.next ?? null,
-        previous: page.previous ?? null,
-      }
+      itemsById.value = indexById(notes, (note) => entityKey(note.id))
+      ids.value = entityIds(notes, (note) => entityKey(note.id))
       listRequest.value.status = 'success'
       listRequest.value.lastLoadedAt = Date.now()
     } catch (error: unknown) {
@@ -160,37 +141,6 @@ export const useNotesStore = defineStore('notes', () => {
       listRequest.value.status = 'error'
       listRequest.value.error = apiError
       throw apiError
-    }
-  }
-
-  async function loadMore(): Promise<void> {
-    const next = pagination.value.next
-    const sequence = listSequence
-    if (next === null || loadingMore.value) {
-      return
-    }
-    loadingMore.value = true
-    try {
-      const page: NotePage = await listNextNotes(next)
-      if (sequence !== listSequence) {
-        return
-      }
-      upsertMany(page.results)
-      pagination.value = {
-        count: page.count,
-        next: page.next ?? null,
-        previous: page.previous ?? null,
-      }
-    } catch (error: unknown) {
-      if (sequence === listSequence) {
-        listRequest.value.status = 'error'
-        listRequest.value.error = error as ApiError
-      }
-      throw error
-    } finally {
-      if (sequence === listSequence) {
-        loadingMore.value = false
-      }
     }
   }
 
@@ -263,6 +213,29 @@ export const useNotesStore = defineStore('notes', () => {
     }
   }
 
+  async function moveNoteEntry(id: Note['id'], input: NoteMoveInput): Promise<Note[] | undefined> {
+    const key = `note:move:${entityKey(id)}`
+    if (mutationPendingIds.value.has(key)) {
+      return undefined
+    }
+    mutationPendingIds.value.add(key)
+    try {
+      const notes = await moveNote(id, input)
+      upsertMany(notes)
+      const moved = notes.find((note) => note.id === id)
+      if (activeNoteId.value === id && activeDetail.value !== null && moved !== undefined) {
+        activeDetail.value = {
+          ...activeDetail.value,
+          folder_id: moved.folder_id,
+          position: moved.position,
+        }
+      }
+      return notes
+    } finally {
+      mutationPendingIds.value.delete(key)
+    }
+  }
+
   async function remove(id: Note['id']): Promise<boolean> {
     const key = entityKey(id)
     if (itemsById.value[key] === undefined || mutationPendingIds.value.has(key)) {
@@ -315,6 +288,25 @@ export const useNotesStore = defineStore('notes', () => {
     }
   }
 
+  async function moveFolderEntry(
+    id: Folder['id'],
+    input: FolderMoveInput,
+  ): Promise<Folder[] | undefined> {
+    const key = `folder:move:${entityKey(id)}`
+    if (mutationPendingIds.value.has(key)) {
+      return undefined
+    }
+    mutationPendingIds.value.add(key)
+    try {
+      const moved = await moveFolder(id, input)
+      const movedById = new Map(moved.map((folder) => [folder.id, folder]))
+      folders.value = folders.value.map((folder) => movedById.get(folder.id) ?? folder)
+      return moved
+    } finally {
+      mutationPendingIds.value.delete(key)
+    }
+  }
+
   async function removeFolderEntry(id: Folder['id']): Promise<boolean> {
     const key = `folder:${entityKey(id)}`
     if (mutationPendingIds.value.has(key)) {
@@ -335,13 +327,11 @@ export const useNotesStore = defineStore('notes', () => {
     ids,
     folders,
     filters,
-    pagination,
     listRequest,
     foldersRequest,
     detailRequest,
     activeNoteId,
     activeDetail,
-    loadingMore,
     mutationPendingIds,
     ordered,
     visible,
@@ -351,14 +341,15 @@ export const useNotesStore = defineStore('notes', () => {
     flatFolders,
     fetchFolders,
     fetchNotes,
-    loadMore,
     fetchDetail,
     clearDetail,
     create,
     update,
+    moveNote: moveNoteEntry,
     remove,
     createFolder: createFolderEntry,
     updateFolder: updateFolderEntry,
+    moveFolder: moveFolderEntry,
     removeFolder: removeFolderEntry,
   }
 })

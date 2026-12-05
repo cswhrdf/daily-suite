@@ -500,6 +500,48 @@ class TodoMoveSerializer(serializers.Serializer[Any]):
     )
 
 
+class NoteMoveSerializer(serializers.Serializer[Any]):
+    """笔记移动的请求体：目标文件夹与该文件夹下全部笔记主键的有序列表。"""
+
+    folder_id = serializers.PrimaryKeyRelatedField(
+        source="folder",
+        queryset=Folder.objects.all(),
+        required=False,
+        allow_null=True,
+        error_messages={"does_not_exist": "文件夹不存在。"},
+    )
+    ordered_ids = serializers.ListField(
+        child=serializers.IntegerField(error_messages={"invalid": "笔记 ID 必须是整数。"}),
+        allow_empty=False,
+        error_messages={
+            "required": "请提供 ordered_ids。",
+            "not_a_list": "ordered_ids 必须是整数列表。",
+            "empty": "ordered_ids 不能为空。",
+        },
+    )
+
+
+class FolderMoveSerializer(serializers.Serializer[Any]):
+    """文件夹移动的请求体：目标父级与该父级下全部同级文件夹主键的有序列表。"""
+
+    parent_id = serializers.PrimaryKeyRelatedField(
+        source="parent",
+        queryset=Folder.objects.all(),
+        required=False,
+        allow_null=True,
+        error_messages={"does_not_exist": "上级文件夹不存在。"},
+    )
+    ordered_ids = serializers.ListField(
+        child=serializers.IntegerField(error_messages={"invalid": "文件夹 ID 必须是整数。"}),
+        allow_empty=False,
+        error_messages={
+            "required": "请提供 ordered_ids。",
+            "not_a_list": "ordered_ids 必须是整数列表。",
+            "empty": "ordered_ids 不能为空。",
+        },
+    )
+
+
 class FolderSerializer(serializers.ModelSerializer[Folder]):
     """文件夹的读写序列化器。
 
@@ -555,7 +597,8 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
 
     ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
     markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
-    ``folder_id`` 可空，为空表示笔记位于根目录。
+    ``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
+    组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
     列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
     """
 
@@ -578,10 +621,11 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
             "title",
             "content_md",
             "content_text",
+            "position",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "content_text", "created_at", "updated_at")
+        read_only_fields = ("id", "content_text", "position", "created_at", "updated_at")
 
     def validate_folder_id(self, value: Folder | None) -> Folder | None:
         """只允许把笔记放进当前用户自己的文件夹。"""
@@ -629,6 +673,7 @@ class NoteDetailSerializer(NoteSerializer):
             "title",
             "content_md",
             "content_text",
+            "position",
             "created_at",
             "updated_at",
             "resolved_plugins",
@@ -636,6 +681,7 @@ class NoteDetailSerializer(NoteSerializer):
         read_only_fields = (
             "id",
             "content_text",
+            "position",
             "created_at",
             "updated_at",
             "resolved_plugins",

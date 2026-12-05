@@ -62,7 +62,13 @@ def create_folder(owner: User, *, parent: Folder | None = None, name: str = "文
 
 def create_note(owner: User, folder: Folder | None = None) -> Note:
     """建一条笔记，默认位于根目录。"""
-    return Note.objects.create(owner=owner, folder=folder, title="笔记", content_md="# 内容")
+    return Note.objects.create(
+        owner=owner,
+        folder=folder,
+        title="笔记",
+        content_md="# 内容",
+        position=0,
+    )
 
 
 @pytest.mark.django_db

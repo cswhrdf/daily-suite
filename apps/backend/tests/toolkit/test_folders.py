@@ -40,7 +40,13 @@ def create_folder(
 
 def create_note(owner: User, folder: Folder | None, *, title: str = "笔记") -> Note:
     """直接经 ORM 建一条归属指定文件夹的笔记。"""
-    return Note.objects.create(owner=owner, title=title, content_md="# 内容", folder=folder)
+    return Note.objects.create(
+        owner=owner,
+        title=title,
+        content_md="# 内容",
+        folder=folder,
+        position=0,
+    )
 
 
 @pytest.mark.django_db

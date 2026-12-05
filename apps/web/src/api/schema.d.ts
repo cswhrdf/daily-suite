@@ -200,7 +200,8 @@ export interface paths {
          *     查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
          *     ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
          *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
-         *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+         *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
+         *     同级内整体重排与跨父级移动走 ``move`` 动作。
          */
         post: operations["folders_create"];
         delete?: never;
@@ -223,7 +224,8 @@ export interface paths {
          *     查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
          *     ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
          *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
-         *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+         *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
+         *     同级内整体重排与跨父级移动走 ``move`` 动作。
          */
         get: operations["folders_retrieve"];
         put?: never;
@@ -246,9 +248,36 @@ export interface paths {
          *     查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
          *     ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
          *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
-         *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+         *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
+         *     同级内整体重排与跨父级移动走 ``move`` 动作。
          */
         patch: operations["folders_partial_update"];
+        trace?: never;
+    };
+    "/api/folders/{id}/move/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 移动文件夹到目标父级
+         * @description 把文件夹移动到目标父级，并按 ``ordered_ids`` 重写目标同级组内的顺序。
+         *
+         *     排序范围是「目标父级下的全部同级文件夹（含被移动的文件夹）」；父级为空
+         *     表示移到根级。所有校验在事务内完成后才写入：``parent_id`` 必须属于当前
+         *     用户且不能指向自身或自身的任意后代，``ordered_ids`` 不得重复、必须全部
+         *     属于当前用户，并且必须恰好是目标组的全部主键；任一条不满足都返回 400，
+         *     且数据库不留任何改动。
+         */
+        post: operations["folders_move_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/notes/": {
@@ -263,9 +292,9 @@ export interface paths {
          * @description 笔记的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
-         *     列表默认按 ``updated_at`` 降序，关键字搜索走服务端生成的 ``content_text``，
-         *     因此不需要对 Markdown 源做全文扫描。列表项不返回 ``resolved_plugins``，
-         *     只有详情接口才附带四个作用域解析后的插件开关。
+         *     列表默认按 ``position`` 升序，即前端拖拽后的手工顺序，关键字搜索走服务端
+         *     生成的 ``content_text``，因此不需要对 Markdown 源做全文扫描。列表项不返回
+         *     ``resolved_plugins``，只有详情接口才附带四个作用域解析后的插件开关。
          */
         get: operations["notes_list"];
         put?: never;
@@ -275,7 +304,8 @@ export interface paths {
          *
          *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
          *     请求体只接收 ``title``、``content_md`` 与 ``folder_id``，``folder_id`` 可空，
-         *     为空表示笔记位于根目录；``content_text`` 与时间戳由服务端生成，客户端传入一律忽略。
+         *     为空表示笔记位于根目录；新建时 ``position`` 追加到目标文件夹末尾，
+         *     ``content_text``、``position`` 与时间戳由服务端生成，客户端传入一律忽略。
          */
         post: operations["notes_create"];
         delete?: never;
@@ -321,6 +351,31 @@ export interface paths {
          *     按新的 Markdown 源重新提取，客户端传入一律忽略。
          */
         patch: operations["notes_partial_update"];
+        trace?: never;
+    };
+    "/api/notes/{id}/move/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 移动笔记到目标文件夹
+         * @description 把笔记移动到目标文件夹，并按 ``ordered_ids`` 重写目标组内的顺序。
+         *
+         *     排序范围是「目标文件夹下的全部笔记（含被移动的笔记）」；``folder_id``
+         *     为空表示移到根目录。所有校验在事务内完成后才写入：``folder_id`` 必须
+         *     属于当前用户，``ordered_ids`` 不得重复、必须全部属于当前用户，并且必须
+         *     恰好是目标组的全部主键；任一条不满足都返回 400，且数据库不留任何改动。
+         */
+        post: operations["notes_move_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/plugin-configs/": {
@@ -809,6 +864,11 @@ export interface components {
              */
             readonly updated_at: string;
         };
+        /** @description 文件夹移动的请求体：目标父级与该父级下全部同级文件夹主键的有序列表。 */
+        FolderMove: {
+            parent_id?: number | null;
+            ordered_ids: number[];
+        };
         /** @description 登录请求体：用户名 + 密码。 */
         Login: {
             /**
@@ -839,8 +899,9 @@ export interface components {
          *
          *     ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
          *     markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
-         *     ``folder_id`` 可空，为空表示笔记位于根目录。
-         *     列表与详情共用本 schema，详情额外返回 ``resolved_plugins``。
+         *     ``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
+         *     组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
+         *     列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
          */
         Note: {
             readonly id: number;
@@ -851,6 +912,8 @@ export interface components {
             content_md: string;
             /** 纯文本 */
             readonly content_text: string;
+            /** 排序位置 */
+            readonly position: number;
             /**
              * 创建时间
              * Format: date-time
@@ -869,10 +932,36 @@ export interface components {
          *     最终开关字典，键为插件 ``key``，值为该插件在当前笔记上是否开启；
          *     解析结果只读，逐层覆盖在服务端完成，客户端不需要自行合并。
          */
-        NoteDetail: components["schemas"]["Note"] & {
+        NoteDetail: {
+            readonly id: number;
+            folder_id?: number | null;
+            /** 标题 */
+            title: string;
+            /** Markdown 源 */
+            content_md: string;
+            /** 纯文本 */
+            readonly content_text: string;
+            /** 排序位置 */
+            readonly position: number;
+            /**
+             * 创建时间
+             * Format: date-time
+             */
+            readonly created_at: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+            /** @description 按就近覆盖规则解析当前笔记上每个插件的最终开关状态。 */
             readonly resolved_plugins: {
                 [key: string]: boolean;
             };
+        };
+        /** @description 笔记移动的请求体：目标文件夹与该文件夹下全部笔记主键的有序列表。 */
+        NoteMove: {
+            folder_id?: number | null;
+            ordered_ids: number[];
         };
         /** @description 笔记搜索结果分组。 */
         NoteSearchGroup: {
@@ -1038,8 +1127,9 @@ export interface components {
          *
          *     ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
          *     markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
-         *     ``folder_id`` 可空，为空表示笔记位于根目录。
-         *     局部更新不含 ``resolved_plugins``，插件开关走独立的配置接口。
+         *     ``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
+         *     组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
+         *     列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
          */
         PatchedNote: {
             readonly id?: number;
@@ -1050,6 +1140,8 @@ export interface components {
             content_md?: string;
             /** 纯文本 */
             readonly content_text?: string;
+            /** 排序位置 */
+            readonly position?: number;
             /**
              * 创建时间
              * Format: date-time
@@ -1170,10 +1262,10 @@ export interface components {
          */
         PluginConfig: {
             readonly id: number;
-            plugin_key: string;
-            scope_type: components["schemas"]["PluginConfigScopeEnum"];
-            scope_id?: number | null;
-            state: components["schemas"]["PluginConfigStateEnum"];
+            readonly plugin_key: string;
+            readonly scope_type: components["schemas"]["PluginConfigScopeEnum"];
+            readonly scope_id: number | null;
+            readonly state: components["schemas"]["PluginConfigStateEnum"];
             /**
              * 创建时间
              * Format: date-time
@@ -1227,7 +1319,9 @@ export interface components {
             readonly name: string;
             readonly description: string;
             readonly default_enabled: boolean;
-            readonly config_schema?: Record<string, never> | null;
+            readonly config_schema: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * @description * `low` - 低
@@ -1711,7 +1805,10 @@ export interface operations {
     };
     folders_list: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 分页结果集中的页码。 */
+                page?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1824,6 +1921,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Folder"];
+                };
+            };
+        };
+    };
+    folders_move_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 文件夹 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderMove"];
+                "application/x-www-form-urlencoded": components["schemas"]["FolderMove"];
+                "multipart/form-data": components["schemas"]["FolderMove"];
+            };
+        };
+        responses: {
+            /** @description 返回移动后的目标父级同级文件夹列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedFolderList"];
                 };
             };
         };
@@ -1956,6 +2082,35 @@ export interface operations {
             };
         };
     };
+    notes_move_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 笔记 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteMove"];
+                "application/x-www-form-urlencoded": components["schemas"]["NoteMove"];
+                "multipart/form-data": components["schemas"]["NoteMove"];
+            };
+        };
+        responses: {
+            /** @description 返回移动后的目标文件夹笔记列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedNoteList"];
+                };
+            };
+        };
+    };
     plugin_configs_list: {
         parameters: {
             query?: {
@@ -1963,8 +2118,14 @@ export interface operations {
                 plugin_key?: string;
                 /** @description 按作用域主键过滤；``scope_type=user`` 时为空。 */
                 scope_id?: number;
-                /** @description 按作用域类型过滤。 */
-                scope_type?: components["schemas"]["PluginConfigScopeEnum"];
+                /**
+                 * @description 按作用域类型过滤。
+                 *
+                 *     * `user` - 用户作用域
+                 *     * `folder` - 文件夹作用域
+                 *     * `note` - 笔记作用域
+                 */
+                scope_type?: "user" | "folder" | "note";
             };
             header?: never;
             path?: never;

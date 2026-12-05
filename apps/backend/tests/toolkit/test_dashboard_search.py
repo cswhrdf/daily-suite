@@ -112,6 +112,7 @@ def create_markdown_note(
         title=title,
         content_md="# 内容",
         content_text=content_text,
+        position=0,
     )
 
 
@@ -425,7 +426,7 @@ def test_search_matches_note_content_text_only(
     auth_user: User,
 ) -> None:
     # Markdown 源里有关键字、索引文本里没有：不应命中（搜索只看 ``content_text``）。
-    Note.objects.create(owner=auth_user, title="随手记", content_md="# 家庭计划")
+    Note.objects.create(owner=auth_user, title="随手记", content_md="# 家庭计划", position=0)
     create_markdown_note(auth_user, title="会议纪要", content_text="讨论家庭预算")
 
     payload = get_search(auth_client, {"q": "家庭", "types": "note"})

@@ -1,7 +1,7 @@
 import { AxiosError } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { create, get, list, remove, update } from '@/api/folders'
+import { create, get, list, move, remove, update } from '@/api/folders'
 
 beforeEach(() => {
   void allure.epic('笔记')
@@ -75,10 +75,14 @@ describe('folders api', () => {
     await expect(get(1)).resolves.toEqual(first)
     await expect(create(input)).resolves.toEqual(second)
     await expect(update(1, { name: '生活' })).resolves.toMatchObject({ name: '生活' })
+    const moveInput = { parent_id: 1, ordered_ids: [2] }
+    mocks.post.mockResolvedValueOnce({ data: [second] })
+    await expect(move(2, moveInput)).resolves.toEqual([second])
     await expect(remove(1)).resolves.toBeUndefined()
 
     expect(mocks.get).toHaveBeenCalledWith('/folders/1/')
     expect(mocks.post).toHaveBeenCalledWith('/folders/', input)
+    expect(mocks.post).toHaveBeenCalledWith('/folders/2/move/', moveInput)
     expect(mocks.patch).toHaveBeenCalledWith('/folders/1/', { name: '生活' })
     expect(mocks.delete).toHaveBeenCalledWith('/folders/1/')
   })
@@ -94,6 +98,7 @@ describe('folders api', () => {
     await expect(get(1)).rejects.toMatchObject({ kind: 'network' })
     await expect(create({ name: '工作' })).rejects.toMatchObject({ kind: 'network' })
     await expect(update(1, { parent_id: null })).rejects.toMatchObject({ kind: 'network' })
+    await expect(move(1, { ordered_ids: [1] })).rejects.toMatchObject({ kind: 'network' })
     await expect(remove(1)).rejects.toMatchObject({ kind: 'network' })
   })
 })

@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import NoteEditor from '@/components/notes/NoteEditor.vue'
+import type { ToolbarCommand } from '@/components/notes/editorToolbar'
 import {
   PLUGIN_KEY_HTML_STYLE,
   PLUGIN_KEY_MATH,
@@ -40,18 +41,8 @@ beforeEach(() => {
 interface EditorVm {
   focus: () => void
   getMarkdown: () => string
-  runCommand: (
-    command:
-      | 'bold'
-      | 'italic'
-      | 'heading'
-      | 'bulletList'
-      | 'orderedList'
-      | 'blockquote'
-      | 'codeBlock'
-      | 'undo'
-      | 'redo',
-  ) => void
+  isReady: boolean
+  runCommand: (command: ToolbarCommand) => void
   setContent: (markdown: string) => void
 }
 
@@ -67,15 +58,6 @@ async function mountEditor(
   return { vm: wrapper.vm as unknown as EditorVm, wrapper }
 }
 
-async function clickCommand(wrapper: ReturnType<typeof mount>, label: string): Promise<void> {
-  const button = wrapper.findAll('button').find((item) => item.attributes('aria-label') === label)
-  if (button === undefined) {
-    throw new Error(`找不到编辑器命令：${label}`)
-  }
-  await button.trigger('click')
-  await flushPromises()
-}
-
 afterEach(() => {
   vi.restoreAllMocks()
   document.body.innerHTML = ''
@@ -87,6 +69,7 @@ describe('NoteEditor', () => {
       '# 标题\n\n**加粗**\n\n- 第一项\n- 第二项\n\n> 引用\n\n```\nconst value = 1\n```',
     )
     const initial = vm.getMarkdown()
+    expect(vm.isReady).toBe(true)
     expect(initial).toContain('# 标题')
     expect(initial).toContain('**加粗**')
     expect(initial).toContain('- 第一项')
@@ -109,20 +92,21 @@ describe('NoteEditor', () => {
     wrapper.unmount()
   })
 
-  it('基础工具栏命令进入真实文档，编辑事件输出 Markdown', async () => {
+  it('基础格式命令进入真实文档，编辑事件输出 Markdown', async () => {
     const { vm, wrapper } = await mountEditor('正文')
-    for (const label of [
-      '加粗',
-      '斜体',
-      '二级标题',
-      '无序列表',
-      '有序列表',
-      '引用',
-      '代码块',
-      '撤销',
-      '重做',
-    ]) {
-      await clickCommand(wrapper, label)
+    const commands = [
+      'bold',
+      'italic',
+      'heading',
+      'bulletList',
+      'orderedList',
+      'blockquote',
+      'codeBlock',
+      'undo',
+      'redo',
+    ] as const
+    for (const command of commands) {
+      vm.runCommand(command)
     }
     expect(vm.getMarkdown()).toContain('正文')
     expect(wrapper.emitted('update:content')).not.toBeUndefined()
@@ -168,7 +152,7 @@ describe('NoteEditor', () => {
     await wrapper.setProps({ disabled: true })
     await flushPromises()
     expect(wrapper.find('[contenteditable="true"]').exists()).toBe(false)
-    await clickCommand(wrapper, '加粗')
+    expect(vm.isReady).toBe(false)
     await content.trigger('keydown', { key: 's', ctrlKey: true })
     expect(wrapper.emitted('save')).toHaveLength(2)
     const before = vm.getMarkdown()

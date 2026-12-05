@@ -17,6 +17,8 @@ export type FolderInput = Pick<FolderSchema, 'name'> & Partial<Pick<FolderSchema
 
 export type FolderPatch = Partial<FolderInput>
 
+export type FolderMoveInput = components['schemas']['FolderMove']
+
 type FolderPage = Omit<components['schemas']['PaginatedFolderList'], 'results'> & {
   results: Folder[]
 }
@@ -63,6 +65,16 @@ export async function create(input: FolderInput): Promise<Folder> {
 export async function update(id: Folder['id'], input: FolderPatch): Promise<Folder> {
   try {
     const { data } = await http.patch<Folder>(`/folders/${String(id)}/`, input)
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 移动文件夹并提交目标父级的完整同级顺序。 */
+export async function move(id: Folder['id'], input: FolderMoveInput): Promise<Folder[]> {
+  try {
+    const { data } = await http.post<Folder[]>(`/folders/${String(id)}/move/`, input)
     return data
   } catch (error: unknown) {
     throw toApiError(error)

@@ -21,7 +21,8 @@ class Note(OwnedModel):
 
     ``folder`` 可空，为空表示笔记位于根目录；删除文件夹时由数据库的
     ``SET_NULL`` 把笔记移回根目录，笔记内容不随文件夹一起删除。
-    列表默认按更新时间降序，最近编辑的笔记排在最前。
+    ``position`` 表示「同一用户 + 同一文件夹」组内手工拖拽后的排序位置，
+    新建时追加到目标文件夹末尾，移动时由接口按 ``ordered_ids`` 整体重排。
     """
 
     owner = owner_field(related_name="notes")
@@ -36,14 +37,21 @@ class Note(OwnedModel):
     title = models.CharField(max_length=200, verbose_name="标题")
     content_md = models.TextField(verbose_name="Markdown 源")
     content_text = models.TextField(blank=True, default="", verbose_name="纯文本")
+    position = models.PositiveIntegerField(verbose_name="排序位置")
 
     class Meta:
-        """模型元信息：列表按更新时间降序，并按用户 + 文件夹聚合查询。"""
+        """模型元信息：列表按手工位置升序，并按用户 + 文件夹 + 位置聚合查询。"""
 
         verbose_name = "笔记"
         verbose_name_plural = "笔记"
-        ordering = ("-updated_at",)
-        indexes = (models.Index(fields=("owner", "folder"), name="toolkit_note_owner_folder_idx"),)
+        ordering = ("position",)
+        # 索引名上限 30 字符（Django 校验 E034），故 owner/fol/pos 缩写。
+        indexes = (
+            models.Index(
+                fields=("owner", "folder", "position"),
+                name="toolkit_note_own_fol_pos_idx",
+            ),
+        )
 
     def __str__(self) -> str:
         """返回标题；标题为空时退化为兜底展示名，便于在 admin 与日志中辨认。"""

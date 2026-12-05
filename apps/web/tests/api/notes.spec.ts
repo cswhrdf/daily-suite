@@ -1,7 +1,7 @@
 import { AxiosError } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { create, get, list, listNext, listPage, remove, update } from '@/api/notes'
+import { create, get, list, listNext, listPage, move, remove, update } from '@/api/notes'
 
 beforeEach(() => {
   void allure.epic('笔记')
@@ -32,6 +32,7 @@ const first = {
   title: '会议记录',
   content_md: '# 周会\n\n待跟进事项',
   content_text: '周会 待跟进事项',
+  position: 0,
   created_at: '2026-12-01T08:00:00Z',
   updated_at: '2026-12-03T08:00:00Z',
 }
@@ -41,6 +42,7 @@ const second = {
   title: '阅读摘记',
   content_md: '**重点**',
   content_text: '重点',
+  position: 1,
   created_at: '2026-12-02T08:00:00Z',
   updated_at: '2026-12-04T08:00:00Z',
 }
@@ -119,10 +121,14 @@ describe('notes api', () => {
       title: '更新',
       resolved_plugins: { markdown: true, mermaid: false },
     })
+    const moveInput = { folder_id: null, ordered_ids: [2, 1] }
+    mocks.post.mockResolvedValueOnce({ data: [first] })
+    await expect(move(1, moveInput)).resolves.toEqual([first])
     await expect(remove(1)).resolves.toBeUndefined()
 
     expect(mocks.get).toHaveBeenCalledWith('/notes/1/')
     expect(mocks.post).toHaveBeenCalledWith('/notes/', input)
+    expect(mocks.post).toHaveBeenCalledWith('/notes/1/move/', moveInput)
     expect(mocks.patch).toHaveBeenCalledWith('/notes/1/', { title: '更新' })
     expect(mocks.delete).toHaveBeenCalledWith('/notes/1/')
   })
@@ -142,6 +148,7 @@ describe('notes api', () => {
       kind: 'network',
     })
     await expect(update(1, { folder_id: null })).rejects.toMatchObject({ kind: 'network' })
+    await expect(move(1, { ordered_ids: [1] })).rejects.toMatchObject({ kind: 'network' })
     await expect(remove(1)).rejects.toMatchObject({ kind: 'network' })
   })
 })

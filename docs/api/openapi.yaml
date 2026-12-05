@@ -370,7 +370,8 @@ paths:
         查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
         ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
         且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
-        ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+        ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
+        同级内整体重排与跨父级移动走 ``move`` 动作。
       summary: 新建文件夹
       tags:
       - folders
@@ -404,7 +405,8 @@ paths:
         查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
         ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
         且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
-        ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+        ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
+        同级内整体重排与跨父级移动走 ``move`` 动作。
       summary: 获取文件夹详情
       parameters:
       - in: path
@@ -432,7 +434,8 @@ paths:
         查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
         ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
         且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
-        ``position`` 与时间戳由服务端维护，客户端传入一律忽略。
+        ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
+        同级内整体重排与跨父级移动走 ``move`` 动作。
       summary: 局部更新文件夹
       parameters:
       - in: path
@@ -486,6 +489,48 @@ paths:
       responses:
         '204':
           description: 文件夹已删除，子文件夹上移一级，原文件夹下的笔记移入根目录。
+  /api/folders/{id}/move/:
+    post:
+      operationId: folders_move_create
+      description: |-
+        把文件夹移动到目标父级，并按 ``ordered_ids`` 重写目标同级组内的顺序。
+
+        排序范围是「目标父级下的全部同级文件夹（含被移动的文件夹）」；父级为空
+        表示移到根级。所有校验在事务内完成后才写入：``parent_id`` 必须属于当前
+        用户且不能指向自身或自身的任意后代，``ordered_ids`` 不得重复、必须全部
+        属于当前用户，并且必须恰好是目标组的全部主键；任一条不满足都返回 400，
+        且数据库不留任何改动。
+      summary: 移动文件夹到目标父级
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 文件夹 的 唯一整数值。
+        required: true
+      tags:
+      - folders
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FolderMove'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/FolderMove'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/FolderMove'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedFolderList'
+          description: 返回移动后的目标父级同级文件夹列表。
   /api/notes/:
     get:
       operationId: notes_list
@@ -493,9 +538,9 @@ paths:
         笔记的增删改查视图集。
 
         查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
-        列表默认按 ``updated_at`` 降序，关键字搜索走服务端生成的 ``content_text``，
-        因此不需要对 Markdown 源做全文扫描。列表项不返回 ``resolved_plugins``，
-        只有详情接口才附带四个作用域解析后的插件开关。
+        列表默认按 ``position`` 升序，即前端拖拽后的手工顺序，关键字搜索走服务端
+        生成的 ``content_text``，因此不需要对 Markdown 源做全文扫描。列表项不返回
+        ``resolved_plugins``，只有详情接口才附带四个作用域解析后的插件开关。
       summary: 列出笔记
       parameters:
       - in: query
@@ -538,7 +583,8 @@ paths:
 
         查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
         请求体只接收 ``title``、``content_md`` 与 ``folder_id``，``folder_id`` 可空，
-        为空表示笔记位于根目录；``content_text`` 与时间戳由服务端生成，客户端传入一律忽略。
+        为空表示笔记位于根目录；新建时 ``position`` 追加到目标文件夹末尾，
+        ``content_text``、``position`` 与时间戳由服务端生成，客户端传入一律忽略。
       summary: 新建笔记
       tags:
       - notes
@@ -651,6 +697,47 @@ paths:
       responses:
         '204':
           description: 笔记已删除。
+  /api/notes/{id}/move/:
+    post:
+      operationId: notes_move_create
+      description: |-
+        把笔记移动到目标文件夹，并按 ``ordered_ids`` 重写目标组内的顺序。
+
+        排序范围是「目标文件夹下的全部笔记（含被移动的笔记）」；``folder_id``
+        为空表示移到根目录。所有校验在事务内完成后才写入：``folder_id`` 必须
+        属于当前用户，``ordered_ids`` 不得重复、必须全部属于当前用户，并且必须
+        恰好是目标组的全部主键；任一条不满足都返回 400，且数据库不留任何改动。
+      summary: 移动笔记到目标文件夹
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: 标识此 笔记 的 唯一整数值。
+        required: true
+      tags:
+      - notes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NoteMove'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/NoteMove'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/NoteMove'
+        required: true
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNoteList'
+          description: 返回移动后的目标文件夹笔记列表。
   /api/plugin-configs/:
     get:
       operationId: plugin_configs_list
@@ -1727,6 +1814,19 @@ components:
       - name
       - position
       - updated_at
+    FolderMove:
+      type: object
+      description: 文件夹移动的请求体：目标父级与该父级下全部同级文件夹主键的有序列表。
+      properties:
+        parent_id:
+          type: integer
+          nullable: true
+        ordered_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - ordered_ids
     Login:
       type: object
       description: 登录请求体：用户名 + 密码。
@@ -1769,7 +1869,8 @@ components:
 
         ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
         markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
-        ``folder_id`` 可空，为空表示笔记位于根目录。
+        ``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
+        组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
         列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
       properties:
         id:
@@ -1789,6 +1890,10 @@ components:
           type: string
           readOnly: true
           title: 纯文本
+        position:
+          type: integer
+          readOnly: true
+          title: 排序位置
         created_at:
           type: string
           format: date-time
@@ -1804,6 +1909,7 @@ components:
       - content_text
       - created_at
       - id
+      - position
       - title
       - updated_at
     NoteDetail:
@@ -1832,6 +1938,10 @@ components:
           type: string
           readOnly: true
           title: 纯文本
+        position:
+          type: integer
+          readOnly: true
+          title: 排序位置
         created_at:
           type: string
           format: date-time
@@ -1853,9 +1963,23 @@ components:
       - content_text
       - created_at
       - id
+      - position
       - resolved_plugins
       - title
       - updated_at
+    NoteMove:
+      type: object
+      description: 笔记移动的请求体：目标文件夹与该文件夹下全部笔记主键的有序列表。
+      properties:
+        folder_id:
+          type: integer
+          nullable: true
+        ordered_ids:
+          type: array
+          items:
+            type: integer
+      required:
+      - ordered_ids
     NoteSearchGroup:
       type: object
       description: 笔记搜索结果分组。
@@ -2106,7 +2230,8 @@ components:
 
         ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
         markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
-        ``folder_id`` 可空，为空表示笔记位于根目录。
+        ``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
+        组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
         列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
       properties:
         id:
@@ -2126,6 +2251,10 @@ components:
           type: string
           readOnly: true
           title: 纯文本
+        position:
+          type: integer
+          readOnly: true
+          title: 排序位置
         created_at:
           type: string
           format: date-time

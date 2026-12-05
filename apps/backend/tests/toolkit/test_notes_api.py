@@ -8,7 +8,6 @@ import allure
 import pytest
 from django.contrib.auth.models import User
 from django.urls import reverse
-from freezegun import freeze_time
 from rest_framework.test import APIClient
 
 from toolkit.models.folder import Folder
@@ -41,11 +40,16 @@ NOTE_FIELDS = {
     "title",
     "content_md",
     "content_text",
+    "position",
     "created_at",
     "updated_at",
 }
 
 FOREIGN_FOLDER_ERROR = "只能把笔记放到当前用户自己的文件夹下。"
+FOLDER_NOT_FOUND_ERROR = "文件夹不存在。"
+NOTE_MOVE_DUPLICATE_ERROR = "ordered_ids 中不能包含重复的笔记 ID。"
+NOTE_MOVE_FOREIGN_ERROR = "ordered_ids 中存在不属于当前用户的笔记 ID。"
+NOTE_MOVE_INCOMPLETE_ERROR = "ordered_ids 必须包含目标文件夹下的全部笔记。"
 
 
 def create_folder(owner: User, *, name: str = "文件夹") -> Folder:
@@ -59,9 +63,16 @@ def create_note(
     title: str = "笔记",
     content_md: str = "# 内容",
     folder: Folder | None = None,
+    position: int = 0,
 ) -> Note:
     """直接经 ORM 建一条笔记；索引文本由接口负责生成，这里留空。"""
-    return Note.objects.create(owner=owner, title=title, content_md=content_md, folder=folder)
+    return Note.objects.create(
+        owner=owner,
+        title=title,
+        content_md=content_md,
+        folder=folder,
+        position=position,
+    )
 
 
 def create_definition(key: str, *, default_enabled: bool = False) -> PluginDefinition:
@@ -212,20 +223,18 @@ def test_list_search_matches_title_and_index_text(auth_client: APIClient) -> Non
 
 
 @pytest.mark.django_db
-def test_list_default_ordering_is_updated_at_desc(
+def test_list_default_ordering_is_position(
     auth_client: APIClient,
     auth_user: User,
 ) -> None:
-    with freeze_time("2026-03-01T09:00:00Z"):
-        create_note(auth_user, title="较早")
-    with freeze_time("2026-03-02T09:00:00Z"):
-        create_note(auth_user, title="较晚")
+    create_note(auth_user, title="b", position=0)
+    create_note(auth_user, title="a", position=1)
 
     response = auth_client.get(reverse("note-list"))
     ordered = auth_client.get(reverse("note-list"), {"ordering": "title"})
 
-    assert titles_of(response) == ["较晚", "较早"]
-    assert titles_of(ordered) == ["较早", "较晚"]
+    assert titles_of(response) == ["b", "a"]
+    assert titles_of(ordered) == ["a", "b"]
 
 
 @pytest.mark.django_db
@@ -391,3 +400,216 @@ def test_note_response_shape_has_no_extra_fields(auth_client: APIClient, auth_us
     payload: dict[str, Any] = auth_client.get(reverse("note-detail", args=[note.pk])).json()
 
     assert set(payload) == NOTE_FIELDS | {"resolved_plugins"}
+
+
+@pytest.mark.django_db
+def test_create_note_appends_position_within_folder(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    folder = create_folder(auth_user, name="工作")
+    other = create_folder(auth_user, name="生活")
+    create_note(auth_user, title="已有一", folder=folder, position=0)
+    create_note(auth_user, title="已有二", folder=folder, position=1)
+    create_note(auth_user, title="另一个文件夹", folder=other, position=0)
+    create_note(auth_user, title="根目录", position=0)
+
+    in_folder = auth_client.post(
+        reverse("note-list"),
+        {"title": "新笔记", "content_md": "# 内容", "folder_id": folder.pk},
+        format="json",
+    )
+    in_root = auth_client.post(
+        reverse("note-list"),
+        {"title": "根目录新笔记", "content_md": "# 内容"},
+        format="json",
+    )
+
+    assert in_folder.status_code == 201
+    assert in_folder.json()["position"] == 2
+    assert in_root.status_code == 201
+    assert in_root.json()["position"] == 1
+
+
+@pytest.mark.django_db
+def test_move_note_to_other_folder_rewrites_target_order(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    source = create_folder(auth_user, name="源")
+    target = create_folder(auth_user, name="目标")
+    staying = create_note(auth_user, title="留在源", folder=source, position=0)
+    moving = create_note(auth_user, title="待移动", folder=source, position=1)
+    existing = create_note(auth_user, title="目标已有", folder=target, position=0)
+
+    response = auth_client.post(
+        reverse("note-move", args=[moving.pk]),
+        {"folder_id": target.pk, "ordered_ids": [existing.pk, moving.pk]},
+        format="json",
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["id"] for item in body] == [existing.pk, moving.pk]
+    assert [item["position"] for item in body] == [0, 1]
+    moving.refresh_from_db()
+    assert moving.folder_id == target.pk
+    assert moving.position == 1
+    assert Note.objects.get(pk=existing.pk).position == 0
+    assert Note.objects.get(pk=staying.pk).position == 0
+
+
+@pytest.mark.django_db
+def test_move_note_to_root(auth_client: APIClient, auth_user: User) -> None:
+    folder = create_folder(auth_user, name="工作")
+    moving = create_note(auth_user, title="待移动到根", folder=folder, position=0)
+    root_note = create_note(auth_user, title="根级已有", position=0)
+
+    response = auth_client.post(
+        reverse("note-move", args=[moving.pk]),
+        {"folder_id": None, "ordered_ids": [root_note.pk, moving.pk]},
+        format="json",
+    )
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()] == [root_note.pk, moving.pk]
+    assert [item["position"] for item in response.json()] == [0, 1]
+    moving.refresh_from_db()
+    assert moving.folder_id is None
+
+
+@pytest.mark.django_db
+def test_move_note_rejects_other_users_folder(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    note = create_note(auth_user, title="自己的笔记")
+    foreign = create_folder(create_other_user())
+
+    response = auth_client.post(
+        reverse("note-move", args=[note.pk]),
+        {"folder_id": foreign.pk, "ordered_ids": [note.pk]},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"folder_id": [FOREIGN_FOLDER_ERROR]}
+    note.refresh_from_db()
+    assert note.folder_id is None
+    assert note.position == 0
+
+
+@pytest.mark.django_db
+def test_move_note_rejects_unknown_folder(auth_client: APIClient, auth_user: User) -> None:
+    note = create_note(auth_user)
+
+    response = auth_client.post(
+        reverse("note-move", args=[note.pk]),
+        {"folder_id": 999_999, "ordered_ids": [note.pk]},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"folder_id": [FOLDER_NOT_FOUND_ERROR]}
+    note.refresh_from_db()
+    assert note.folder_id is None
+
+
+@pytest.mark.django_db
+def test_move_note_with_duplicate_ids_returns_400(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    note = create_note(auth_user)
+
+    response = auth_client.post(
+        reverse("note-move", args=[note.pk]),
+        {"folder_id": None, "ordered_ids": [note.pk, note.pk]},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.json() == [NOTE_MOVE_DUPLICATE_ERROR]
+    note.refresh_from_db()
+    assert note.position == 0
+
+
+@pytest.mark.django_db
+def test_move_note_with_incomplete_ids_returns_400(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    folder = create_folder(auth_user, name="目标")
+    moving = create_note(auth_user, title="待移动")
+    existing = create_note(auth_user, title="目标已有", folder=folder, position=0)
+
+    response = auth_client.post(
+        reverse("note-move", args=[moving.pk]),
+        {"folder_id": folder.pk, "ordered_ids": [moving.pk]},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.json() == [NOTE_MOVE_INCOMPLETE_ERROR]
+    moving.refresh_from_db()
+    existing.refresh_from_db()
+    assert moving.folder_id is None
+    assert existing.position == 0
+
+
+@pytest.mark.django_db
+def test_move_note_with_foreign_id_returns_400(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    note = create_note(auth_user)
+    foreign = create_note(create_other_user(), title="他人笔记")
+
+    response = auth_client.post(
+        reverse("note-move", args=[note.pk]),
+        {"folder_id": None, "ordered_ids": [note.pk, foreign.pk]},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.json() == [NOTE_MOVE_FOREIGN_ERROR]
+    note.refresh_from_db()
+    assert note.position == 0
+    assert Note.objects.get(pk=foreign.pk).position == 0
+
+
+@pytest.mark.django_db
+def test_move_note_with_ids_from_another_folder_returns_400(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    source = create_folder(auth_user, name="源")
+    target = create_folder(auth_user, name="目标")
+    moving = create_note(auth_user, title="待移动", folder=source)
+    other_folder_note = create_note(auth_user, title="另一个文件夹", folder=source, position=1)
+    target_note = create_note(auth_user, title="目标已有", folder=target)
+
+    response = auth_client.post(
+        reverse("note-move", args=[moving.pk]),
+        {"folder_id": target.pk, "ordered_ids": [target_note.pk, other_folder_note.pk]},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.json() == [NOTE_MOVE_INCOMPLETE_ERROR]
+    moving.refresh_from_db()
+    assert moving.folder_id == source.pk
+
+
+@pytest.mark.django_db
+def test_move_other_users_note_returns_404(auth_client: APIClient) -> None:
+    foreign = create_note(create_other_user(), title="他人笔记")
+
+    response = auth_client.post(
+        reverse("note-move", args=[foreign.pk]),
+        {"folder_id": None, "ordered_ids": [foreign.pk]},
+        format="json",
+    )
+
+    assert response.status_code == 404
+    assert Note.objects.get(pk=foreign.pk).folder_id is None

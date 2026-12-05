@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
 import type { Folder, FolderInput } from '@/api/folders'
-import type { Note, NoteDetail, NoteInput, NotePage } from '@/api/notes'
+import type { Note, NoteDetail, NoteInput } from '@/api/notes'
 import { useNotesStore } from '@/stores/notes'
 
 import { copyMarkdownNoteFixtures, folderFixtures, toNoteDetail } from '../fixtures/entities'
@@ -16,30 +16,32 @@ beforeEach(() => {
 })
 
 const mocks = vi.hoisted(() => ({
-  listPage: vi.fn(),
-  listNext: vi.fn(),
+  list: vi.fn(),
   get: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  moveNote: vi.fn(),
   remove: vi.fn(),
   listFolders: vi.fn(),
   createFolder: vi.fn(),
   updateFolder: vi.fn(),
+  moveFolder: vi.fn(),
   removeFolder: vi.fn(),
 }))
 
 vi.mock('@/api/notes', () => ({
-  listPage: mocks.listPage,
-  listNext: mocks.listNext,
+  list: mocks.list,
   get: mocks.get,
   create: mocks.create,
   update: mocks.update,
+  move: mocks.moveNote,
   remove: mocks.remove,
 }))
 vi.mock('@/api/folders', () => ({
   list: mocks.listFolders,
   create: mocks.createFolder,
   update: mocks.updateFolder,
+  move: mocks.moveFolder,
   remove: mocks.removeFolder,
 }))
 
@@ -61,10 +63,6 @@ function apiError(message: string): ApiError {
   return new ApiError('network', 'apiErrors.network', message, null)
 }
 
-function notePage(results: Note[], next: string | null = null): NotePage {
-  return { count: results.length, next, previous: null, results }
-}
-
 function foldersCopy(): Folder[] {
   return folderFixtures.map((folder) => ({ ...folder }))
 }
@@ -72,7 +70,7 @@ function foldersCopy(): Folder[] {
 beforeEach(() => {
   setActivePinia(createPinia())
   Object.values(mocks).forEach((mock) => mock.mockReset())
-  mocks.listPage.mockResolvedValue(notePage(copyMarkdownNoteFixtures()))
+  mocks.list.mockResolvedValue(copyMarkdownNoteFixtures())
   mocks.listFolders.mockResolvedValue(foldersCopy())
   mocks.get.mockImplementation((id: number) => {
     const note = copyMarkdownNoteFixtures().find((item) => item.id === id)
@@ -81,23 +79,24 @@ beforeEach(() => {
 })
 
 describe('notes store', () => {
-  it('加载列表与文件夹并派生排序、筛选、树和本地搜索', async () => {
+  it('全量加载列表与文件夹，按 position 和 id 派生排序、筛选、树和本地搜索', async () => {
     const tiedNotes = copyMarkdownNoteFixtures()
-    tiedNotes[1] = { ...at(tiedNotes, 1), updated_at: at(tiedNotes, 0).updated_at }
-    mocks.listPage.mockResolvedValueOnce(notePage(tiedNotes))
+    tiedNotes[0] = { ...at(tiedNotes, 0), position: 4 }
+    tiedNotes[1] = { ...at(tiedNotes, 1), position: 2 }
+    tiedNotes[2] = { ...at(tiedNotes, 2), position: 2 }
+    mocks.list.mockResolvedValueOnce(tiedNotes)
     const store = useNotesStore()
     await Promise.all([store.fetchNotes(), store.fetchFolders()])
 
-    expect(mocks.listPage).toHaveBeenCalledWith({ ordering: '-updated_at' })
+    expect(mocks.list).toHaveBeenCalledWith({ ordering: 'position' })
     expect(store.ids).toEqual(['1', '2', '3'])
-    expect(store.ordered.map((note) => note.id)).toEqual([2, 1, 3])
+    expect(store.ordered.map((note) => note.id)).toEqual([2, 3, 1])
     expect(store.byId(2)?.title).toBe('会议清单')
     expect(store.flatFolders.map(({ folder, depth }) => [folder.id, depth])).toEqual([
       [1, 0],
       [2, 1],
       [3, 0],
     ])
-    expect(store.pagination).toEqual({ count: 3, next: null, previous: null })
     expect(store.listRequest.status).toBe('success')
     expect(store.foldersRequest.status).toBe('success')
 
@@ -119,22 +118,21 @@ describe('notes store', () => {
     expect(store.ordered).toEqual([first])
   })
 
-  it('下推文件夹与搜索条件，已有内容刷新失败后可重试', async () => {
+  it('筛选状态不裁剪全量树，已有内容刷新失败后可重试', async () => {
     const store = useNotesStore()
     await store.fetchNotes({ folder: 2, search: ' 决策 ' })
-    expect(mocks.listPage).toHaveBeenCalledWith({
-      ordering: '-updated_at',
-      folder: 2,
-      search: '决策',
-    })
-    const request = deferred<NotePage>()
-    mocks.listPage.mockReturnValueOnce(request.promise)
+    expect(mocks.list).toHaveBeenCalledWith({ ordering: 'position' })
+    expect(store.visible.map((note) => note.id)).toEqual([1])
+    store.filters = { folder: 1, search: '决策' }
+    expect(store.visible).toEqual([])
+    const request = deferred<Note[]>()
+    mocks.list.mockReturnValueOnce(request.promise)
     const refreshing = store.fetchNotes()
     expect(store.listRequest.status).toBe('refreshing')
-    request.resolve(notePage(copyMarkdownNoteFixtures()))
+    request.resolve(copyMarkdownNoteFixtures())
     await refreshing
 
-    mocks.listPage.mockRejectedValueOnce(apiError('列表失败'))
+    mocks.list.mockRejectedValueOnce(apiError('列表失败'))
     await expect(store.fetchNotes()).rejects.toMatchObject({ message: '列表失败' })
     expect(store.listRequest.error?.message).toBe('列表失败')
     await store.fetchNotes()
@@ -144,69 +142,27 @@ describe('notes store', () => {
 
   it('旧列表响应和错误都不能覆盖新筛选', async () => {
     const store = useNotesStore()
-    const oldRequest = deferred<NotePage>()
-    const newRequest = deferred<NotePage>()
-    mocks.listPage.mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise)
+    const oldRequest = deferred<Note[]>()
+    const newRequest = deferred<Note[]>()
+    mocks.list.mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise)
     const oldFetch = store.fetchNotes({ folder: null, search: '旧' })
     const newFetch = store.fetchNotes({ folder: null, search: '新' })
-    newRequest.resolve(notePage([at(copyMarkdownNoteFixtures(), 1)]))
+    newRequest.resolve([at(copyMarkdownNoteFixtures(), 1)])
     await newFetch
-    oldRequest.resolve(notePage(copyMarkdownNoteFixtures()))
+    oldRequest.resolve(copyMarkdownNoteFixtures())
     await oldFetch
     expect(store.filters.search).toBe('新')
     expect(store.ids).toEqual(['2'])
 
-    const rejected = deferred<NotePage>()
-    const latest = deferred<NotePage>()
-    mocks.listPage.mockReturnValueOnce(rejected.promise).mockReturnValueOnce(latest.promise)
+    const rejected = deferred<Note[]>()
+    const latest = deferred<Note[]>()
+    mocks.list.mockReturnValueOnce(rejected.promise).mockReturnValueOnce(latest.promise)
     const rejectedFetch = store.fetchNotes({ folder: null, search: '旧错误' })
     const latestFetch = store.fetchNotes({ folder: null, search: '最新' })
-    latest.resolve(notePage(copyMarkdownNoteFixtures()))
+    latest.resolve(copyMarkdownNoteFixtures())
     await latestFetch
     rejected.reject(apiError('过期错误'))
     await expect(rejectedFetch).resolves.toBeUndefined()
-    expect(store.listRequest.error).toBeNull()
-  })
-
-  it('续页防重、追加游标，失败与过期请求均正确处理状态', async () => {
-    const store = useNotesStore()
-    await store.fetchNotes()
-    await store.loadMore()
-    expect(mocks.listNext).not.toHaveBeenCalled()
-    store.pagination.next = '/notes/?page=2'
-    const request = deferred<NotePage>()
-    mocks.listNext.mockReturnValueOnce(request.promise)
-    const first = store.loadMore()
-    await store.loadMore()
-    expect(mocks.listNext).toHaveBeenCalledTimes(1)
-    request.resolve(notePage([{ ...at(copyMarkdownNoteFixtures(), 0), id: 4 }], '/notes/?page=3'))
-    await first
-    expect(store.byId(4)?.id).toBe(4)
-    expect(store.pagination.next).toBe('/notes/?page=3')
-    expect(store.loadingMore).toBe(false)
-
-    mocks.listNext.mockRejectedValueOnce(apiError('续页失败'))
-    await expect(store.loadMore()).rejects.toMatchObject({ message: '续页失败' })
-    expect(store.listRequest.error?.message).toBe('续页失败')
-
-    const stale = deferred<NotePage>()
-    mocks.listNext.mockReturnValueOnce(stale.promise)
-    const staleLoad = store.loadMore()
-    const refreshed = store.fetchNotes()
-    await refreshed
-    stale.resolve(notePage([{ ...at(copyMarkdownNoteFixtures(), 0), id: 5 }]))
-    await staleLoad
-    expect(store.byId(5)).toBeUndefined()
-    expect(store.loadingMore).toBe(false)
-
-    store.pagination.next = '/notes/?page=4'
-    const staleFailure = deferred<NotePage>()
-    mocks.listNext.mockReturnValueOnce(staleFailure.promise)
-    const staleFailureLoad = store.loadMore()
-    await store.fetchNotes()
-    staleFailure.reject(apiError('过期续页错误'))
-    await expect(staleFailureLoad).rejects.toMatchObject({ message: '过期续页错误' })
-    expect(store.listRequest.status).toBe('success')
     expect(store.listRequest.error).toBeNull()
   })
 
@@ -320,6 +276,64 @@ describe('notes store', () => {
     mocks.remove.mockRejectedValueOnce(apiError('删除失败'))
     await expect(store.remove(3)).rejects.toMatchObject({ message: '删除失败' })
     expect(store.mutationPendingIds.has('3')).toBe(false)
+  })
+
+  it('移动笔记提交目标组完整顺序，更新实体与当前详情并拦截重复操作', async () => {
+    const store = useNotesStore()
+    await store.fetchNotes()
+    await store.fetchDetail(1)
+    const moved = [
+      { ...at(copyMarkdownNoteFixtures(), 1), position: 0 },
+      { ...at(copyMarkdownNoteFixtures(), 0), folder_id: 1, position: 1 },
+    ]
+    const request = deferred<Note[]>()
+    mocks.moveNote.mockReturnValueOnce(request.promise)
+    const input = { folder_id: 1, ordered_ids: [2, 1] }
+    const first = store.moveNote(1, input)
+    await expect(store.moveNote(1, input)).resolves.toBeUndefined()
+    request.resolve(moved)
+    await expect(first).resolves.toEqual(moved)
+    expect(mocks.moveNote).toHaveBeenCalledWith(1, input)
+    expect(store.byId(1)).toMatchObject({ folder_id: 1, position: 1 })
+    expect(store.activeDetail).toMatchObject({ folder_id: 1, position: 1 })
+    expect(store.mutationPendingIds.has('note:move:1')).toBe(false)
+
+    store.activeDetail = null
+    mocks.moveNote.mockResolvedValueOnce([
+      { ...at(copyMarkdownNoteFixtures(), 0), folder_id: null, position: 0 },
+    ])
+    await store.moveNote(1, { folder_id: null, ordered_ids: [1, 3] })
+    expect(store.byId(1)?.folder_id).toBeNull()
+    expect(store.activeDetail).toBeNull()
+    mocks.moveNote.mockRejectedValueOnce(apiError('移动失败'))
+    await expect(store.moveNote(1, { ordered_ids: [1] })).rejects.toMatchObject({
+      message: '移动失败',
+    })
+    expect(store.mutationPendingIds.has('note:move:1')).toBe(false)
+  })
+
+  it('移动文件夹更新同级实体、防重并在失败后释放锁', async () => {
+    const store = useNotesStore()
+    await store.fetchFolders()
+    const moved = [{ ...at(folderFixtures, 2), parent_id: 1, position: 1 }]
+    const request = deferred<Folder[]>()
+    mocks.moveFolder.mockReturnValueOnce(request.promise)
+    const input = { parent_id: 1, ordered_ids: [2, 3] }
+    const first = store.moveFolder(3, input)
+    await expect(store.moveFolder(3, input)).resolves.toBeUndefined()
+    request.resolve(moved)
+    await expect(first).resolves.toEqual(moved)
+    expect(mocks.moveFolder).toHaveBeenCalledWith(3, input)
+    expect(store.folders.find((folder) => folder.id === 3)).toMatchObject({
+      parent_id: 1,
+      position: 1,
+    })
+    expect(store.mutationPendingIds.has('folder:move:3')).toBe(false)
+    mocks.moveFolder.mockRejectedValueOnce(apiError('移动文件夹失败'))
+    await expect(store.moveFolder(3, input)).rejects.toMatchObject({
+      message: '移动文件夹失败',
+    })
+    expect(store.mutationPendingIds.has('folder:move:3')).toBe(false)
   })
 
   it('文件夹增改删均接入接口、更新顺序并释放重复提交锁', async () => {

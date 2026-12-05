@@ -8,9 +8,13 @@ import { DESKTOP_VIEWPORT } from './support'
 const USERNAME = 'note-e2e'
 const PASSWORD = 'note-e2e-pass'
 const NOTE_CREATE = '[data-test="note-create"]'
-const NOTE_TITLE = '[data-test="note-title"] input'
+// 标题是原生 input 本身（不是外层容器），因此不再向下追加 input 选择器。
+const NOTE_TITLE = '[data-test="note-title"]'
 const NOTE_EDITOR = '[data-test="note-markdown-editor"]'
 const NOTE_SAVE = '[data-test="note-save"]'
+const FOLDER_CREATE = '[data-test="folder-create"]'
+const FOLDER_NAME = '[data-test="folder-name"] input'
+const NOTES_TREE_ROOT = '[data-test="notes-tree-root"]'
 
 /** 通过真实登录接口建立会话，并等待路由守卫回到首页。 */
 async function login(page: Page): Promise<void> {
@@ -117,6 +121,178 @@ async function deleteActiveNote(page: Page, title: string): Promise<void> {
   await expect(noteListItem(page, title)).toHaveCount(0)
 }
 
+/** 按唯一名称定位文件夹行内的选择按钮，不依赖会随数据库变化的后端主键。 */
+function folderSelect(page: Page, name: string): Locator {
+  return page.locator('[data-test^="folder-select-"]').filter({ hasText: name })
+}
+
+/**
+ * 根容器下的直系笔记节点。
+ *
+ * `has` 会匹配任意后代，因此必须排除 `data-node-type="folder"` 的节点：
+ * 文件夹节点内部嵌套着子容器，否则会把已移入文件夹的笔记也算进来。
+ */
+function rootNodes(page: Page): Locator {
+  return page.locator(`${NOTES_TREE_ROOT} > .notes-tree-node[data-node-type="note"]`)
+}
+
+/** 新建唯一命名的根级文件夹，返回后端真实主键（用于拼装子容器与菜单选择器）。 */
+async function createFolder(page: Page, name: string): Promise<number> {
+  await page.locator(FOLDER_CREATE).click()
+  await page.locator(FOLDER_NAME).fill(name)
+
+  const createResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname === '/api/folders/',
+  )
+  await page.getByRole('button', { name: '保存文件夹', exact: true }).click()
+  expect((await createResponse).ok()).toBe(true)
+
+  await expect(page.getByText('文件夹已创建。', { exact: true })).toBeVisible()
+  const select = folderSelect(page, name)
+  await expect(select).toBeVisible()
+  // 等弹窗关闭动画结束，避免遮罩拦截随后点击新建笔记按钮。
+  await expect(page.locator(FOLDER_NAME)).toHaveCount(0)
+
+  const testId = (await select.getAttribute('data-test')) ?? ''
+  const id = Number(testId.replace('folder-select-', ''))
+  expect(Number.isInteger(id) && id > 0).toBe(true)
+  return id
+}
+
+/**
+ * 用真实鼠标 + 合成 HTML5 拖拽事件把笔记拖入目标容器。
+ *
+ * 项目里的 Sortable 走原生 HTML5 拖拽（未开启 forceFallback），而 Playwright 的
+ * `dragTo` 会拦截拖拽、Sortable 因此收不到 dragstart，纯鼠标序列也不会产生原生
+ * 拖拽。这里先按住拖拽手柄让 Sortable 准备拖动项，再按原生顺序派发
+ * dragstart → dragover → drop。
+ */
+async function dragNoteInto(page: Page, title: string, container: Locator): Promise<void> {
+  const node = page.locator('.notes-tree-node').filter({ has: noteListItem(page, title) })
+  const handle = node.locator('.notes-tree-drag-handle')
+  await expect(handle).toHaveCount(1)
+
+  const source = await handle.boundingBox()
+  const target = await container.boundingBox()
+  expect(source).not.toBeNull()
+  expect(target).not.toBeNull()
+  if (source === null || target === null) {
+    return
+  }
+
+  const targetTestId = await container.getAttribute('data-test')
+  expect(targetTestId).not.toBeNull()
+  if (targetTestId === null) {
+    return
+  }
+
+  const startX = source.x + source.width / 2
+  const startY = source.y + source.height / 2
+  const endX = target.x + target.width / 2
+  const endY = target.y + target.height / 2
+
+  await page.mouse.move(startX, startY)
+  await page.mouse.down()
+  // 等 Sortable 完成 _onTapStart 的拖拽准备，再派发原生拖拽事件。
+  await page.waitForTimeout(150)
+  try {
+    const outcome = await page.evaluate(
+      async ({ noteTitle, listTestId, fromX, fromY, toX, toY }) => {
+        const sleep = async (ms: number): Promise<void> =>
+          new Promise((resolve) => setTimeout(resolve, ms))
+        const item = [
+          ...document.querySelectorAll<HTMLElement>('[data-test^="note-select-"]'),
+        ].find((element) => element.textContent.includes(noteTitle))
+        const node = item?.closest<HTMLElement>('.notes-tree-node') ?? null
+        const list = document.querySelector<HTMLElement>(`[data-test="${listTestId}"]`)
+        if (item === undefined) {
+          return 'no-item'
+        }
+        if (node === null) {
+          return 'no-node'
+        }
+        if (list === null) {
+          return 'no-list'
+        }
+        const base = { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }
+        node.dispatchEvent(new DragEvent('dragstart', { ...base, clientX: fromX, clientY: fromY }))
+        // Sortable 在下一帧才把拖动项标记为激活，等待后再派发 dragover。
+        await sleep(150)
+        for (let step = 1; step <= 4; step += 1) {
+          list.dispatchEvent(
+            new DragEvent('dragover', { ...base, clientX: toX, clientY: toY + step }),
+          )
+          await sleep(30)
+        }
+        list.dispatchEvent(new DragEvent('drop', { ...base, clientX: toX, clientY: toY }))
+        await sleep(150)
+        return 'dispatched'
+      },
+      {
+        noteTitle: title,
+        listTestId: targetTestId,
+        fromX: startX,
+        fromY: startY,
+        toX: endX,
+        toY: endY,
+      },
+    )
+    expect(outcome).toBe('dispatched')
+  } finally {
+    await page.mouse.up()
+  }
+}
+
+/** 刷新页面并等到笔记列表真正加载完成，避免拿未渲染的树判断数据是否存在。 */
+async function reloadNotes(page: Page): Promise<void> {
+  const listResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'GET' && new URL(response.url()).pathname === '/api/notes/',
+  )
+  await page.reload()
+  expect((await listResponse).ok()).toBe(true)
+  await expect(page.locator(NOTES_TREE_ROOT)).toBeVisible()
+}
+
+/** 清理阶段删除笔记：先确认它确实存在于树中，避免断言失败后二次抛错掩盖原始错误。 */
+async function deleteNoteIfPresent(page: Page, title: string): Promise<void> {
+  if ((await noteListItem(page, title).count()) === 0) {
+    return
+  }
+  await noteListItem(page, title).first().click()
+  await expect(page.locator(NOTE_TITLE)).toHaveValue(title)
+  await deleteActiveNote(page, title)
+}
+
+/** 清理阶段删除文件夹：走更多菜单 → 删除项 → 确认按钮的真实流程。 */
+async function deleteFolderIfPresent(page: Page, name: string): Promise<void> {
+  const select = folderSelect(page, name)
+  if ((await select.count()) === 0) {
+    return
+  }
+  const node = page.locator('.notes-tree-node').filter({ has: select.first() })
+  await node.locator('[data-test^="folder-actions-"]').first().click()
+
+  const deleteItem = page.locator('[data-test^="folder-delete-"]:visible').first()
+  await expect(deleteItem).toBeVisible()
+  await deleteItem.click()
+
+  const confirm = page.locator('[data-test="folder-delete-confirm"]')
+  await expect(confirm).toBeVisible()
+  const deleteResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'DELETE' &&
+      /^\/api\/folders\/\d+\/$/.test(new URL(response.url()).pathname),
+  )
+  await confirm.click()
+  expect((await deleteResponse).ok()).toBe(true)
+
+  await expect(page.getByText('文件夹已删除，原有内容已保留。', { exact: true })).toBeVisible()
+  await expect(folderSelect(page, name)).toHaveCount(0)
+}
+
 test.beforeEach(async ({ browserName }) => {
   await epic('笔记')
   await feature('e2e/notes')
@@ -210,5 +386,50 @@ test.describe('笔记', () => {
     await createNote(page, title, 'Note to remove')
 
     await deleteActiveNote(page, title)
+  })
+
+  test('把根目录笔记拖入文件夹后刷新仍在文件夹内', async ({ page }) => {
+    await loginAndOpenNotes(page)
+    const folderName = uniqueTitle('文件夹')
+    const noteTitle = uniqueTitle('拖拽')
+
+    try {
+      const folderId = await createFolder(page, folderName)
+      const container = page.locator(`[data-test="notes-tree-folder-${String(folderId)}"]`)
+      await expect(container).toBeVisible()
+
+      await createNote(page, noteTitle, '拖入文件夹的笔记')
+      // 新建后属于根目录：根容器的直系节点里能找到这篇笔记。
+      await expect(rootNodes(page).filter({ has: noteListItem(page, noteTitle) })).toHaveCount(1)
+
+      const moveResponse = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          /^\/api\/notes\/\d+\/move\/$/.test(new URL(response.url()).pathname),
+      )
+      await dragNoteInto(page, noteTitle, container)
+      const response = await moveResponse
+      expect(response.ok()).toBe(true)
+      const body: unknown = response.request().postDataJSON()
+      expect(body).toMatchObject({ folder_id: folderId })
+
+      await expect(page.getByText('位置与顺序已保存。', { exact: true })).toBeVisible()
+      // 落点校验：笔记已离开根容器的直系节点，且嵌套在该文件夹的子容器中。
+      await expect(container.filter({ has: noteListItem(page, noteTitle) })).toHaveCount(1)
+      await expect(rootNodes(page).filter({ has: noteListItem(page, noteTitle) })).toHaveCount(0)
+
+      // 刷新后重新拉取列表，位置仍在文件夹内说明已持久化到后端。
+      await page.reload()
+      const reloaded = page.locator(`[data-test="notes-tree-folder-${String(folderId)}"]`)
+      await expect(reloaded.filter({ has: noteListItem(page, noteTitle) })).toHaveCount(1)
+      await expect(rootNodes(page).filter({ has: noteListItem(page, noteTitle) })).toHaveCount(0)
+    } finally {
+      // 断言失败时也尽量还原真实数据库：先刷新拿到服务端状态，再依次删除笔记与文件夹。
+      if (!page.isClosed()) {
+        await reloadNotes(page)
+        await deleteNoteIfPresent(page, noteTitle).catch(() => undefined)
+        await deleteFolderIfPresent(page, folderName).catch(() => undefined)
+      }
+    }
   })
 })

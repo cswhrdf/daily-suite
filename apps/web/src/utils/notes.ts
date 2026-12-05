@@ -1,4 +1,5 @@
 import type { Folder } from '@/api/folders'
+import type { Note } from '@/api/notes'
 
 export interface FolderTreeNode extends Folder {
   children: FolderTreeNode[]
@@ -7,6 +8,23 @@ export interface FolderTreeNode extends Folder {
 export interface FlatFolderNode {
   folder: FolderTreeNode
   depth: number
+}
+
+export type NotesTreeEntry =
+  | {
+      key: string
+      type: 'folder'
+      id: number
+      folder: FolderTreeNode
+      folderEntries: NotesTreeEntry[]
+    }
+  | { key: string; type: 'note'; id: number; note: Note }
+
+export interface NotesTreeMove {
+  type: NotesTreeEntry['type']
+  id: number
+  parentId: number | null
+  orderedIds: number[]
 }
 
 function byPosition(left: Folder, right: Folder): number {

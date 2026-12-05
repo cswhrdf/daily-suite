@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 
 import allure
 import pytest
-from freezegun import freeze_time
 
 from toolkit.models.note import NOTE_UNTITLED, Note
 
@@ -26,9 +25,15 @@ def create_note(
     *,
     title: str = "周报",
     content_md: str = "# 标题",
+    position: int = 0,
 ) -> Note:
     """直接经 ORM 建一条笔记，供需要预置数据的用例复用。"""
-    return Note.objects.create(owner=owner, title=title, content_md=content_md)
+    return Note.objects.create(
+        owner=owner,
+        title=title,
+        content_md=content_md,
+        position=position,
+    )
 
 
 @pytest.mark.django_db
@@ -51,18 +56,17 @@ def test_defaults(auth_user: User) -> None:
 
     assert note.content_text == ""
     assert note.folder is None
+    assert note.position == 0
     assert note.owner == auth_user
 
 
-def test_meta_orders_by_updated_at_desc() -> None:
-    assert list(Note._meta.ordering or ()) == ["-updated_at"]  # noqa: SLF001 - 断言模型声明的默认排序
+def test_meta_orders_by_position() -> None:
+    assert list(Note._meta.ordering or ()) == ["position"]  # noqa: SLF001 - 断言模型声明的默认排序
 
 
 @pytest.mark.django_db
-def test_list_is_sorted_by_updated_at_desc(auth_user: User) -> None:
-    with freeze_time("2026-01-01T10:00:00Z"):
-        older = create_note(auth_user, title="旧笔记")
-    with freeze_time("2026-01-02T10:00:00Z"):
-        newer = create_note(auth_user, title="新笔记")
+def test_list_is_sorted_by_position(auth_user: User) -> None:
+    second = create_note(auth_user, title="第二", position=1)
+    first = create_note(auth_user, title="第一", position=0)
 
-    assert list(Note.objects.all()) == [newer, older]
+    assert list(Note.objects.all()) == [first, second]

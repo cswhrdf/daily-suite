@@ -89,7 +89,12 @@ def create_folder(owner: User, *, name: str = "文件夹") -> Folder:
 
 def create_note(owner: User, *, title: str = "笔记") -> Note:
     """直接经 ORM 建一条笔记。"""
-    return Note.objects.create(owner=owner, title=title, content_md="# 内容")
+    return Note.objects.create(
+        owner=owner,
+        title=title,
+        content_md="# 内容",
+        position=0,
+    )
 
 
 def create_other_user(username: str = "stranger") -> User:

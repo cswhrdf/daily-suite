@@ -24,7 +24,17 @@ export type NoteInput = Required<Pick<NoteSchema, 'title' | 'content_md'>> &
 
 export type NotePatch = Partial<NoteInput>
 
-export type NoteOrdering = 'title' | '-title' | 'updated_at' | '-updated_at'
+export type NoteMoveInput = components['schemas']['NoteMove']
+
+export type NoteOrdering =
+  | 'position'
+  | '-position'
+  | 'title'
+  | '-title'
+  | 'created_at'
+  | '-created_at'
+  | 'updated_at'
+  | '-updated_at'
 
 type NoteListParams = NonNullable<operations['notes_list']['parameters']['query']>
 
@@ -112,6 +122,16 @@ export async function create(input: NoteInput): Promise<Note> {
 export async function update(id: Note['id'], input: NotePatch): Promise<NoteDetail> {
   try {
     const { data } = await http.patch<NoteDetail>(`/notes/${String(id)}/`, input)
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 移动笔记并提交目标文件夹的完整顺序，返回服务端重排后的目标组。 */
+export async function move(id: Note['id'], input: NoteMoveInput): Promise<Note[]> {
+  try {
+    const { data } = await http.post<Note[]>(`/notes/${String(id)}/move/`, input)
     return data
   } catch (error: unknown) {
     throw toApiError(error)

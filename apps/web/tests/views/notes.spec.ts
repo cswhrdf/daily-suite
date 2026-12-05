@@ -1,13 +1,14 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { defineComponent } from 'vue'
+import { computed, defineComponent } from 'vue'
 import { VSelect, VTextField } from 'vuetify/components'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
-import type { Note, NotePage, NoteQuery } from '@/api/notes'
+import type { Note, NoteQuery } from '@/api/notes'
 import NoteEditor from '@/components/notes/NoteEditor.vue'
+import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import router from '@/router'
 import { useNotesStore } from '@/stores/notes'
@@ -28,34 +29,43 @@ beforeEach(() => {
   void allure.severity('normal')
 })
 
+const display = vi.hoisted(() => ({ smAndDown: false }))
+vi.mock('vuetify', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vuetify')>()
+  return { ...actual, useDisplay: () => ({ smAndDown: display.smAndDown }) }
+})
+
 const mocks = vi.hoisted(() => ({
   listPage: vi.fn(),
-  listNext: vi.fn(),
   get: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  moveNote: vi.fn(),
   remove: vi.fn(),
   listFolders: vi.fn(),
   createFolder: vi.fn(),
   updateFolder: vi.fn(),
+  moveFolder: vi.fn(),
   removeFolder: vi.fn(),
   listDefinitions: vi.fn(),
   listConfigs: vi.fn(),
   updateConfigs: vi.fn(),
+  runCommand: vi.fn(),
 }))
 
 vi.mock('@/api/notes', () => ({
-  listPage: mocks.listPage,
-  listNext: mocks.listNext,
+  list: mocks.listPage,
   get: mocks.get,
   create: mocks.create,
   update: mocks.update,
+  move: mocks.moveNote,
   remove: mocks.remove,
 }))
 vi.mock('@/api/folders', () => ({
   list: mocks.listFolders,
   create: mocks.createFolder,
   update: mocks.updateFolder,
+  move: mocks.moveFolder,
   remove: mocks.removeFolder,
 }))
 vi.mock('@/api/plugins', async (importOriginal) => {
@@ -72,11 +82,16 @@ const NoteEditorStub = defineComponent({
   name: 'NoteEditor',
   props: {
     content: { type: String, required: true },
+    disabled: { type: Boolean, default: false },
     pluginKeys: { type: Array, default: () => [] },
   },
   emits: ['save', 'update:content'],
   setup(props, { expose }) {
-    expose({ getMarkdown: () => props.content })
+    expose({
+      getMarkdown: () => props.content,
+      isReady: computed(() => !props.disabled),
+      runCommand: mocks.runCommand,
+    })
   },
   template: '<div data-test="note-editor-stub" />',
 })
@@ -99,8 +114,8 @@ function apiError(message: string): ApiError {
   return new ApiError('network', 'apiErrors.network', message, null)
 }
 
-function notePage(results: Note[], next: string | null = null): NotePage {
-  return { count: results.length, next, previous: null, results }
+function notePage(results: Note[]): Note[] {
+  return results
 }
 
 function foldersCopy(): Folder[] {
@@ -138,6 +153,14 @@ async function fillField(wrapper: VueWrapper, testId: string, value: string): Pr
   await field(wrapper, testId).find('input').setValue(value)
 }
 
+function noteTitleValue(wrapper: VueWrapper): string {
+  return (wrapper.get('input[data-test="note-title"]').element as HTMLInputElement).value
+}
+
+async function fillNoteTitle(wrapper: VueWrapper, value: string): Promise<void> {
+  await wrapper.get('input[data-test="note-title"]').setValue(value)
+}
+
 function select(wrapper: VueWrapper, testId: string): VueWrapper<VSelect> {
   const component = wrapper
     .findAllComponents(VSelect)
@@ -166,7 +189,18 @@ async function clickDocument(testId: string): Promise<void> {
   await flushPromises()
 }
 
+async function clickFolderAction(
+  wrapper: VueWrapper,
+  action: 'folder-delete' | 'folder-edit' | 'folder-plugins',
+  id: number,
+): Promise<void> {
+  await wrapper.get(`[data-test="folder-actions-${String(id)}"]`).trigger('click')
+  await flushPromises()
+  await clickDocument(`${action}-${String(id)}`)
+}
+
 beforeEach(() => {
+  display.smAndDown = false
   Object.values(mocks).forEach((mock) => mock.mockReset())
   mocks.listPage.mockImplementation((query?: NoteQuery) => {
     const search = query?.search?.toLocaleLowerCase() ?? ''
@@ -195,7 +229,7 @@ afterEach(() => {
 })
 
 describe('NotesView', () => {
-  it('注册受保护导航路由，渲染三栏并打开带插件解析结果的详情', async () => {
+  it('注册受保护导航路由，渲染合并树并打开带插件解析结果的详情', async () => {
     const { wrapper, store } = await mountView()
     const route = router.options.routes
       .find((item) => item.path === '/')
@@ -211,13 +245,65 @@ describe('NotesView', () => {
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()
     expect(mocks.get).toHaveBeenCalledWith(1)
-    expect(field(wrapper, 'note-title').props('modelValue')).toBe('项目决策记录')
-    expect(select(wrapper, 'note-folder').props('modelValue')).toBe(2)
+    expect(noteTitleValue(wrapper)).toBe('项目决策记录')
+    expect(wrapper.find('[data-test="note-folder"]').exists()).toBe(false)
     expect(store.activeDetail?.resolved_plugins).toEqual({
       math_katex: false,
       mermaid: false,
       html_style: false,
     })
+    wrapper.unmount()
+  })
+
+  it('顶栏格式工具透传全部命令，并随删除操作禁用', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    const toolbar = wrapper.get('.notes-editor-topbar .notes-editor-toolbar')
+    expect(toolbar.attributes('role')).toBe('toolbar')
+    const commands = [
+      'bold',
+      'italic',
+      'heading',
+      'bulletList',
+      'orderedList',
+      'blockquote',
+      'codeBlock',
+      'undo',
+      'redo',
+    ]
+    for (const command of commands) {
+      await wrapper.get(`[data-test="note-toolbar-${command}"]`).trigger('click')
+    }
+    expect(mocks.runCommand.mock.calls).toEqual(commands.map((command) => [command]))
+
+    await wrapper.get('[data-test="note-delete"]').trigger('click')
+    const deletion = deferred<unknown>()
+    mocks.remove.mockReturnValueOnce(deletion.promise)
+    await clickDocument('note-delete-confirm')
+    expect(wrapper.get('[data-test="note-toolbar-bold"]').attributes('disabled')).toBeDefined()
+    deletion.reject(apiError('删除失败'))
+    await flushPromises()
+    expect(wrapper.get('[data-test="note-toolbar-bold"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.find('[data-test="note-editor-stub"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('移动端隐藏历史命令并保留插件、删除与保存操作', async () => {
+    display.smAndDown = true
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
+    await clickDocument('note-select-1')
+    await flushPromises()
+
+    expect(wrapper.findAll('.notes-editor-toolbar button')).toHaveLength(7)
+    expect(wrapper.find('[data-test="note-toolbar-undo"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="note-toolbar-redo"]').exists()).toBe(false)
+    for (const testId of ['note-plugins-open', 'note-delete', 'note-save']) {
+      const button = wrapper.get(`[data-test="${testId}"]`)
+      expect(button.isVisible()).toBe(true)
+      expect(button.attributes('disabled')).toBeUndefined()
+    }
     wrapper.unmount()
   })
 
@@ -244,8 +330,7 @@ describe('NotesView', () => {
       pluginConfigFixture('mermaid', 'folder', 1, 'enabled'),
     ])
     const { wrapper } = await mountView()
-    await wrapper.get('[data-test="folder-plugins-1"]').trigger('click')
-    await flushPromises()
+    await clickFolderAction(wrapper, 'folder-plugins', 1)
 
     expect(mocks.listConfigs).toHaveBeenCalledWith({ scope_type: 'folder', scope_id: 1 })
     expect(select(wrapper, 'plugin-state-folder-mermaid').props('modelValue')).toBe('enabled')
@@ -282,7 +367,7 @@ describe('NotesView', () => {
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()
     expect(wrapper.findComponent(NoteEditor).props('pluginKeys')).toEqual(['math_katex', 'mermaid'])
-    await fillField(wrapper, 'note-title', '尚未保存的标题')
+    await fillNoteTitle(wrapper, '尚未保存的标题')
 
     await wrapper.get('[data-test="note-plugins-open"]').trigger('click')
     await flushPromises()
@@ -312,37 +397,35 @@ describe('NotesView', () => {
     })
     expect(mocks.get).toHaveBeenCalledTimes(2)
     expect(wrapper.findComponent(NoteEditor).props('pluginKeys')).toEqual(['html_style', 'mermaid'])
-    expect(field(wrapper, 'note-title').props('modelValue')).toBe('尚未保存的标题')
+    expect(noteTitleValue(wrapper)).toBe('尚未保存的标题')
     expect(wrapper.find('[data-test="plugin-config-save-note"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('文件夹与搜索下推查询，重复选择不请求，续页按钮读取游标', async () => {
-    const { wrapper, store } = await mountView()
-    await wrapper.get('[data-test="folder-select-1"]').trigger('click')
-    await flushPromises()
-    expect(mocks.listPage).toHaveBeenLastCalledWith({ ordering: '-updated_at', folder: 1 })
-    expect(wrapper.find('[data-test="note-select-2"]').exists()).toBe(true)
+  it('合并树支持折叠、当前位置高亮与全量笔记本地搜索', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('[data-test="note-create-browser"]').exists()).toBe(true)
+    expect(wrapper.find('.notes-browser-toolbar h2').exists()).toBe(false)
+    await wrapper.get('[data-test="folder-toggle-1"]').trigger('click')
+    expect(wrapper.find('[data-test="folder-select-2"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="note-select-1"]').exists()).toBe(false)
+    await wrapper.get('[data-test="folder-toggle-1"]').trigger('click')
+    expect(wrapper.find('[data-test="folder-select-2"]').exists()).toBe(true)
+
     await wrapper.get('[data-test="folder-select-1"]').trigger('click')
-    expect(mocks.listPage).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('[data-test="note-select-2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="note-select-1"]').exists()).toBe(true)
+    expect(mocks.listPage).toHaveBeenCalledTimes(1)
 
     field(wrapper, 'notes-search').vm.$emit('update:modelValue', '会议')
     await flushPromises()
-    expect(mocks.listPage).toHaveBeenLastCalledWith({
-      ordering: '-updated_at',
-      folder: 1,
-      search: '会议',
-    })
-    store.pagination.next = '/notes/?page=2'
+    expect(mocks.listPage).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-test="note-select-2"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="note-select-1"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('搜索时暂不排序')
+    field(wrapper, 'notes-search').vm.$emit('update:modelValue', null)
     await flushPromises()
-    mocks.listNext.mockResolvedValueOnce(
-      notePage([{ ...at(copyMarkdownNoteFixtures(), 0), id: 4, folder_id: 1 }]),
-    )
-    const loadMore = wrapper.findAll('button').find((button) => button.text() === '加载更多')
-    await loadMore?.trigger('click')
-    await flushPromises()
-    expect(mocks.listNext).toHaveBeenCalledWith('/notes/?page=2')
+    expect(wrapper.find('[data-test="note-select-1"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -366,29 +449,30 @@ describe('NotesView', () => {
   })
 
   it('首次骨架、后台刷新进度与保留旧内容的内联错误均可恢复', async () => {
-    const initialNotes = deferred<NotePage>()
+    const initialNotes = deferred<Note[]>()
     const initialFolders = deferred<Folder[]>()
     mocks.listPage.mockReturnValueOnce(initialNotes.promise)
     mocks.listFolders.mockReturnValueOnce(initialFolders.promise)
-    const { wrapper } = await mountView()
-    expect(wrapper.findAllComponents({ name: 'VSkeletonLoader' }).length).toBeGreaterThanOrEqual(2)
+    const { wrapper, store } = await mountView()
+    expect(wrapper.findAllComponents({ name: 'VSkeletonLoader' }).length).toBeGreaterThanOrEqual(1)
     initialNotes.resolve(notePage(copyMarkdownNoteFixtures()))
     initialFolders.resolve(foldersCopy())
     await flushPromises()
     expect(wrapper.find('[data-test="note-select-1"]').exists()).toBe(true)
 
-    const refreshing = deferred<NotePage>()
+    const refreshing = deferred<Note[]>()
     mocks.listPage.mockReturnValueOnce(refreshing.promise)
-    field(wrapper, 'notes-search').vm.$emit('update:modelValue', '决策')
+    const refresh = store.fetchNotes()
     await flushPromises()
-    expect(wrapper.find('.notes-list-panel .v-progress-linear').exists()).toBe(true)
+    expect(wrapper.find('.notes-browser .v-progress-linear').exists()).toBe(true)
     expect(wrapper.find('[data-test="note-select-1"]').exists()).toBe(true)
     refreshing.reject(apiError('后台刷新失败'))
+    await expect(refresh).rejects.toMatchObject({ message: '后台刷新失败' })
     await flushPromises()
     expect(wrapper.text()).toContain('后台刷新失败')
     expect(wrapper.find('[data-test="note-select-1"]').exists()).toBe(true)
     const retry = wrapper
-      .findAll('.notes-list-panel .v-alert button')
+      .findAll('.notes-browser .v-alert button')
       .find((button) => button.text() === '重试')
     await retry?.trigger('click')
     await flushPromises()
@@ -396,17 +480,17 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('新建校验标题、携带 Markdown 与文件夹，成功后补取详情并拦截重复保存', async () => {
+  it('新建校验标题、携带 Markdown 与树中选中文件夹，成功后补取详情并拦截重复保存', async () => {
     const { wrapper, store } = await mountView()
+    await wrapper.get('[data-test="folder-select-1"]').trigger('click')
     await wrapper.get('[data-test="note-create"]').trigger('click')
     await wrapper.get('[data-test="note-save"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('请输入笔记标题。')
     expect(mocks.create).not.toHaveBeenCalled()
 
-    await fillField(wrapper, 'note-title', '  新笔记  ')
+    await fillNoteTitle(wrapper, '  新笔记  ')
     wrapper.findComponent(NoteEditor).vm.$emit('update:content', '# 新正文')
-    select(wrapper, 'note-folder').vm.$emit('update:modelValue', 1)
     await flushPromises()
     const created: Note = {
       ...at(copyMarkdownNoteFixtures(), 0),
@@ -436,7 +520,7 @@ describe('NotesView', () => {
       html_style: false,
     })
     expect(useSnackbarState().state.message).toBe('笔记已创建。')
-    expect(field(wrapper, 'note-title').props('modelValue')).toBe('新笔记')
+    expect(noteTitleValue(wrapper)).toBe('新笔记')
     wrapper.unmount()
   })
 
@@ -447,7 +531,7 @@ describe('NotesView', () => {
     await wrapper.get('[data-test="note-save"]').trigger('click')
     expect(mocks.update).not.toHaveBeenCalled()
 
-    await fillField(wrapper, 'note-title', '更新标题')
+    await fillNoteTitle(wrapper, '更新标题')
     wrapper.findComponent(NoteEditor).vm.$emit('update:content', '更新正文')
     const updated = {
       ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
@@ -465,12 +549,12 @@ describe('NotesView', () => {
     expect(useSnackbarState().state.message).toBe('笔记修改已保存。')
     expect(wrapper.text()).toContain('已保存')
 
-    await fillField(wrapper, 'note-title', '失败标题')
+    await fillNoteTitle(wrapper, '失败标题')
     mocks.update.mockRejectedValueOnce(apiError('保存失败'))
     await wrapper.get('[data-test="note-save"]').trigger('click')
     await flushPromises()
     expect(useSnackbarState().state.message).toContain('保存失败')
-    expect(field(wrapper, 'note-title').props('modelValue')).toBe('失败标题')
+    expect(noteTitleValue(wrapper)).toBe('失败标题')
     wrapper.unmount()
   })
 
@@ -485,17 +569,17 @@ describe('NotesView', () => {
       .find((button) => button.text() === '重试' && button.element.closest('.notes-editor-panel'))
     await retry?.trigger('click')
     await flushPromises()
-    expect(field(wrapper, 'note-title').props('modelValue')).toBe('项目决策记录')
+    expect(noteTitleValue(wrapper)).toBe('项目决策记录')
 
     await wrapper.get('[data-test="note-create"]').trigger('click')
-    await fillField(wrapper, 'note-title', '保留草稿')
+    await fillNoteTitle(wrapper, '保留草稿')
     const created = { ...at(copyMarkdownNoteFixtures(), 0), id: 4, title: '保留草稿' }
     mocks.create.mockResolvedValueOnce(created)
     mocks.get.mockRejectedValueOnce(apiError('后台详情失败'))
     await wrapper.get('[data-test="note-save"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('后台详情失败')
-    expect(field(wrapper, 'note-title').props('modelValue')).toBe('保留草稿')
+    expect(noteTitleValue(wrapper)).toBe('保留草稿')
     wrapper.unmount()
   })
 
@@ -516,7 +600,7 @@ describe('NotesView', () => {
     expect(mocks.createFolder).toHaveBeenCalledWith({ name: '归档', parent_id: null })
     expect(useSnackbarState().state.message).toBe('文件夹已创建。')
 
-    await wrapper.get('[data-test="folder-edit-1"]').trigger('click')
+    await clickFolderAction(wrapper, 'folder-edit', 1)
     select(wrapper, 'folder-parent').vm.$emit('update:modelValue', 2)
     await flushPromises()
     expect(document.querySelector('[data-test="folder-cycle-warning"]')?.textContent).toContain(
@@ -541,7 +625,7 @@ describe('NotesView', () => {
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()
     mocks.removeFolder.mockResolvedValueOnce(undefined)
-    await wrapper.get('[data-test="folder-delete-2"]').trigger('click')
+    await clickFolderAction(wrapper, 'folder-delete', 2)
     await clickDocument('folder-delete-confirm')
     expect(mocks.removeFolder).toHaveBeenCalledWith(2)
     expect(store.filters.folder).toBe(1)
@@ -549,7 +633,7 @@ describe('NotesView', () => {
     expect(useSnackbarState().state.message).toBe('文件夹已删除，原有内容已保留。')
 
     mocks.removeFolder.mockRejectedValueOnce(apiError('文件夹删除失败'))
-    await wrapper.get('[data-test="folder-delete-1"]').trigger('click')
+    await clickFolderAction(wrapper, 'folder-delete', 1)
     await clickDocument('folder-delete-confirm')
     expect(useSnackbarState().state.message).toContain('文件夹删除失败')
     expect(store.folders.some((folder) => folder.id === 1)).toBe(true)
@@ -574,11 +658,84 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
+  it('拖拽移动当前笔记后同步位置与保存基线，同时保留标题未保存状态', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await fillNoteTitle(wrapper, '尚未保存的标题')
+    const moved = { ...at(copyMarkdownNoteFixtures(), 0), folder_id: null, position: 1 }
+    const request = deferred<Note[]>()
+    mocks.moveNote.mockReturnValueOnce(request.promise)
+    wrapper.findComponent(NotesTreeLevel).vm.$emit('move', {
+      type: 'note',
+      id: 1,
+      parentId: null,
+      orderedIds: [3, 1],
+    })
+    wrapper.findComponent(NotesTreeLevel).vm.$emit('move', {
+      type: 'note',
+      id: 1,
+      parentId: null,
+      orderedIds: [3, 1],
+    })
+    request.resolve([{ ...at(copyMarkdownNoteFixtures(), 2), position: 0 }, moved])
+    await flushPromises()
+
+    expect(mocks.moveNote).toHaveBeenCalledTimes(1)
+    expect(mocks.moveNote).toHaveBeenCalledWith(1, {
+      folder_id: null,
+      ordered_ids: [3, 1],
+    })
+    expect(noteTitleValue(wrapper)).toBe('尚未保存的标题')
+    expect(wrapper.text()).toContain('有未保存修改')
+    expect(useSnackbarState().state.message).toBe('位置与顺序已保存。')
+    wrapper.unmount()
+  })
+
+  it('文件夹拖拽调用同级排序，防环与接口失败均显示回滚提示', async () => {
+    const { wrapper } = await mountView()
+    wrapper.findComponent(NotesTreeLevel).vm.$emit('move', {
+      type: 'folder',
+      id: 1,
+      parentId: 2,
+      orderedIds: [1],
+    })
+    await flushPromises()
+    expect(mocks.moveFolder).not.toHaveBeenCalled()
+    expect(useSnackbarState().state.message).toContain('不能将文件夹移动到自身')
+
+    const moved = { ...at(folderFixtures, 2), parent_id: 1, position: 1 }
+    mocks.moveFolder.mockResolvedValueOnce([moved])
+    wrapper.findComponent(NotesTreeLevel).vm.$emit('move', {
+      type: 'folder',
+      id: 3,
+      parentId: 1,
+      orderedIds: [2, 3],
+    })
+    await flushPromises()
+    expect(mocks.moveFolder).toHaveBeenCalledWith(3, {
+      parent_id: 1,
+      ordered_ids: [2, 3],
+    })
+
+    mocks.moveNote.mockRejectedValueOnce(apiError('拖拽保存失败'))
+    wrapper.findComponent(NotesTreeLevel).vm.$emit('move', {
+      type: 'note',
+      id: 3,
+      parentId: 1,
+      orderedIds: [2, 3],
+    })
+    await flushPromises()
+    expect(useSnackbarState().state.message).toContain('拖拽保存失败')
+    wrapper.unmount()
+  })
+
   it('真空态与筛选空态分别提供新建和清除入口', async () => {
     mocks.listPage.mockResolvedValue(notePage([]))
+    mocks.listFolders.mockResolvedValue([])
     const { wrapper } = await mountView()
     expect(wrapper.text()).toContain('还没有笔记')
-    await wrapper.find('.notes-list-panel .app-empty-state .v-btn').trigger('click')
+    await wrapper.find('.notes-browser .app-empty-state .v-btn').trigger('click')
     expect(wrapper.find('[data-test="note-title"]').exists()).toBe(true)
 
     await fillField(wrapper, 'notes-search', '无结果')

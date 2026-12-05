@@ -7,12 +7,18 @@ import type { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
 import type { Note, NoteDetail, NoteInput } from '@/api/notes'
 import NoteEditor from '@/components/notes/NoteEditor.vue'
+import NotesBrowser from '@/components/notes/NotesBrowser.vue'
+import {
+  editorFormattingTools,
+  editorHistoryTools,
+  type ToolbarCommand,
+} from '@/components/notes/editorToolbar'
 import PluginConfigPanel from '@/components/plugins/PluginConfigPanel.vue'
 import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppInlineError from '@/components/shared/AppInlineError.vue'
-import { useInitialStates, useSafeExecute } from '@/composables/useInitialStates'
+import { useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
 import { isFolderParentInvalid } from '@/utils/notes'
@@ -23,11 +29,12 @@ interface FolderDraft {
   parentId: number | null
 }
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const { smAndDown } = useDisplay()
 const store = useNotesStore()
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
+const browserOpen = ref(false)
 const isCreating = ref(false)
 const hasDraft = ref(false)
 const createRevision = ref(0)
@@ -48,11 +55,8 @@ const folderDeleting = ref(false)
 const folderNameInput = ref<{ focus: () => void } | null>(null)
 const folderPluginTarget = ref<Folder | null>(null)
 const notePluginsOpen = ref(false)
+const editorRef = ref<InstanceType<typeof NoteEditor> | null>(null)
 
-const { error: initialError, loading: initialLoading } = useInitialStates(
-  () => store.listRequest,
-  () => store.visible.length > 0,
-)
 const folderDialogOpen = computed({
   get: () => folderDraft.value !== null,
   set: (open: boolean) => {
@@ -73,7 +77,6 @@ const folderParentItems = computed(() => [
     value: folder.id,
   })),
 ])
-const noteFolderItems = computed(() => folderParentItems.value)
 const enabledPluginKeys = computed(() =>
   Object.entries(store.activeDetail?.resolved_plugins ?? {})
     .filter(([, enabled]) => enabled)
@@ -86,6 +89,7 @@ const editorKey = computed(() => {
     : `note-${String(store.activeNoteId)}`
   return `${noteKey}-plugins-${enabledPluginKeys.value.join(',')}`
 })
+const editorReady = computed(() => Boolean(editorRef.value?.isReady))
 const dirty = computed(() => formSnapshot() !== savedSnapshot.value)
 const selectedNoteTitle = computed(() => {
   if (isCreating.value) {
@@ -93,22 +97,16 @@ const selectedNoteTitle = computed(() => {
   }
   return store.activeDetail?.title ?? store.byId(store.activeNoteId ?? -1)?.title ?? ''
 })
-const emptyTitle = computed(() =>
-  store.filters.search.trim() === '' && store.filters.folder === null
-    ? t('notes.list.emptyTitle')
-    : t('notes.list.filteredTitle'),
-)
-const emptyDescription = computed(() =>
-  store.filters.search.trim() === '' && store.filters.folder === null
-    ? t('notes.list.emptyDescription')
-    : t('notes.list.filteredDescription'),
-)
 
 watch(folderDialogOpen, (open) => {
   if (open) {
     void nextTick(() => folderNameInput.value?.focus())
   }
 })
+
+function runToolbarCommand(command: ToolbarCommand): void {
+  editorRef.value?.runCommand(command)
+}
 
 function formSnapshot(): string {
   return JSON.stringify({
@@ -135,43 +133,31 @@ function applyDetail(detail: NoteDetail): void {
   applyNote(detail)
 }
 
+function handleNoteMoved(note: Note): void {
+  if (isCreating.value || !hasDraft.value || store.activeNoteId !== note.id) {
+    return
+  }
+  draftFolderId.value = note.folder_id
+  // 只推进位置基线，标题与正文的未保存状态必须原样保留。
+  const baseline = JSON.parse(savedSnapshot.value) as {
+    title: string
+    content: string
+    folderId: number | null
+  }
+  savedSnapshot.value = JSON.stringify({ ...baseline, folderId: note.folder_id })
+}
+
 function showFailure(error: unknown): void {
   snackbar.rollback(t('notes.feedback.rollback', { message: (error as ApiError).message }))
-}
-
-async function loadNotes(): Promise<void> {
-  await execute(() => store.fetchNotes())
-}
-
-async function loadFolders(): Promise<void> {
-  await execute(() => store.fetchFolders())
-}
-
-async function loadMoreNotes(): Promise<void> {
-  await execute(() => store.loadMore())
 }
 
 async function loadInitial(): Promise<void> {
   await Promise.allSettled([store.fetchFolders(), store.fetchNotes()])
 }
 
-function selectFolder(id: number | null): void {
-  if (store.filters.folder === id) {
-    return
-  }
-  void execute(() => store.fetchNotes({ ...store.filters, folder: id }))
-}
-
-function updateSearch(search: string): void {
-  void execute(() => store.fetchNotes({ ...store.filters, search }))
-}
-
-function clearFilters(): void {
-  void execute(() => store.fetchNotes({ folder: null, search: '' }))
-}
-
 function startCreate(): void {
   store.clearDetail()
+  browserOpen.value = false
   notePluginsOpen.value = false
   isCreating.value = true
   createRevision.value += 1
@@ -185,6 +171,7 @@ function startCreate(): void {
 async function selectNote(id: number): Promise<void> {
   isCreating.value = false
   hasDraft.value = false
+  browserOpen.value = false
   notePluginsOpen.value = false
   const detail = await execute(() => store.fetchDetail(id))
   if (detail !== undefined) {
@@ -374,13 +361,6 @@ async function deleteFolder(): Promise<void> {
   }
 }
 
-function formatUpdatedAt(value: string): string {
-  return new Intl.DateTimeFormat(locale.value, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(value))
-}
-
 onMounted(() => {
   void loadInitial()
 })
@@ -389,277 +369,171 @@ onMounted(() => {
 <template>
   <section class="notes-view">
     <header class="notes-view-header">
-      <div>
-        <p class="notes-view-eyebrow">{{ t('notes.page.eyebrow') }}</p>
-        <h1 class="text-h4">{{ t('notes.page.title') }}</h1>
-        <p class="text-body-2 text-medium-emphasis">{{ t('notes.page.subtitle') }}</p>
+      <div class="notes-view-heading">
+        <v-icon aria-hidden="true" color="primary" icon="mdi-notebook-outline" />
+        <div>
+          <h1>{{ t('notes.page.title') }}</h1>
+          <p class="text-body-2 text-medium-emphasis">{{ t('notes.page.subtitle') }}</p>
+        </div>
       </div>
-      <v-btn color="primary" data-test="note-create" prepend-icon="mdi-plus" @click="startCreate">
-        {{ t('notes.page.new') }}
-      </v-btn>
+      <div class="notes-view-actions">
+        <v-btn
+          v-if="smAndDown"
+          :aria-label="t('notes.browser.open')"
+          data-test="notes-browser-open"
+          icon="mdi-menu"
+          variant="text"
+          @click="browserOpen = true"
+        />
+        <v-btn
+          color="primary"
+          data-test="note-create"
+          prepend-icon="mdi-plus"
+          size="small"
+          @click="startCreate"
+        >
+          {{ t('notes.page.new') }}
+        </v-btn>
+      </div>
     </header>
 
     <div class="notes-workspace">
-      <v-card class="notes-folders-panel" rounded="lg">
-        <v-card-title class="d-flex align-center ga-2">
-          <v-icon aria-hidden="true" icon="mdi-folder-outline" />
-          <span>{{ t('notes.folders.title') }}</span>
-          <v-spacer />
-          <v-btn
-            :aria-label="t('notes.folders.create')"
-            data-test="folder-create"
-            icon="mdi-folder-plus-outline"
-            size="small"
-            variant="text"
-            @click="openCreateFolder()"
-          />
-        </v-card-title>
-        <v-divider />
-        <v-card-text class="pa-2">
-          <app-inline-error
-            v-if="store.foldersRequest.error !== null"
-            class="mb-2"
-            density="compact"
-            :message="store.foldersRequest.error.message"
-            @retry="loadFolders"
-          />
-          <v-skeleton-loader
-            v-if="store.foldersRequest.status === 'loading'"
-            type="list-item-two-line@3"
-          />
-          <v-list v-else density="compact" nav role="group">
-            <v-list-item
-              :active="store.filters.folder === null"
-              color="primary"
-              data-test="folder-all"
-              prepend-icon="mdi-note-text-outline"
-              :title="t('notes.folders.all')"
-              @click="selectFolder(null)"
-            />
-            <v-list-item
-              v-for="{ folder, depth } in store.flatFolders"
-              :key="folder.id"
-              :active="store.filters.folder === folder.id"
-              color="primary"
-              :data-test="`folder-select-${folder.id}`"
-              prepend-icon="mdi-folder-outline"
-              :style="{ paddingInlineStart: `${String(16 + depth * 16)}px` }"
-              :title="folder.name"
-              @click="selectFolder(folder.id)"
-            >
-              <template #append>
-                <div class="notes-folder-actions">
-                  <v-btn
-                    :aria-label="t('notes.folders.createChild', { name: folder.name })"
-                    :data-test="`folder-create-child-${folder.id}`"
-                    icon="mdi-plus"
-                    size="x-small"
-                    variant="text"
-                    @click.stop="openCreateFolder(folder.id)"
-                  />
-                  <v-btn
-                    :aria-label="t('notes.folders.rename', { name: folder.name })"
-                    :data-test="`folder-edit-${folder.id}`"
-                    icon="mdi-pencil-outline"
-                    size="x-small"
-                    variant="text"
-                    @click.stop="openRenameFolder(folder)"
-                  />
-                  <v-btn
-                    :aria-label="t('notes.folders.plugins', { name: folder.name })"
-                    :data-test="`folder-plugins-${folder.id}`"
-                    icon="mdi-tune-variant"
-                    size="x-small"
-                    variant="text"
-                    @click.stop="folderPluginTarget = folder"
-                  />
-                  <v-btn
-                    :aria-label="t('notes.folders.delete', { name: folder.name })"
-                    :data-test="`folder-delete-${folder.id}`"
-                    icon="mdi-delete-outline"
-                    size="x-small"
-                    variant="text"
-                    @click.stop="folderDeleteTarget = folder"
-                  />
-                </div>
-              </template>
-            </v-list-item>
-          </v-list>
-          <p
-            v-if="store.foldersRequest.status === 'success' && store.folders.length === 0"
-            class="text-caption text-medium-emphasis px-3 py-2 mb-0"
-          >
-            {{ t('notes.folders.empty') }}
-          </p>
-        </v-card-text>
-      </v-card>
-
-      <v-card class="notes-list-panel" rounded="lg">
-        <v-card-title>{{ t('notes.list.title') }}</v-card-title>
-        <v-card-text class="pb-2">
-          <v-text-field
-            clearable
-            data-test="notes-search"
-            density="comfortable"
-            hide-details
-            :label="t('notes.list.search')"
-            :model-value="store.filters.search"
-            prepend-inner-icon="mdi-magnify"
-            @click:clear="clearFilters"
-            @update:model-value="updateSearch"
-          />
-        </v-card-text>
-        <v-progress-linear
-          v-if="store.listRequest.status === 'refreshing'"
-          :aria-label="t('state.loading')"
-          indeterminate
-        />
-        <app-inline-error
-          v-if="store.listRequest.error !== null && !initialError"
-          class="ma-2"
-          density="compact"
-          :message="store.listRequest.error.message"
-          @retry="loadNotes"
-        />
-        <app-error-state v-if="initialError" :message="initialError.message" @retry="loadNotes" />
-        <v-skeleton-loader v-else-if="initialLoading" type="list-item-two-line@5" />
-        <app-empty-state
-          v-else-if="store.listRequest.status === 'success' && store.visible.length === 0"
-          :description="emptyDescription"
-          icon="mdi-note-outline"
-          :title="emptyTitle"
-        >
-          <template #action>
-            <v-btn
-              v-if="store.filters.folder !== null || store.filters.search.trim() !== ''"
-              color="primary"
-              variant="outlined"
-              @click="clearFilters"
-            >
-              {{ t('notes.list.clear') }}
-            </v-btn>
-            <v-btn v-else color="primary" @click="startCreate">{{ t('notes.page.new') }}</v-btn>
-          </template>
-        </app-empty-state>
-        <v-list v-else class="py-0" lines="two" role="group">
-          <template v-for="note in store.visible" :key="note.id">
-            <v-list-item
-              :active="store.activeNoteId === note.id && !isCreating"
-              color="primary"
-              :data-test="`note-select-${note.id}`"
-              :subtitle="note.content_text || t('notes.list.noContent')"
-              :title="note.title"
-              @click="selectNote(note.id)"
-            >
-              <template #append>
-                <span class="text-caption text-medium-emphasis notes-list-date">
-                  {{ formatUpdatedAt(note.updated_at) }}
-                </span>
-              </template>
-            </v-list-item>
-            <v-divider />
-          </template>
-        </v-list>
-        <v-btn
-          v-if="store.pagination.next !== null"
-          block
-          :loading="store.loadingMore"
-          variant="text"
-          @click="loadMoreNotes"
-        >
-          {{ t('notes.list.loadMore') }}
-        </v-btn>
-      </v-card>
-
-      <v-card class="notes-editor-panel" rounded="lg">
+      <notes-browser
+        v-if="!smAndDown"
+        :creating="isCreating"
+        @create-folder="openCreateFolder"
+        @create-note="startCreate"
+        @delete-folder="folderDeleteTarget = $event"
+        @note-moved="handleNoteMoved"
+        @plugins-folder="folderPluginTarget = $event"
+        @rename-folder="openRenameFolder"
+        @select-note="selectNote"
+      />
+      <v-sheet class="notes-editor-panel" flat :rounded="smAndDown ? '0' : 'lg'">
         <template v-if="hasDraft">
-          <v-card-title class="d-flex flex-wrap align-center ga-2">
-            <span>{{ isCreating ? t('notes.editor.createTitle') : selectedNoteTitle }}</span>
-            <v-spacer />
-            <v-chip color="primary" size="small" variant="tonal">
-              {{ dirty ? t('notes.editor.unsaved') : t('notes.editor.saved') }}
-            </v-chip>
-            <v-btn
-              v-if="!isCreating && store.activeNoteId !== null"
-              :aria-label="t('notes.editor.plugins')"
-              data-test="note-plugins-open"
-              icon="mdi-tune-variant"
-              size="small"
-              variant="text"
-              @click="notePluginsOpen = true"
-            />
-          </v-card-title>
+          <div class="notes-editor-topbar">
+            <div
+              :aria-label="t('notes.editor.toolbar')"
+              class="notes-editor-toolbar"
+              role="toolbar"
+            >
+              <v-btn
+                v-for="tool in editorFormattingTools"
+                :key="tool.command"
+                :aria-label="t(tool.label)"
+                :data-test="`note-toolbar-${tool.command}`"
+                :disabled="!editorReady"
+                :icon="tool.icon"
+                size="small"
+                variant="text"
+                @click="runToolbarCommand(tool.command)"
+              />
+              <template v-if="!smAndDown">
+                <v-btn
+                  v-for="tool in editorHistoryTools"
+                  :key="tool.command"
+                  :aria-label="t(tool.label)"
+                  :data-test="`note-toolbar-${tool.command}`"
+                  :disabled="!editorReady"
+                  :icon="tool.icon"
+                  size="small"
+                  variant="text"
+                  @click="runToolbarCommand(tool.command)"
+                />
+              </template>
+            </div>
+            <v-spacer class="notes-editor-topbar-spacer" />
+            <div class="notes-editor-actions">
+              <v-chip :color="dirty ? 'warning' : 'success'" size="small" variant="tonal">
+                {{ dirty ? t('notes.editor.unsaved') : t('notes.editor.saved') }}
+              </v-chip>
+              <v-btn
+                v-if="!isCreating && store.activeNoteId !== null"
+                :aria-label="t('notes.editor.plugins')"
+                data-test="note-plugins-open"
+                icon="mdi-tune-variant"
+                size="small"
+                variant="text"
+                @click="notePluginsOpen = true"
+              />
+              <v-btn
+                v-if="!isCreating"
+                :aria-label="t('notes.editor.delete')"
+                color="error"
+                data-test="note-delete"
+                :disabled="saving"
+                icon="mdi-delete-outline"
+                size="small"
+                variant="text"
+                @click="noteDeleteOpen = true"
+              />
+              <v-btn
+                color="primary"
+                data-test="note-save"
+                :loading="saving"
+                prepend-icon="mdi-content-save-outline"
+                size="small"
+                @click="saveNote"
+              >
+                {{ t('notes.editor.save') }}
+              </v-btn>
+            </div>
+          </div>
           <v-divider />
-          <v-card-text>
+          <div class="notes-editor-scroll">
             <app-inline-error
               v-if="store.detailRequest.error !== null"
-              class="mb-4"
+              class="notes-document-error"
               density="compact"
               :message="store.detailRequest.error.message"
               @retry="retryDetail"
             />
-            <v-text-field
-              v-model="draftTitle"
-              class="mb-4"
-              data-test="note-title"
-              :error-messages="
-                attempted && draftTitle.trim() === '' ? [t('notes.editor.titleRequired')] : []
-              "
-              :label="t('notes.editor.titleField')"
-            />
-            <v-select
-              v-model="draftFolderId"
-              class="mb-4"
-              data-test="note-folder"
-              :items="noteFolderItems"
-              :label="t('notes.editor.folder')"
-            />
-            <note-editor
-              :key="editorKey"
-              v-model:content="draftContent"
-              :disabled="saving || deleting"
-              :plugin-keys="enabledPluginKeys"
-              @save="saveNote"
-            />
-          </v-card-text>
-          <v-card-actions class="px-4 pb-4">
-            <v-btn
-              v-if="!isCreating"
-              color="error"
-              data-test="note-delete"
-              :disabled="saving"
-              prepend-icon="mdi-delete-outline"
-              variant="text"
-              @click="noteDeleteOpen = true"
-            >
-              {{ t('notes.editor.delete') }}
-            </v-btn>
-            <v-spacer />
-            <v-btn
-              color="primary"
-              data-test="note-save"
-              :loading="saving"
-              prepend-icon="mdi-content-save-outline"
-              @click="saveNote"
-            >
-              {{ t('notes.editor.save') }}
-            </v-btn>
-          </v-card-actions>
+            <article class="notes-document">
+              <div class="notes-title-field">
+                <input
+                  v-model="draftTitle"
+                  :aria-describedby="
+                    attempted && draftTitle.trim() === '' ? 'note-title-error' : undefined
+                  "
+                  :aria-invalid="attempted && draftTitle.trim() === ''"
+                  :aria-label="t('notes.editor.titleField')"
+                  class="notes-title-input"
+                  data-test="note-title"
+                  :placeholder="t('notes.editor.titlePlaceholder')"
+                  type="text"
+                />
+                <p
+                  v-if="attempted && draftTitle.trim() === ''"
+                  id="note-title-error"
+                  class="notes-title-error"
+                  role="alert"
+                >
+                  {{ t('notes.editor.titleRequired') }}
+                </p>
+              </div>
+              <note-editor
+                :key="editorKey"
+                ref="editorRef"
+                v-model:content="draftContent"
+                :disabled="saving || deleting"
+                :plugin-keys="enabledPluginKeys"
+                @save="saveNote"
+              />
+            </article>
+          </div>
         </template>
-        <v-progress-circular
-          v-else-if="store.detailRequest.status === 'loading'"
-          :aria-label="t('state.loading')"
-          class="ma-8"
-          color="primary"
-          indeterminate
-        />
+        <div v-else-if="store.detailRequest.status === 'loading'" class="notes-editor-state">
+          <v-progress-circular :aria-label="t('state.loading')" color="primary" indeterminate />
+        </div>
         <app-error-state
           v-else-if="store.detailRequest.error !== null"
+          class="notes-editor-state"
           :message="store.detailRequest.error.message"
           @retry="retryDetail"
         />
         <app-empty-state
           v-else
+          class="notes-editor-state"
           :description="t('notes.editor.emptyDescription')"
           icon="mdi-note-edit-outline"
           :title="t('notes.editor.emptyTitle')"
@@ -668,8 +542,38 @@ onMounted(() => {
             <v-btn color="primary" @click="startCreate">{{ t('notes.page.new') }}</v-btn>
           </template>
         </app-empty-state>
-      </v-card>
+      </v-sheet>
     </div>
+
+    <v-dialog v-model="browserOpen" fullscreen>
+      <v-card class="notes-browser-dialog" rounded="0">
+        <v-card-title class="d-flex align-center ga-2">
+          <v-icon aria-hidden="true" icon="mdi-notebook-outline" />
+          <span>{{ t('notes.browser.title') }}</span>
+          <v-spacer />
+          <v-btn
+            :aria-label="t('notes.browser.close')"
+            data-test="notes-browser-close"
+            icon="mdi-close"
+            variant="text"
+            @click="browserOpen = false"
+          />
+        </v-card-title>
+        <v-divider />
+        <notes-browser
+          v-if="browserOpen"
+          class="notes-browser-mobile"
+          :creating="isCreating"
+          @create-folder="openCreateFolder"
+          @create-note="startCreate"
+          @delete-folder="folderDeleteTarget = $event"
+          @note-moved="handleNoteMoved"
+          @plugins-folder="folderPluginTarget = $event"
+          @rename-folder="openRenameFolder"
+          @select-note="selectNote"
+        />
+      </v-card>
+    </v-dialog>
 
     <v-dialog v-model="folderDialogOpen" max-width="520">
       <v-card rounded="lg">
@@ -799,81 +703,216 @@ onMounted(() => {
 .notes-view-header {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  align-items: flex-start;
+  gap: var(--v-style-spacing-4);
+  align-items: center;
   justify-content: space-between;
-  margin-bottom: 24px;
+  margin-bottom: var(--v-style-spacing-4);
+}
+
+.notes-view-heading {
+  display: flex;
+  gap: var(--v-style-spacing-3);
+  align-items: center;
+  min-width: 0;
 
   h1 {
-    font-weight: 750;
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1.3;
   }
 
-  p:last-child {
-    margin: 6px 0 0;
+  p {
+    margin: 2px 0 0;
   }
 }
 
-.notes-view-eyebrow {
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-size: 12px;
-  letter-spacing: 2px;
+.notes-view-actions {
+  display: flex;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
 }
 
 .notes-workspace {
   display: grid;
-  grid-template-columns: minmax(220px, 0.75fr) minmax(280px, 1fr) minmax(420px, 1.8fr);
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
+  height: calc(100dvh - 174px);
+  min-height: 580px;
+  overflow: hidden;
+  background: rgb(var(--v-theme-surface));
+  border: var(--v-style-border-subtle);
+  border-radius: var(--v-style-radius-lg);
 }
 
-.notes-folders-panel,
-.notes-list-panel,
 .notes-editor-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: rgb(var(--v-theme-surface));
+}
+
+.notes-editor-topbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: var(--v-style-spacing-1);
+  align-items: center;
+  min-height: 52px;
+  padding-inline: var(--v-style-spacing-4);
+}
+
+.notes-editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   min-width: 0;
 }
 
-.notes-folders-panel,
-.notes-list-panel {
-  max-height: calc(100vh - 220px);
+.notes-editor-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--v-style-spacing-1);
+  align-items: center;
+}
+
+.notes-editor-scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 
-.notes-folder-actions {
+.notes-document-error {
+  width: calc(100% - 48px);
+  max-width: 780px;
+  margin: var(--v-style-spacing-4) auto 0;
+}
+
+.notes-document {
+  width: calc(100% - 48px);
+  max-width: 780px;
+  margin-inline: auto;
+  padding-block: var(--v-style-spacing-8) 64px;
+}
+
+.notes-title-field {
+  margin-bottom: var(--v-style-spacing-3);
+}
+
+.notes-title-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 56px;
+  padding: 0;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: 38px;
+  font-weight: 720;
+  line-height: 1.25;
+  color: rgb(var(--v-theme-on-surface));
+  text-overflow: ellipsis;
+  background: transparent;
+  border: 0;
+  border-radius: var(--v-style-radius-sm);
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+
+  &:focus-visible {
+    outline-color: rgb(var(--v-theme-primary));
+  }
+
+  &[aria-invalid='true'] {
+    color: rgb(var(--v-theme-error));
+  }
+}
+
+.notes-title-error {
+  margin: var(--v-style-spacing-1) 0 0;
+  font-size: 12px;
+  color: rgb(var(--v-theme-error));
+}
+
+.notes-editor-state {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  width: 100%;
+  min-height: 320px;
+  margin: auto;
+  background: transparent;
+}
+
+.notes-browser-dialog {
   display: flex;
-  flex-shrink: 0;
-}
+  flex-direction: column;
+  height: 100%;
 
-.notes-list-date {
-  max-width: 96px;
-  text-align: right;
-}
-
-@media (width <= 1260px) {
-  .notes-workspace {
-    grid-template-columns: minmax(220px, 0.8fr) minmax(300px, 1.2fr);
-  }
-
-  .notes-editor-panel {
-    grid-column: 1 / -1;
+  .notes-browser-mobile {
+    flex: 1;
   }
 }
 
-@media (width <= 760px) {
+@media (width <= 1100px) {
   .notes-workspace {
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    overflow: visible;
   }
 
-  .notes-folders-panel,
-  .notes-list-panel {
-    max-height: none;
+  .notes-browser {
+    height: 360px;
+    border-bottom: var(--v-style-border-divider);
   }
 
   .notes-editor-panel {
-    grid-column: auto;
+    min-height: 620px;
+  }
+}
+
+@media (width <= 600px) {
+  .notes-view-heading {
+    p {
+      display: none;
+    }
   }
 
-  .notes-folder-actions {
-    flex-wrap: wrap;
+  .notes-workspace {
+    height: calc(100dvh - 184px);
+    min-height: 520px;
+    overflow: hidden;
+    border-inline: 0;
+    border-radius: var(--v-style-radius-none);
+  }
+
+  .notes-editor-topbar {
+    padding-block: var(--v-style-spacing-1);
+    padding-inline: var(--v-style-spacing-2);
+  }
+
+  .notes-editor-toolbar,
+  .notes-editor-actions {
+    flex-basis: 100%;
+  }
+
+  .notes-editor-actions {
+    justify-content: flex-end;
+  }
+
+  .notes-editor-topbar-spacer {
+    display: none;
+  }
+
+  .notes-document {
+    width: calc(100% - 32px);
+    padding-block: var(--v-style-spacing-6) var(--v-style-spacing-8);
+  }
+
+  .notes-document-error {
+    width: calc(100% - 32px);
+  }
+
+  .notes-title-input {
+    font-size: 30px;
   }
 }
 </style>

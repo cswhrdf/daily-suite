@@ -2,9 +2,10 @@
 import StarterKit from '@tiptap/starter-kit'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
 import { Markdown, type MarkdownStorage } from 'tiptap-markdown'
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import type { ToolbarCommand } from '@/components/notes/editorToolbar'
 import { PLUGIN_KEY_HTML_STYLE, resolveExtensions } from '@/components/notes/extensions'
 
 const props = withDefaults(
@@ -32,33 +33,7 @@ interface MarkdownReadableEditor {
   storage: unknown
 }
 
-type ToolbarCommand =
-  | 'bold'
-  | 'italic'
-  | 'heading'
-  | 'bulletList'
-  | 'orderedList'
-  | 'blockquote'
-  | 'codeBlock'
-  | 'undo'
-  | 'redo'
-
 const { t } = useI18n()
-const primaryTools = [
-  { command: 'bold', icon: 'mdi-format-bold', label: 'notes.editor.commands.bold' },
-  { command: 'italic', icon: 'mdi-format-italic', label: 'notes.editor.commands.italic' },
-  { command: 'heading', icon: 'mdi-format-header-2', label: 'notes.editor.commands.heading' },
-  {
-    command: 'bulletList',
-    icon: 'mdi-format-list-bulleted',
-    label: 'notes.editor.commands.bulletList',
-  },
-  {
-    command: 'orderedList',
-    icon: 'mdi-format-list-numbered',
-    label: 'notes.editor.commands.orderedList',
-  },
-] as const satisfies readonly { command: ToolbarCommand; icon: string; label: string }[]
 let syncingContent = false
 // 扩展组合由父组件以编辑器 key 固定到单次实例，切换插件时重建而不混入旧 schema。
 const enabledPlugins: ReadonlySet<string> = new Set(props.pluginKeys)
@@ -98,6 +73,7 @@ const editor = useEditor({
     }
   },
 })
+const isReady = computed(() => editor.value !== undefined && !props.disabled)
 
 function getEditorMarkdown(currentEditor: MarkdownReadableEditor): string {
   const storage = currentEditor.storage as { markdown: MarkdownStorage }
@@ -185,83 +161,25 @@ watch(
   },
 )
 
-defineExpose({ focus, getMarkdown, setContent })
+defineExpose({ focus, getMarkdown, isReady, runCommand, setContent })
 </script>
 
 <template>
   <div class="note-editor">
-    <div :aria-label="t('notes.editor.toolbar')" class="note-editor-toolbar" role="toolbar">
-      <v-btn
-        v-for="tool in primaryTools"
-        :key="tool.command"
-        :aria-label="t(tool.label)"
-        :disabled="disabled || editor === undefined"
-        :icon="tool.icon"
-        size="small"
-        variant="text"
-        @click="runCommand(tool.command)"
-      />
-      <v-btn
-        :aria-label="t('notes.editor.commands.blockquote')"
-        :disabled="disabled || editor === undefined"
-        icon="mdi-format-quote-close"
-        size="small"
-        variant="text"
-        @click="runCommand('blockquote')"
-      />
-      <v-btn
-        :aria-label="t('notes.editor.commands.codeBlock')"
-        :disabled="disabled || editor === undefined"
-        icon="mdi-code-tags"
-        size="small"
-        variant="text"
-        @click="runCommand('codeBlock')"
-      />
-      <v-spacer />
-      <v-btn
-        :aria-label="t('notes.editor.commands.undo')"
-        :disabled="disabled || editor === undefined"
-        icon="mdi-undo"
-        size="small"
-        variant="text"
-        @click="runCommand('undo')"
-      />
-      <v-btn
-        :aria-label="t('notes.editor.commands.redo')"
-        :disabled="disabled || editor === undefined"
-        icon="mdi-redo"
-        size="small"
-        variant="text"
-        @click="runCommand('redo')"
-      />
-    </div>
     <editor-content v-if="editor" class="note-editor-document" :editor="editor" />
   </div>
 </template>
 
 <style scoped lang="scss">
-.note-editor {
-  overflow: hidden;
-  border: var(--v-style-border-subtle);
-  border-radius: var(--v-style-radius-md);
-}
-
-.note-editor-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  align-items: center;
-  padding: 4px;
-  border-bottom: var(--v-style-border-divider);
-}
-
 .note-editor-document {
-  min-height: 320px;
+  min-height: 420px;
 }
 
 :deep(.note-editor-content) {
-  min-height: 320px;
-  padding: 16px;
+  min-height: 420px;
+  padding: var(--v-style-spacing-5) 0 64px;
+  font-size: 16px;
+  line-height: 1.75;
   outline: none;
   overflow-wrap: anywhere;
 
@@ -269,17 +187,44 @@ defineExpose({ focus, getMarkdown, setContent })
     margin-top: 0;
   }
 
+  h1,
+  h2,
+  h3 {
+    margin-block: 1.5em 0.5em;
+    line-height: 1.35;
+  }
+
+  p {
+    margin-block: 0.75em;
+  }
+
+  ul,
+  ol {
+    padding-inline-start: var(--v-style-spacing-6);
+  }
+
   blockquote {
-    padding-left: 16px;
+    padding-left: var(--v-style-spacing-4);
     border-left: 3px solid rgb(var(--v-theme-primary));
   }
 
   pre {
-    padding: 12px;
+    padding: var(--v-style-spacing-3);
     overflow-x: auto;
     color: rgb(var(--v-theme-on-surface));
     background: rgb(var(--v-theme-on-surface), 0.06);
     border-radius: var(--v-style-radius-md);
+  }
+}
+
+@media (width <= 600px) {
+  .note-editor-document,
+  :deep(.note-editor-content) {
+    min-height: 360px;
+  }
+
+  :deep(.note-editor-content) {
+    padding-bottom: var(--v-style-spacing-8);
   }
 }
 </style>
