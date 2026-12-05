@@ -184,9 +184,9 @@ defineExpose({ focusTitle, reset, submit })
   padding: 12px 24px 18px;
   overflow: hidden;
   background: rgb(var(--v-theme-surface));
-  border: 1px solid rgb(var(--v-theme-outline));
+  border: var(--v-style-border-outline);
   border-top: 5px solid rgb(var(--v-theme-primary));
-  border-radius: 15px;
+  border-radius: var(--v-style-radius-lg);
 }
 
 .sticky-note-quick-add-footer {
@@ -207,7 +207,7 @@ defineExpose({ focusTitle, reset, submit })
 }
 
 .sticky-note-color-button {
-  color: #20242b;
+  color: rgb(var(--v-theme-on-surface));
   background: var(--sticky-note-color);
 }
 

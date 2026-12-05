@@ -517,7 +517,7 @@ onMounted(() => {
   position: absolute;
   z-index: 4;
   inset: 0 0 auto;
-  border-radius: 14px 14px 0 0;
+  border-radius: var(--v-style-radius-lg) var(--v-style-radius-lg) 0 0;
 }
 
 .calendar-workspace {

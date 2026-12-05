@@ -82,8 +82,8 @@ onMounted(() => {
   align-items: center;
   padding: 12px;
   background: rgb(var(--v-theme-surface));
-  border: 1px solid rgb(var(--v-theme-outline));
-  border-radius: 13px;
+  border: var(--v-style-border-outline);
+  border-radius: var(--v-style-radius-lg);
 }
 
 .tag-toolbar-manage {

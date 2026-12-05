@@ -2,6 +2,8 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { ELEVATION } from '@/theme/styles'
+
 const props = withDefaults(defineProps<{ target?: HTMLElement | null; threshold?: number }>(), {
   target: null,
   threshold: 480,
@@ -51,7 +53,7 @@ onBeforeUnmount(stopListening)
       :class="{ 'app-back-to-top-contained': target !== null }"
       color="primary"
       data-test="back-to-top"
-      elevation="4"
+      :elevation="ELEVATION.raised"
       prepend-icon="mdi-arrow-up"
       size="large"
       :title="t('state.backToTop')"
@@ -70,7 +72,7 @@ onBeforeUnmount(stopListening)
   inset-inline: 16px;
   width: auto;
   min-height: 48px;
-  border-radius: 10px;
+  border-radius: var(--v-style-radius-md);
 }
 
 @media (width >= 960px) {

@@ -382,7 +382,7 @@ watch(
 .tag-manage-dialog-color {
   min-height: 40px;
   padding-inline: 10px;
-  border-radius: 10px;
+  border-radius: var(--v-style-radius-md);
 }
 
 .tag-manage-dialog-color-selected {

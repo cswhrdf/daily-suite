@@ -142,7 +142,7 @@ defineExpose({ close, confirm })
   padding: 16px;
   margin-bottom: 16px;
   background: rgb(var(--v-theme-surface-variant));
-  border-radius: 12px;
+  border-radius: var(--v-style-radius-lg);
 }
 
 .convert-sticky-note-dialog-source p {

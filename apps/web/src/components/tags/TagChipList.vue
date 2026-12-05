@@ -70,7 +70,8 @@ function chipStyle(color: TagChip['color']): CSSProperties {
 .tag-chip {
   color: rgb(var(--v-theme-on-surface));
   background: color-mix(in srgb, var(--tag-color) 14%, rgb(var(--v-theme-surface)));
-  border: 1px solid color-mix(in srgb, var(--tag-color) 55%, rgb(var(--v-theme-outline)));
+  border: var(--v-style-border-width) solid
+    color-mix(in srgb, var(--tag-color) 55%, rgb(var(--v-theme-outline)));
 }
 
 .tag-chip-dot {

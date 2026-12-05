@@ -136,7 +136,7 @@ function confirm(): void {
   font-size: 0.8rem;
   line-height: 1.5;
   background: rgb(var(--v-theme-surface-variant));
-  border-radius: 10px;
+  border-radius: var(--v-style-radius-md);
 }
 
 .calendar-reschedule-time-after {

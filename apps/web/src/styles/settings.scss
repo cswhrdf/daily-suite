@@ -4,5 +4,15 @@
     'Helvetica Neue',
     sans-serif,
   ),
-  $border-radius-root: 8px
+  // Sass 编译期无法导入 TS；根值仅保留框架普通控件的既有 8px 观感。
+  // 命名圆角统一引用 styles.ts 发布的变量，避免 rounded-lg 被根值推导成 16px。
+  $border-radius-root: 8px,
+  $rounded: (
+    'sm': var(--v-style-radius-sm),
+    null: var(--v-style-radius-md),
+    'md': var(--v-style-radius-md),
+    'lg': var(--v-style-radius-lg),
+    'pill': var(--v-style-radius-full),
+    'circle': var(--v-style-radius-circle),
+  )
 );

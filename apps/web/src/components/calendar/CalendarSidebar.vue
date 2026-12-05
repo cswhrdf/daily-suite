@@ -105,8 +105,8 @@ function itemTime(item: CalendarItem): string {
   min-width: 0;
   padding: 20px;
   background: rgb(var(--v-theme-surface));
-  border: 1px solid rgb(var(--v-theme-outline));
-  border-radius: 14px;
+  border: var(--v-style-border-outline);
+  border-radius: var(--v-style-radius-lg);
 }
 
 .calendar-sidebar-heading {
@@ -135,7 +135,7 @@ function itemTime(item: CalendarItem): string {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--v-style-radius-md);
 }
 
 .calendar-sidebar-item:focus-visible {
@@ -166,7 +166,7 @@ function itemTime(item: CalendarItem): string {
   padding: 14px;
   margin-block-start: 20px;
   background: rgb(var(--v-theme-surface-variant));
-  border-radius: 10px;
+  border-radius: var(--v-style-radius-md);
 }
 
 .calendar-sidebar-note p {
@@ -184,8 +184,8 @@ function itemTime(item: CalendarItem): string {
   color: rgb(var(--v-theme-on-surface-variant));
   font-size: 0.75rem;
   text-align: center;
-  border: 1px dashed rgb(var(--v-theme-outline));
-  border-radius: 10px;
+  border: var(--v-style-border-dashed);
+  border-radius: var(--v-style-radius-md);
 }
 
 .calendar-sidebar-edit-hint strong {

@@ -138,7 +138,7 @@ function clearFilter(): void {
       <span class="tag-filter-menu-activator-text">{{ activatorText }}</span>
     </v-btn>
     <v-bottom-sheet v-model="mobileOpen">
-      <v-sheet class="tag-filter-menu-sheet" rounded="t-xl">
+      <v-sheet class="tag-filter-menu-sheet" rounded="t-lg">
         <div class="tag-filter-menu-heading">
           <h2 class="text-h6">{{ t('tags.filter.label') }}</h2>
           <v-btn
@@ -190,7 +190,7 @@ function clearFilter(): void {
 .tag-filter-menu-activator {
   max-width: 100%;
   background: rgb(var(--v-theme-surface));
-  border-radius: 10px;
+  border-radius: var(--v-style-radius-md);
 }
 
 .tag-filter-menu-activator-text {
@@ -218,7 +218,7 @@ function clearFilter(): void {
 
 .tag-filter-menu-content {
   padding-block: 8px;
-  border: 1px solid rgb(var(--v-theme-outline));
+  border: var(--v-style-border-outline);
 }
 
 .tag-filter-menu-heading {

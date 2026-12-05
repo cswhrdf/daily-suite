@@ -146,8 +146,8 @@ const updatedAt = computed(() =>
   height: 112px;
   overflow: hidden;
   background: color-mix(in srgb, var(--sticky-note-color) 16%, rgb(var(--v-theme-surface)));
-  border: 1px solid rgb(var(--v-theme-outline));
-  border-radius: 8px;
+  border: var(--v-style-border-outline);
+  border-radius: var(--v-style-radius-md);
 }
 
 .sticky-note-drawer-item::before {

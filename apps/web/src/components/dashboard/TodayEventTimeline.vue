@@ -196,14 +196,14 @@ function timeRange(event: Event): string {
   background: rgb(var(--v-theme-secondary));
   border: 3px solid rgb(var(--v-theme-surface));
   border-radius: 50%;
-  box-shadow: 0 0 0 2px rgb(var(--v-theme-secondary));
+  box-shadow: var(--v-style-ring-focus-outline);
 }
 
 .today-event-card {
   padding: 12px 14px;
   background: rgb(var(--v-theme-secondary-container));
   border-inline-start: 4px solid rgb(var(--v-theme-secondary));
-  border-radius: 8px;
+  border-radius: var(--v-style-radius-md);
   color: rgb(var(--v-theme-on-secondary-container));
 }
 

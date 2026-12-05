@@ -242,8 +242,8 @@ defineExpose({ focus, getMarkdown, setContent })
 <style scoped lang="scss">
 .note-editor {
   overflow: hidden;
-  border: 1px solid rgb(var(--v-theme-on-surface), 0.16);
-  border-radius: 8px;
+  border: var(--v-style-border-subtle);
+  border-radius: var(--v-style-radius-md);
 }
 
 .note-editor-toolbar {
@@ -252,7 +252,7 @@ defineExpose({ focus, getMarkdown, setContent })
   gap: 2px;
   align-items: center;
   padding: 4px;
-  border-bottom: 1px solid rgb(var(--v-theme-on-surface), 0.12);
+  border-bottom: var(--v-style-border-divider);
 }
 
 .note-editor-document {
@@ -279,7 +279,7 @@ defineExpose({ focus, getMarkdown, setContent })
     overflow-x: auto;
     color: rgb(var(--v-theme-on-surface));
     background: rgb(var(--v-theme-on-surface), 0.06);
-    border-radius: 8px;
+    border-radius: var(--v-style-radius-md);
   }
 }
 </style>

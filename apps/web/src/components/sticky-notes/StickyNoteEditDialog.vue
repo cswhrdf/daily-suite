@@ -223,7 +223,7 @@ defineExpose({ cancelDiscard, confirmDiscard, isDirty, requestClose, reset, subm
 }
 
 .sticky-note-edit-dialog-color {
-  color: #20242b;
+  color: rgb(var(--v-theme-on-surface));
   font-size: 12px;
   background: var(--sticky-note-color);
 }

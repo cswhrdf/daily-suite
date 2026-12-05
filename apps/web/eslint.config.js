@@ -13,6 +13,31 @@ import tseslint from 'typescript-eslint'
 // 辅助函数，官方推荐改用 ESLint 核心的 defineConfig()，故下方使用 defineConfig。
 const typedFiles = ['**/*.{ts,tsx,vue}']
 
+// no-restricted-syntax：i18n 全量生效，hex 与过大圆角仅生产源码生效。
+const i18nRestrictedSyntax = {
+  selector: [
+    "CallExpression[callee.name='t'] > ConditionalExpression",
+    "CallExpression[callee.name='$t'] > ConditionalExpression",
+    "CallExpression[callee.name='te'] > ConditionalExpression",
+    "CallExpression[callee.name='tm'] > ConditionalExpression",
+    "CallExpression[callee.property.name='$t'] > ConditionalExpression",
+  ].join(', '),
+  message:
+    '禁止 t(条件 ? a : b)：把条件写到 t() 外面，让两个分支各自是字面量 key，否则 i18n Ally 无法静态识别。',
+}
+
+const hexLiteralRestrictedSyntax = {
+  selector: 'Literal[value=/^#[0-9a-fA-F]{3,8}$/]',
+  message:
+    '禁止硬编码颜色字面量：请改用 src/theme/colors.ts 的主题 token，CSS 中使用 rgb(var(--v-theme-*))。',
+}
+
+const oversizedRadiusRestrictedSyntax = {
+  selector:
+    "VAttribute[directive=false][key.name='rounded'] > VLiteral[value=/(?:^|-)(?:xl|xxl)$/]",
+  message: '禁止 xl／xxl 圆角：卡片与对话框使用 lg，移动端全屏面板使用 0。',
+}
+
 export default defineConfig(
   {
     // 生成物与第三方产物不参与 lint；schema.d.ts 由 openapi-typescript 生成。
@@ -65,17 +90,9 @@ export default defineConfig(
       // 让每个分支各自是字面量实参。
       'no-restricted-syntax': [
         'error',
-        {
-          selector: [
-            "CallExpression[callee.name='t'] > ConditionalExpression",
-            "CallExpression[callee.name='$t'] > ConditionalExpression",
-            "CallExpression[callee.name='te'] > ConditionalExpression",
-            "CallExpression[callee.name='tm'] > ConditionalExpression",
-            "CallExpression[callee.property.name='$t'] > ConditionalExpression",
-          ].join(', '),
-          message:
-            '禁止 t(条件 ? a : b)：把条件写到 t() 外面，让两个分支各自是字面量 key，否则 i18n Ally 无法静态识别。',
-        },
+        i18nRestrictedSyntax,
+        hexLiteralRestrictedSyntax,
+        oversizedRadiusRestrictedSyntax,
       ],
 
       // ==========================================
@@ -140,6 +157,20 @@ export default defineConfig(
 
       // 任何环境禁止 debugger。
       'no-debugger': 'error',
+    },
+  },
+  {
+    // 测试用具体色值断言后端契约（色板镜像、API 载荷），允许 hex 字面量，但保留 i18n 规则。
+    files: ['tests/**'],
+    rules: {
+      'no-restricted-syntax': ['error', i18nRestrictedSyntax],
+    },
+  },
+  {
+    // 主题与受控色板是色值唯一来源，允许出现 hex 字面量。
+    files: ['src/theme/**', 'src/constants/**'],
+    rules: {
+      'no-restricted-syntax': 'off',
     },
   },
   {

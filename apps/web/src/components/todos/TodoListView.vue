@@ -211,8 +211,8 @@ defineExpose({ loadNext, scrollTarget })
   min-height: 300px;
   padding: 16px;
   background: rgb(var(--v-theme-surface-variant));
-  border: 1px solid rgb(var(--v-theme-outline));
-  border-radius: 15px;
+  border: var(--v-style-border-outline);
+  border-radius: var(--v-style-radius-lg);
 }
 
 .todo-list-view-compact .todo-list-group {
@@ -274,8 +274,8 @@ defineExpose({ loadNext, scrollTarget })
   margin: 0;
   text-align: center;
   background: rgb(var(--v-theme-surface));
-  border: 1px dashed rgb(var(--v-theme-outline));
-  border-radius: 12px;
+  border: var(--v-style-border-dashed);
+  border-radius: var(--v-style-radius-lg);
 }
 
 .todo-list-group-complete {

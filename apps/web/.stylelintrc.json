@@ -1,4 +1,12 @@
 {
   "$schema": "https://json.schemastore.org/stylelintrc.json",
-  "extends": ["stylelint-config-standard-scss", "stylelint-config-recommended-vue/scss"]
+  "extends": ["stylelint-config-standard-scss", "stylelint-config-recommended-vue/scss"],
+  "rules": {
+    "color-no-hex": true,
+    "declaration-property-value-allowed-list": {
+      "border-radius": [
+        "/^(?:0|50%|999px|inherit|var\\(--v-style-radius-(?:none|sm|md|lg|full|circle)\\))(?:\\s+(?:0|50%|999px|inherit|var\\(--v-style-radius-(?:none|sm|md|lg|full|circle)\\))){0,3}$/"
+      ]
+    }
+  }
 }

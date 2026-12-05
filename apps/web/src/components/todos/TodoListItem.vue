@@ -201,9 +201,9 @@ defineExpose({ changeStatus })
   padding: 16px;
   overflow: hidden;
   background: rgb(var(--v-theme-surface));
-  border: 1px solid rgb(var(--v-theme-outline));
-  border-radius: 12px;
-  box-shadow: 0 2px 8px rgb(32 36 43 / 4%);
+  border: var(--v-style-border-outline);
+  border-radius: var(--v-style-radius-lg);
+  box-shadow: var(--v-style-shadow-raised);
   transition: border-color 120ms ease;
 }
 
@@ -258,7 +258,7 @@ defineExpose({ changeStatus })
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--v-style-radius-sm);
 }
 
 .todo-list-item-title:focus-visible {

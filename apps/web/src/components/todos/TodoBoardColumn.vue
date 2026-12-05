@@ -265,8 +265,8 @@ defineExpose({ draggableDisabled, finishMove, loadNext, updateItems })
   min-height: 0;
   padding: 16px;
   background: rgb(var(--v-theme-surface-variant));
-  border: 1px solid rgb(var(--v-theme-outline));
-  border-radius: 15px;
+  border: var(--v-style-border-outline);
+  border-radius: var(--v-style-radius-lg);
 }
 
 .todo-board-column-in-progress {
@@ -332,8 +332,8 @@ defineExpose({ draggableDisabled, finishMove, loadNext, updateItems })
   color: rgb(var(--v-theme-on-surface-variant));
   cursor: pointer;
   background: transparent;
-  border: 1px dashed rgb(var(--v-theme-outline));
-  border-radius: 10px;
+  border: var(--v-style-border-dashed);
+  border-radius: var(--v-style-radius-md);
 }
 
 .todo-board-column-empty:focus-visible {
@@ -353,6 +353,6 @@ defineExpose({ draggableDisabled, finishMove, loadNext, updateItems })
 
 :deep(.todo-board-dragging) {
   cursor: grabbing;
-  box-shadow: 0 12px 28px rgb(32 36 43 / 18%);
+  box-shadow: var(--v-style-shadow-overlay);
 }
 </style>

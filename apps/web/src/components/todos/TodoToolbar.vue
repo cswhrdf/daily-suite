@@ -174,8 +174,8 @@ function selectPriority(value: unknown): void {
   padding: 14px 16px;
   margin-bottom: 24px;
   background: rgb(var(--v-theme-surface));
-  border: 1px solid rgb(var(--v-theme-outline));
-  border-radius: 13px;
+  border: var(--v-style-border-outline);
+  border-radius: var(--v-style-radius-lg);
 }
 
 .todo-toolbar-main,
@@ -205,7 +205,7 @@ function selectPriority(value: unknown): void {
 .todo-toolbar-view-mode {
   padding: 3px;
   background: rgb(var(--v-theme-surface-variant));
-  border-radius: 10px;
+  border-radius: var(--v-style-radius-md);
 }
 
 .todo-toolbar-select {

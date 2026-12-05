@@ -15,8 +15,8 @@
   overflow: hidden;
   color: rgb(var(--v-theme-on-surface));
   background: rgb(var(--v-theme-surface));
-  border: 1px solid rgb(var(--v-theme-outline));
-  border-radius: 14px;
+  border: var(--v-style-border-outline);
+  border-radius: var(--v-style-radius-lg);
 }
 
 .calendar-surface .fc {
@@ -88,7 +88,7 @@
   margin-block: 2px;
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--v-style-radius-sm);
 }
 
 .calendar-surface .fc .fc-timegrid-event {
@@ -96,7 +96,7 @@
   overflow: hidden;
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--v-style-radius-sm);
   box-shadow: none;
 }
 
@@ -105,7 +105,7 @@
 }
 
 .calendar-surface .fc .fc-highlight {
-  border-radius: 4px;
+  border-radius: var(--v-style-radius-sm);
 }
 
 .calendar-month-surface-mobile .fc .fc-daygrid-day-number {
@@ -125,7 +125,7 @@
   font-size: 0.7rem;
   line-height: 1.35;
   border-inline-start: 3px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--v-style-radius-sm);
 }
 
 .calendar-time-surface .fc-timegrid-event .calendar-item-block {

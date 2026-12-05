@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useDisplay } from 'vuetify'
 
+import { ELEVATION } from '@/theme/styles'
 import type { QuickAddType } from '@/types/globalActions'
 
 const emit = defineEmits<{
@@ -37,7 +38,7 @@ function select(type: QuickAddType): void {
           class="global-quick-add-fab"
           color="primary"
           data-test="global-quick-add-fab"
-          elevation="6"
+          :elevation="ELEVATION.overlay"
           icon="mdi-plus"
           size="large"
         />

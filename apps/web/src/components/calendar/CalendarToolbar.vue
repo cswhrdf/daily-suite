@@ -160,7 +160,7 @@ const viewLabels = computed<Record<CalendarView, string>>(() => ({
   gap: 2px;
   padding: 4px;
   background: rgb(var(--v-theme-surface-variant));
-  border-radius: 11px;
+  border-radius: var(--v-style-radius-lg);
 }
 
 .calendar-toolbar-mobile .calendar-toolbar-heading {

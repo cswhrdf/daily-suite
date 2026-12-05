@@ -87,7 +87,7 @@ const greeting = computed(() => {
   align-items: center;
   justify-content: space-between;
   padding-block-end: 24px;
-  border-block-end: 1px solid rgb(var(--v-theme-outline));
+  border-block-end: var(--v-style-border-outline);
 }
 
 .dashboard-header-copy h1 {

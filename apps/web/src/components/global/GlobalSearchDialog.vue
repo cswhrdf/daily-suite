@@ -345,7 +345,7 @@ onBeforeUnmount(() => {
 }
 
 .global-search-result {
-  border: 1px solid transparent;
+  border: var(--v-style-border-transparent);
 }
 
 .global-search-result:hover,

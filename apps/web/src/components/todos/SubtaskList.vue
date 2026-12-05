@@ -203,7 +203,7 @@ defineExpose({ add, emitOrder, move })
   min-width: 0;
   padding: 4px 6px;
   background: rgb(var(--v-theme-surface-variant));
-  border-radius: 8px;
+  border-radius: var(--v-style-radius-md);
 }
 
 .subtask-list-item > span {

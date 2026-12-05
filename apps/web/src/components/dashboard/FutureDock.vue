@@ -22,7 +22,7 @@ const { t } = useI18n()
   padding: 16px 20px;
   color: rgb(var(--v-theme-on-surface-variant));
   background: rgb(var(--v-theme-surface-variant));
-  border: 1px dashed rgb(var(--v-theme-outline));
+  border: var(--v-style-border-dashed);
 }
 
 .future-dock-title {

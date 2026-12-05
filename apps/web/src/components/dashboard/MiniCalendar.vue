@@ -223,7 +223,7 @@ function dateLabel(cell: CalendarCell): string {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--v-style-radius-md);
 }
 
 .mini-calendar-day:hover,
@@ -238,7 +238,7 @@ function dateLabel(cell: CalendarCell): string {
 }
 
 .mini-calendar-day-today {
-  box-shadow: inset 0 0 0 1px rgb(var(--v-theme-secondary));
+  box-shadow: var(--v-style-ring-focus-inset);
 }
 
 .mini-calendar-day-selected {

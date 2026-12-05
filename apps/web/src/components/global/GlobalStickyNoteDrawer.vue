@@ -557,7 +557,7 @@ onBeforeUnmount(() => {
   pointer-events: none;
   background: rgb(var(--v-theme-surface) / 90%);
   border-radius: 50%;
-  box-shadow: 0 2px 8px rgb(32 36 43 / 12%);
+  box-shadow: var(--v-style-shadow-floating);
   place-items: center;
   transform: translateX(-50%);
 }

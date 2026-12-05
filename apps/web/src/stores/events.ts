@@ -12,6 +12,7 @@ import {
   type EventPatch,
 } from '@/api/events'
 import { useTagsStore } from '@/stores/tags'
+import { THEME_COLORS } from '@/theme/colors'
 import type { CalendarRange, CalendarView } from '@/types/calendar'
 import { createRequestState, type RequestState } from '@/types/request'
 import {
@@ -189,7 +190,7 @@ export const useEventsStore = defineStore('events', () => {
       starts_at: input.starts_at,
       ends_at: input.ends_at,
       all_day: input.all_day ?? false,
-      color: input.color ?? '#1867C0',
+      color: input.color ?? THEME_COLORS.light.primary,
       tags: summaries(input.tag_ids ?? []),
       created_at: now,
       updated_at: now,

@@ -157,7 +157,7 @@ function toggle(todo: Todo, value: unknown): void {
   gap: 10px;
   align-items: center;
   min-height: 68px;
-  border-block-end: 1px solid rgb(var(--v-theme-outline));
+  border-block-end: var(--v-style-border-outline);
 }
 
 .today-todo-item:last-child {

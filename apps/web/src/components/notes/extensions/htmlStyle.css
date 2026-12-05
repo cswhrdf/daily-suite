@@ -4,7 +4,7 @@
 .note-error {
   padding: 12px;
   border-left: 3px solid currentcolor;
-  border-radius: 8px;
+  border-radius: var(--v-style-radius-md);
 }
 
 .note-info {
