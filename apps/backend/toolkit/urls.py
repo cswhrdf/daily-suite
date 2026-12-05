@@ -9,6 +9,7 @@ from rest_framework.routers import DefaultRouter
 
 from stickynotes.views import StickyNoteViewSet
 from tags.views import TagViewSet
+from todos.views import TodoViewSet
 from toolkit.dashboard import DashboardView
 from toolkit.search import SearchView
 from toolkit.views import (
@@ -17,7 +18,6 @@ from toolkit.views import (
     NoteViewSet,
     PluginConfigView,
     PluginDefinitionViewSet,
-    TodoViewSet,
 )
 
 router = DefaultRouter()

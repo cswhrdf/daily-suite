@@ -12,10 +12,8 @@ from rest_framework import serializers
 
 from stickynotes.models.sticky_note import STICKY_NOTE_COLOR_CHOICES, StickyNote
 from tags.serializers import TagRelatedFieldsMixin
-from toolkit.models.todo import TODO_PRIORITY_CHOICES, TODO_STATUS_CHOICES
-
-# 临时依赖：待办模型与序列化器仍留在 toolkit，待办拆分阶段再改为 todos.serializers。
-from toolkit.serializers import TodoSerializer
+from todos.models.todo import TODO_PRIORITY_CHOICES, TODO_STATUS_CHOICES
+from todos.serializers import TodoSerializer
 
 
 class StickyNoteSerializer(TagRelatedFieldsMixin, serializers.ModelSerializer[StickyNote]):

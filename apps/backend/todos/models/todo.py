@@ -88,14 +88,17 @@ class Todo(OwnedModel):
         verbose_name = "待办"
         verbose_name_plural = "待办"
         # 索引名上限 30 字符（Django 校验 E034），故 status 缩写为 st。
+        # PostgreSQL 的索引名在同一 schema 内全局唯一：旧表 ``toolkit_todo`` 与
+        # 新表 ``todos_todo`` 会在迁移图中共存，沿用旧名会与旧索引冲突，
+        # 故索引名统一改为新应用名前缀，两者都不超过 30 字符。
         indexes = (
             # 按状态分组、组内按手工位置排序的列表查询。
             models.Index(
                 fields=("owner", "status", "position"),
-                name="toolkit_todo_owner_st_pos_idx",
+                name="todos_todo_owner_st_pos_idx",
             ),
             # 截止时间提醒按用户给出即将到期与已逾期的待办。
-            models.Index(fields=("owner", "due_at"), name="toolkit_todo_owner_due_idx"),
+            models.Index(fields=("owner", "due_at"), name="todos_todo_owner_due_idx"),
         )
 
     def __str__(self) -> str:

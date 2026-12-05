@@ -18,14 +18,14 @@ from stickynotes.models.sticky_note import (
     StickyNote,
 )
 from tags.models.tag import TAG_COLOR_CHOICES, Tag
-from toolkit.models.todo import (
+from todos.models.todo import (
     TODO_PRIORITY_CHOICES,
     TODO_STATUS_CHOICES,
     TODO_STATUS_DONE,
     TODO_STATUS_PENDING,
     Todo,
 )
-from toolkit.serializers import TodoSerializer
+from todos.serializers import TodoSerializer
 
 pytestmark = [
     allure.epic("便签"),

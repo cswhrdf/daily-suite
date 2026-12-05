@@ -22,9 +22,10 @@ from rest_framework.views import APIView
 
 from stickynotes.models.sticky_note import StickyNote
 from stickynotes.serializers import StickyNoteSerializer
+from todos.models.todo import TODO_STATUS_DONE, Todo
+from todos.serializers import TodoSerializer
 from toolkit.models.event import Event
-from toolkit.models.todo import TODO_STATUS_DONE, Todo
-from toolkit.serializers import EventSerializer, TodoSerializer
+from toolkit.serializers import EventSerializer
 
 if TYPE_CHECKING:
     from datetime import date

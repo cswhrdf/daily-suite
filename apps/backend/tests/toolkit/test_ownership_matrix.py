@@ -18,8 +18,8 @@ from rest_framework.test import APIClient
 
 from stickynotes.models.sticky_note import StickyNote
 from tags.models.tag import TAG_COLOR_CHOICES, Tag
+from todos.models.todo import TODO_STATUS_PENDING, Todo
 from toolkit.models.event import Event
-from toolkit.models.todo import TODO_STATUS_PENDING, Todo
 
 pytestmark = [
     allure.epic("越权矩阵"),

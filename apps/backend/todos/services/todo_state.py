@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 from dateutil.rrule import rrulestr
 from django.utils import timezone
 
-from toolkit.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING
+from todos.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING
 
 if TYPE_CHECKING:
     from datetime import datetime

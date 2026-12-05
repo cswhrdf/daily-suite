@@ -32,11 +32,6 @@ from stickynotes.serializers import (
     StickyNoteSerializer,
 )
 
-# 临时依赖：待办模型、序列化器与位置计算仍留在 toolkit，待办拆分阶段再改为 todos 下的模块。
-from toolkit.models.todo import TODO_STATUS_PENDING
-from toolkit.serializers import TodoSerializer
-from toolkit.views import next_todo_position
-
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
     from django.db.models import QuerySet
@@ -45,9 +40,6 @@ if TYPE_CHECKING:
 
 # 便签列表的默认排序：置顶在前，同组内按手工位置升序。
 STICKY_NOTE_DEFAULT_ORDERING: tuple[str, ...] = ("-is_pinned", "position")
-
-# 便签标题与内容都为空时，转出的待办所用的兜底标题。
-TODO_TITLE_FALLBACK = "未命名待办"
 
 # 便签整体重排的三条校验文案：与既有接口错误提示逐字一致，前端按文案区分原因。
 STICKY_NOTE_REORDER_MESSAGES = OrderingMessages(
@@ -164,24 +156,14 @@ class StickyNoteViewSet(OwnerScopedModelViewSet[StickyNote]):
         options = StickyNoteConvertToTodoSerializer(data=request.data)
         options.is_valid(raise_exception=True)
 
-        # 标题为空时退化为内容摘要，两者都为空才使用兜底标题，保证待办标题非空。
-        payload: dict[str, Any] = {
-            "title": note.title or note.content[:50] or TODO_TITLE_FALLBACK,
-            "description": note.content,
-            **cast("dict[str, Any]", options.validated_data),
-        }
-        serializer = TodoSerializer(data=payload, context=self.get_serializer_context())
-        serializer.is_valid(raise_exception=True)
-        status_value: str = cast("str", payload.get("status", TODO_STATUS_PENDING))
+        # 转待办逻辑收敛在待办服务里；方法内导入避免两个应用在模块导入阶段互相依赖。
+        from todos.services.convert import convert_sticky_note_to_todo  # noqa: PLC0415
 
-        with transaction.atomic():
-            lock_owner_row(owner)
-            # 便签转出的待办始终是顶级任务，父任务为空，位置按顶级任务分组追加。
-            todo = serializer.save(
-                owner=owner,
-                position=next_todo_position(owner, status_value, None),
-                source_sticky_note=note,
-                tags=list(note.tags.all()),
-            )
+        todo = convert_sticky_note_to_todo(
+            sticky_note=note,
+            owner=owner,
+            options=cast("dict[str, Any]", options.validated_data),
+            serializer_context=cast("dict[str, Any]", self.get_serializer_context()),
+        )
         result = {"sticky_note": note, "todo": todo}
         return Response(StickyNoteConvertToTodoResultSerializer(result).data)

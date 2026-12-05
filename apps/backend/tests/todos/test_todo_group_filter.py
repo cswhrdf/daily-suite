@@ -14,8 +14,8 @@ import pytest
 from django.utils import timezone
 from freezegun import freeze_time
 
-from toolkit.filters import TodoFilterSet
-from toolkit.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING, Todo
+from todos.filters import TodoFilterSet
+from todos.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING, Todo
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User

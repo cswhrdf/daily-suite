@@ -19,13 +19,13 @@ from rest_framework.views import APIView
 
 from stickynotes.models.sticky_note import StickyNote
 from stickynotes.serializers import StickyNoteSerializer
+from todos.models.todo import Todo
+from todos.serializers import TodoSerializer
 from toolkit.models.event import Event
 from toolkit.models.note import Note
-from toolkit.models.todo import Todo
 from toolkit.serializers import (
     EventSerializer,
     NoteSerializer,
-    TodoSerializer,
 )
 
 if TYPE_CHECKING:

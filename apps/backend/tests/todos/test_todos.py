@@ -16,15 +16,15 @@ from rest_framework.test import APIClient, APIRequestFactory
 
 from stickynotes.models.sticky_note import StickyNote
 from tags.models.tag import TAG_COLOR_CHOICES, Tag
-from toolkit.models.todo import (
+from todos.models.todo import (
     TODO_PRIORITY_CHOICES,
     TODO_STATUS_CHOICES,
     TODO_STATUS_DONE,
     TODO_STATUS_PENDING,
     Todo,
 )
-from toolkit.serializers import TodoSerializer
-from toolkit.views import TodoViewSet
+from todos.serializers import TodoSerializer
+from todos.views import TodoViewSet
 
 if TYPE_CHECKING:
     from rest_framework.serializers import BaseSerializer
