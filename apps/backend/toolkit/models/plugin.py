@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from typing import TypedDict
+
 from django.db import models
 from django.db.models import Q
 
@@ -33,6 +35,43 @@ PLUGIN_CONFIG_STATE_CHOICES: tuple[tuple[str, str], ...] = (
     (PLUGIN_CONFIG_STATE_INHERIT, "继承上层"),
     (PLUGIN_CONFIG_STATE_ENABLED, "强制开启"),
     (PLUGIN_CONFIG_STATE_DISABLED, "强制关闭"),
+)
+
+
+class SeedPluginDefinition(TypedDict):
+    """系统内置插件定义的字段结构。
+
+    作为 ``SEED_PLUGIN_DEFINITIONS`` 的元素类型，让种入逻辑里的字段名与取值类型
+    在静态检查阶段即可校验。
+    """
+
+    key: str
+    name: str
+    default_enabled: bool
+    description: str
+
+
+# 系统内置插件：由 ``post_migrate`` 信号幂等种入注册表，是种子数据的唯一事实来源。
+# 调整条目直接改这里即可，无需再新增数据迁移。
+SEED_PLUGIN_DEFINITIONS: tuple[SeedPluginDefinition, ...] = (
+    {
+        "key": "math_katex",
+        "name": "数学公式渲染",
+        "default_enabled": True,
+        "description": "用 KaTeX 渲染 $...$ 与 $$...$$ 数学公式。",
+    },
+    {
+        "key": "mermaid",
+        "name": "Mermaid 图表",
+        "default_enabled": False,
+        "description": "用 Mermaid 渲染 ```mermaid 代码块图表。",
+    },
+    {
+        "key": "html_style",
+        "name": "HTML 样式增强",
+        "default_enabled": False,
+        "description": "允许在笔记中使用受控 class 的结构化 HTML 样式。",
+    },
 )
 
 

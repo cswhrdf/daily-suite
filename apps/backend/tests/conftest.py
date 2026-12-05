@@ -13,7 +13,12 @@ from factory.declarations import Sequence
 from factory.django import DjangoModelFactory, Password
 from rest_framework.test import APIClient
 
+from toolkit.models.plugin import SEED_PLUGIN_DEFINITIONS, PluginDefinition
+
 User = get_user_model()
+
+# 由 ``post_migrate`` 信号种入的系统级插件键，直接取自模型常量避免两处漂移。
+SEEDED_PLUGIN_KEYS = tuple(item["key"] for item in SEED_PLUGIN_DEFINITIONS)
 
 # 用户工厂的默认口令：仅用于测试，不参与生产认证流程。
 FACTORY_PASSWORD = "factory-test-password"  # noqa: S105 - 测试专用固定口令
@@ -36,6 +41,12 @@ class UserFactory(DjangoModelFactory[User]):  # type: ignore[valid-type]
         """工厂元信息：绑定到项目实际使用的用户模型。"""
 
         model = User
+
+
+@pytest.fixture(autouse=True)
+def clean_seeded_plugin_definitions(db: None) -> None:  # noqa: ARG001 - 依赖 db 夹具开启数据库访问
+    """清空建库时种入的插件定义，让「注册表由用例自行构造」的断言保持原语义。"""
+    PluginDefinition.objects.filter(key__in=SEEDED_PLUGIN_KEYS).delete()
 
 
 @pytest.fixture
