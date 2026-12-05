@@ -17,10 +17,10 @@ from django.utils import timezone
 from freezegun import freeze_time
 from rest_framework.test import APIClient
 
+from events.models.event import Event
 from stickynotes.models.sticky_note import StickyNote
 from tags.models.tag import TAG_COLOR_CHOICES, Tag
 from todos.models.todo import TODO_STATUS_DONE, TODO_STATUS_PENDING, Todo
-from toolkit.models.event import Event
 from toolkit.models.note import Note
 
 if TYPE_CHECKING:

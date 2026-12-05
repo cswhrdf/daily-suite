@@ -70,10 +70,12 @@ class Event(OwnedModel):
         verbose_name_plural = "日程"
         # 日历按用户拉取某段时间范围的事件，组合索引可让「某用户的日程」查询
         # 直接走索引；索引名上限 30 字符（Django 校验 E034），故用缩写控制长度。
+        # PostgreSQL 的索引名在 schema 内全局唯一，模型搬到独立应用后必须换掉
+        # 旧应用的 ``toolkit_event_`` 前缀，否则与历史索引重名导致迁移失败。
         indexes = (
             models.Index(
                 fields=("owner", "starts_at"),
-                name="toolkit_event_owner_start_idx",
+                name="events_event_owner_start_idx",
             ),
         )
 

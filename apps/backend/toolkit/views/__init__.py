@@ -18,7 +18,6 @@ from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.schema import crud_schema_view
 from core.services.ordering import (
     OrderingMessages,
     apply_positions,
@@ -27,13 +26,11 @@ from core.services.ordering import (
 )
 from core.services.ownership import lock_owner_row
 from core.views.base import OwnerScopedModelViewSet
-from toolkit.filters import EventFilterSet, NoteFilterSet
-from toolkit.models.event import Event
+from toolkit.filters import NoteFilterSet
 from toolkit.models.folder import Folder
 from toolkit.models.note import Note
 from toolkit.models.plugin import PluginConfig, PluginDefinition
 from toolkit.serializers import (
-    EventSerializer,
     FolderMoveSerializer,
     FolderSerializer,
     NoteDetailSerializer,
@@ -50,9 +47,6 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import User
     from rest_framework.request import Request
     from rest_framework.serializers import BaseSerializer
-
-# 日程列表的默认排序：按开始时间升序，日历按时间轴渲染时无需前端重排。
-EVENT_DEFAULT_ORDERING: tuple[str, ...] = ("starts_at",)
 
 # 笔记移动到目标文件夹时的三条校验文案：实体名换成「笔记」。
 NOTE_MOVE_MESSAGES = OrderingMessages(
@@ -104,28 +98,6 @@ def _folder_target_group_ids(
         for folder in folders.values()
         if folder.pk == moved.pk or folder.parent_id == parent_id
     }
-
-
-@crud_schema_view(
-    EventSerializer,
-    "日程",
-    destroy_description="日程已删除，日历中的对应标记随之移除。",
-)
-class EventViewSet(OwnerScopedModelViewSet[Event]):
-    """日程的增删改查视图集。
-
-    查询集始终按当前登录用户过滤，访问他人日程在取对象阶段即返回 404；
-    列表支持标签、关键字与时间范围（相交语义）筛选，默认按开始时间升序。
-    本期只提供 CRUD 与范围查询，不设自定义动作。
-    """
-
-    serializer_class = EventSerializer
-    # 归属过滤由基类统一追加，这里用 all() 提供模型信息供 schema 生成推导。
-    queryset = Event.objects.all()
-    filterset_class = EventFilterSet
-    # 显式白名单：只允许按这三个字段排序，避免客户端借助任意字段探测内部结构。
-    ordering_fields = ("starts_at", "created_at", "updated_at")
-    ordering = EVENT_DEFAULT_ORDERING
 
 
 # 文件夹六个操作的接口说明：列表强调扁平结构与默认排序，写入强调防环与只读字段，
