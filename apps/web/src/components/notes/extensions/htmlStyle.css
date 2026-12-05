@@ -1,0 +1,36 @@
+.note-info,
+.note-success,
+.note-warning,
+.note-error {
+  padding: 12px;
+  border-left: 3px solid currentcolor;
+  border-radius: 8px;
+}
+
+.note-info {
+  color: rgb(var(--v-theme-info));
+  background: rgb(var(--v-theme-info), 0.08);
+}
+
+.note-success {
+  color: rgb(var(--v-theme-success));
+  background: rgb(var(--v-theme-success), 0.08);
+}
+
+.note-warning {
+  color: rgb(var(--v-theme-warning));
+  background: rgb(var(--v-theme-warning), 0.08);
+}
+
+.note-error {
+  color: rgb(var(--v-theme-error));
+  background: rgb(var(--v-theme-error), 0.08);
+}
+
+.note-muted {
+  color: rgb(var(--v-theme-on-surface), 0.6);
+}
+
+.note-highlight {
+  background: rgb(var(--v-theme-warning), 0.16);
+}
