@@ -26,7 +26,7 @@ function createMathNodeView(
 ): NodeView {
   const dom = document.createElement(displayMode ? 'div' : 'span')
   dom.className = displayMode ? 'note-math-block' : 'note-math-inline'
-  dom.dataset['type'] = expectedType
+  dom.dataset['type'] = displayMode ? 'math-block' : 'math-inline'
 
   const render = (currentNode: ProseMirrorNode): void => {
     const source = readStringAttribute(currentNode, 'source')

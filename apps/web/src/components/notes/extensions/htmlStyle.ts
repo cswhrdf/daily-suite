@@ -55,6 +55,7 @@ function createHtmlNodeView(
   const inline = expectedType === 'htmlInline'
   const dom = document.createElement(inline ? 'span' : 'div')
   dom.dataset['noteHtml'] = inline ? 'inline' : 'block'
+  dom.setAttribute(inline ? 'data-note-html-inline' : 'data-note-html-block', '')
 
   const render = (currentNode: ProseMirrorNode): void => {
     dom.innerHTML = sanitizeNoteHtml(readStringAttribute(currentNode, 'html'))
