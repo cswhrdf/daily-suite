@@ -35,6 +35,7 @@ const zhCN = {
     todos: '待办',
     notes: '笔记',
     calendar: '日历',
+    pluginSettings: '插件设置',
   },
   login: {
     title: '登录 Daily Suite',
@@ -504,6 +505,7 @@ const zhCN = {
       createTitle: '新建文件夹',
       editTitle: '编辑文件夹',
       rename: '重命名或移动文件夹“{name}”',
+      plugins: '配置文件夹“{name}”的插件',
       delete: '删除文件夹“{name}”',
       empty: '还没有文件夹，可先新建一个整理笔记。',
       root: '根目录',
@@ -552,6 +554,7 @@ const zhCN = {
       },
       unsaved: '有未保存修改',
       saved: '已保存',
+      plugins: '配置当前笔记的插件',
       save: '保存笔记',
       delete: '删除笔记',
       deleteTitle: '确认删除笔记？',
@@ -567,6 +570,36 @@ const zhCN = {
       folderUpdated: '文件夹修改已保存。',
       folderRemoved: '文件夹已删除，原有内容已保留。',
       rollback: '操作失败，请重试：{message}',
+    },
+  },
+  plugins: {
+    settings: {
+      eyebrow: 'DAILY-SUITE · SETTINGS',
+      title: '插件设置',
+      subtitle: '设置笔记插件的用户默认值；文件夹与笔记可按需覆盖。',
+    },
+    scopes: {
+      user: '沿用上层时采用系统默认值，这里的设置会作为所有笔记的用户默认配置。',
+      folder: '沿用上层时采用用户默认配置；当前设置会应用到该文件夹及其子文件夹中的笔记。',
+      note: '沿用上层时采用所属文件夹或用户配置；当前设置只影响这篇笔记。',
+    },
+    states: {
+      inherit: '沿用上层',
+      enabled: '强制开启',
+      disabled: '强制关闭',
+    },
+    defaults: {
+      enabled: '系统默认：开启',
+      disabled: '系统默认：关闭',
+    },
+    folderTitle: '文件夹插件 · {name}',
+    noteTitle: '笔记插件 · {title}',
+    stateLabel: '插件状态',
+    save: '保存插件设置',
+    close: '关闭',
+    empty: '暂无可配置的插件。',
+    feedback: {
+      updated: '插件设置已保存。',
     },
   },
   tags: {

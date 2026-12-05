@@ -214,7 +214,11 @@ describe('notes store', () => {
     const store = useNotesStore()
     await store.fetchNotes()
     const detail = await store.fetchDetail(1)
-    expect(detail?.resolved_plugins).toEqual({ katex: false, mermaid: false })
+    expect(detail?.resolved_plugins).toEqual({
+      math_katex: false,
+      mermaid: false,
+      html_style: false,
+    })
     expect(store.activeDetail).toEqual(detail)
     expect(store.detailRequest.lastLoadedAt).not.toBeNull()
 

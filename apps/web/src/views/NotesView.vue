@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useDisplay } from 'vuetify'
 
 import type { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
 import type { Note, NoteDetail, NoteInput } from '@/api/notes'
 import NoteEditor from '@/components/notes/NoteEditor.vue'
+import PluginConfigPanel from '@/components/plugins/PluginConfigPanel.vue'
 import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
@@ -22,6 +24,7 @@ interface FolderDraft {
 }
 
 const { t, locale } = useI18n()
+const { smAndDown } = useDisplay()
 const store = useNotesStore()
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
@@ -43,6 +46,8 @@ const folderSaving = ref(false)
 const folderDeleteTarget = ref<Folder | null>(null)
 const folderDeleting = ref(false)
 const folderNameInput = ref<{ focus: () => void } | null>(null)
+const folderPluginTarget = ref<Folder | null>(null)
+const notePluginsOpen = ref(false)
 
 const { error: initialError, loading: initialLoading } = useInitialStates(
   () => store.listRequest,
@@ -69,9 +74,18 @@ const folderParentItems = computed(() => [
   })),
 ])
 const noteFolderItems = computed(() => folderParentItems.value)
-const editorKey = computed(() =>
-  isCreating.value ? `new-${String(createRevision.value)}` : `note-${String(store.activeNoteId)}`,
+const enabledPluginKeys = computed(() =>
+  Object.entries(store.activeDetail?.resolved_plugins ?? {})
+    .filter(([, enabled]) => enabled)
+    .map(([key]) => key)
+    .sort(),
 )
+const editorKey = computed(() => {
+  const noteKey = isCreating.value
+    ? `new-${String(createRevision.value)}`
+    : `note-${String(store.activeNoteId)}`
+  return `${noteKey}-plugins-${enabledPluginKeys.value.join(',')}`
+})
 const dirty = computed(() => formSnapshot() !== savedSnapshot.value)
 const selectedNoteTitle = computed(() => {
   if (isCreating.value) {
@@ -158,6 +172,7 @@ function clearFilters(): void {
 
 function startCreate(): void {
   store.clearDetail()
+  notePluginsOpen.value = false
   isCreating.value = true
   createRevision.value += 1
   draftTitle.value = ''
@@ -170,6 +185,7 @@ function startCreate(): void {
 async function selectNote(id: number): Promise<void> {
   isCreating.value = false
   hasDraft.value = false
+  notePluginsOpen.value = false
   const detail = await execute(() => store.fetchDetail(id))
   if (detail !== undefined) {
     applyDetail(detail)
@@ -185,6 +201,21 @@ async function retryDetail(): Promise<void> {
   const detail = await execute(() => store.fetchDetail(id))
   if (detail !== undefined && !preserveDraft) {
     applyDetail(detail)
+  }
+}
+
+async function handlePluginsSaved(): Promise<void> {
+  folderPluginTarget.value = null
+  notePluginsOpen.value = false
+  const id = store.activeNoteId
+  if (id === null) {
+    return
+  }
+  try {
+    // 配置接口不返回解析结果；只刷新详情，不用响应覆盖当前未保存草稿。
+    await store.fetchDetail(id)
+  } catch (error: unknown) {
+    showFailure(error)
   }
 }
 
@@ -435,6 +466,14 @@ onMounted(() => {
                     @click.stop="openRenameFolder(folder)"
                   />
                   <v-btn
+                    :aria-label="t('notes.folders.plugins', { name: folder.name })"
+                    :data-test="`folder-plugins-${folder.id}`"
+                    icon="mdi-tune-variant"
+                    size="x-small"
+                    variant="text"
+                    @click.stop="folderPluginTarget = folder"
+                  />
+                  <v-btn
                     :aria-label="t('notes.folders.delete', { name: folder.name })"
                     :data-test="`folder-delete-${folder.id}`"
                     icon="mdi-delete-outline"
@@ -540,6 +579,15 @@ onMounted(() => {
             <v-chip color="primary" size="small" variant="tonal">
               {{ dirty ? t('notes.editor.unsaved') : t('notes.editor.saved') }}
             </v-chip>
+            <v-btn
+              v-if="!isCreating && store.activeNoteId !== null"
+              :aria-label="t('notes.editor.plugins')"
+              data-test="note-plugins-open"
+              icon="mdi-tune-variant"
+              size="small"
+              variant="text"
+              @click="notePluginsOpen = true"
+            />
           </v-card-title>
           <v-divider />
           <v-card-text>
@@ -570,6 +618,7 @@ onMounted(() => {
               :key="editorKey"
               v-model:content="draftContent"
               :disabled="saving || deleting"
+              :plugin-keys="enabledPluginKeys"
               @save="saveNote"
             />
           </v-card-text>
@@ -669,6 +718,51 @@ onMounted(() => {
             </v-btn>
           </v-card-actions>
         </v-form>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog
+      :fullscreen="smAndDown"
+      max-width="720"
+      :model-value="folderPluginTarget !== null"
+      @update:model-value="folderPluginTarget = null"
+    >
+      <v-card v-if="folderPluginTarget !== null" :rounded="smAndDown ? '0' : 'lg'">
+        <v-card-title>
+          {{ t('plugins.folderTitle', { name: folderPluginTarget.name }) }}
+        </v-card-title>
+        <v-card-text>
+          <plugin-config-panel
+            :scope-id="folderPluginTarget.id"
+            scope-type="folder"
+            @saved="handlePluginsSaved"
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="folderPluginTarget = null">
+            {{ t('plugins.close') }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog v-model="notePluginsOpen" :fullscreen="smAndDown" max-width="720">
+      <v-card v-if="store.activeNoteId !== null" :rounded="smAndDown ? '0' : 'lg'">
+        <v-card-title>{{ t('plugins.noteTitle', { title: selectedNoteTitle }) }}</v-card-title>
+        <v-card-text>
+          <plugin-config-panel
+            :scope-id="store.activeNoteId"
+            scope-type="note"
+            @saved="handlePluginsSaved"
+          />
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="notePluginsOpen = false">
+            {{ t('plugins.close') }}
+          </v-btn>
+        </v-card-actions>
       </v-card>
     </v-dialog>
 

@@ -1,8 +1,35 @@
+// @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
+import { Markdown } from 'tiptap-markdown'
 import { nextTick } from 'vue'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import NoteEditor from '@/components/notes/NoteEditor.vue'
+import {
+  PLUGIN_KEY_HTML_STYLE,
+  PLUGIN_KEY_MATH,
+  PLUGIN_KEY_MERMAID,
+} from '@/components/notes/extensions'
+
+// jsdom 未实现 Range 布局 API，prosemirror-view 的 scrollToSelection 依赖它们，
+// 打桩返回空矩形／空列表，避免 unhandled error 拖垮门禁。
+Range.prototype.getClientRects = function (): DOMRectList {
+  return { length: 0, item: () => null } as unknown as DOMRectList
+}
+Range.prototype.getBoundingClientRect = function (): DOMRect {
+  return {
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    toJSON: () => ({}),
+  }
+}
+
 beforeEach(() => {
   void allure.epic('便签')
   void allure.feature('components/NoteEditor')
@@ -30,9 +57,10 @@ interface EditorVm {
 
 async function mountEditor(
   content = '# 标题\n\n**加粗** 与 *斜体*。',
+  pluginKeys: readonly string[] = [],
 ): Promise<{ vm: EditorVm; wrapper: ReturnType<typeof mount> }> {
   const wrapper = mount(NoteEditor, {
-    props: { content },
+    props: { content, pluginKeys },
     attachTo: document.body,
   })
   await flushPromises()
@@ -49,6 +77,7 @@ async function clickCommand(wrapper: ReturnType<typeof mount>, label: string): P
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   document.body.innerHTML = ''
 })
 
@@ -98,6 +127,34 @@ describe('NoteEditor', () => {
     expect(vm.getMarkdown()).toContain('正文')
     expect(wrapper.emitted('update:content')).not.toBeUndefined()
     wrapper.unmount()
+  })
+
+  it('按 pluginKeys 注册数学与 Mermaid 扩展，Markdown 往返不丢源文本', async () => {
+    const source = '行内公式 $x^2$。\n\n```mermaid\ngraph TD; A-->B;\n```'
+    const { vm, wrapper } = await mountEditor(source, [PLUGIN_KEY_MATH, PLUGIN_KEY_MERMAID])
+
+    expect(wrapper.find('[data-type="math-inline"]').exists()).toBe(true)
+    expect(wrapper.find('[data-type="mermaid"]').exists()).toBe(true)
+    const initial = vm.getMarkdown()
+    expect(initial).toContain('$x^2$')
+    expect(initial).toContain('```mermaid')
+    expect(initial).toContain('graph TD; A-->B;')
+    vm.setContent(initial)
+    expect(vm.getMarkdown()).toBe(initial)
+    wrapper.unmount()
+  })
+
+  it('只在 html_style 开启时向 Markdown 解析器传递 html 选项', async () => {
+    const configure = vi.spyOn(Markdown, 'configure')
+    const plain = await mountEditor('普通正文')
+    expect(configure).toHaveBeenLastCalledWith(expect.objectContaining({ html: false }))
+    plain.wrapper.unmount()
+
+    const styled = await mountEditor('<div class="note-info">提示</div>', [PLUGIN_KEY_HTML_STYLE])
+    expect(configure).toHaveBeenLastCalledWith(expect.objectContaining({ html: true }))
+    expect(styled.wrapper.find('[data-note-html-block]').exists()).toBe(true)
+    expect(styled.vm.getMarkdown()).toContain('<div class="note-info">提示</div>')
+    styled.wrapper.unmount()
   })
 
   it('Ctrl／Cmd+S 只发出保存事件，禁用后工具与快捷键均不执行', async () => {

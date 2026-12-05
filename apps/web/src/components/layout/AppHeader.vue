@@ -51,6 +51,13 @@ function openQuickAdd(type: QuickAddType): void {
     >
       <span v-if="mdAndUp">{{ t('globalSearch.open') }}</span>
     </v-btn>
+    <v-btn
+      :aria-label="t('nav.pluginSettings')"
+      data-test="app-header-plugin-settings"
+      icon="mdi-tune-variant"
+      :to="{ name: 'plugin-settings' }"
+      variant="text"
+    />
     <global-quick-add v-if="mdAndUp" @select="openQuickAdd" />
     <global-search-dialog v-model="searchOpen" />
   </v-app-bar>

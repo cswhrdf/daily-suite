@@ -50,6 +50,7 @@ describe('App', () => {
 
     expect(wrapper.find('[aria-label="全局搜索"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="app-header-sticky-notes"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="app-header-plugin-settings"]').exists()).toBe(true)
     const noteAction = wrapper.find(
       '[data-test="nav-action-sticky-notes"], [data-test="bottom-nav-action-sticky-notes"]',
     )

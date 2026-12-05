@@ -32,6 +32,12 @@ const routes: RouteRecordRaw[] = [
         component: () => import('../views/CalendarView.vue'),
         meta: { requiresAuth: true, title: 'nav.calendar', showInNav: true },
       },
+      {
+        path: 'settings/plugins',
+        name: 'plugin-settings',
+        component: () => import('../views/PluginSettingsView.vue'),
+        meta: { requiresAuth: true, title: 'nav.pluginSettings' },
+      },
     ],
   },
   {

@@ -97,7 +97,7 @@ describe('collectNavItems', () => {
 })
 
 describe('应用路由 meta', () => {
-  it('真实路由注册四个页面导航子项，并保留登录页的公开边界', () => {
+  it('真实路由注册四个导航子项与独立设置页，并保留登录页的公开边界', () => {
     const layout = router.options.routes.find((route) => route.path === '/')
     const login = router.options.routes.find((route) => route.path === '/login')
 
@@ -148,6 +148,14 @@ describe('应用路由 meta', () => {
         requiresAuth: true,
         dynamicImport: true,
       },
+      {
+        name: 'plugin-settings',
+        path: 'settings/plugins',
+        title: 'nav.pluginSettings',
+        showInNav: undefined,
+        requiresAuth: true,
+        dynamicImport: true,
+      },
     ])
   })
 
@@ -163,7 +171,7 @@ describe('应用路由 meta', () => {
 
   it('执行业务页面的懒加载并解析出组件', async () => {
     const layout = router.options.routes.find((route) => route.path === '/')
-    const lazyRoutes = ['todos', 'calendar'].map((name) => {
+    const lazyRoutes = ['todos', 'calendar', 'plugin-settings'].map((name) => {
       const route = layout?.children?.find((child) => child.name === name)
       expect(route?.component).toBeTypeOf('function')
       return route?.component as () => Promise<{ default: object }>
@@ -171,7 +179,7 @@ describe('应用路由 meta', () => {
 
     const modules = await Promise.all(lazyRoutes.map((load) => load()))
 
-    expect(modules).toHaveLength(2)
+    expect(modules).toHaveLength(3)
     for (const module of modules) {
       expect(module.default).toBeTypeOf('object')
     }

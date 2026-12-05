@@ -47,6 +47,7 @@ async function testRouter(path: string, title?: string): Promise<Router> {
       { path: '/', component: page, meta: title === undefined ? {} : { title } },
       { path: '/todos', component: page },
       { path: '/calendar', component: page },
+      { path: '/settings/plugins', name: 'plugin-settings', component: page },
       { path: '/other', component: page },
     ],
   })

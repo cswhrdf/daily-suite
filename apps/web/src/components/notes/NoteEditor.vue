@@ -5,12 +5,15 @@ import { Markdown, type MarkdownStorage } from 'tiptap-markdown'
 import { watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { PLUGIN_KEY_HTML_STYLE, resolveExtensions } from '@/components/notes/extensions'
+
 const props = withDefaults(
   defineProps<{
     content: string
     disabled?: boolean
+    pluginKeys?: readonly string[]
   }>(),
-  { disabled: false },
+  { disabled: false, pluginKeys: () => [] },
 )
 
 const emit = defineEmits<{
@@ -57,17 +60,20 @@ const primaryTools = [
   },
 ] as const satisfies readonly { command: ToolbarCommand; icon: string; label: string }[]
 let syncingContent = false
+// 扩展组合由父组件以编辑器 key 固定到单次实例，切换插件时重建而不混入旧 schema。
+const enabledPlugins: ReadonlySet<string> = new Set(props.pluginKeys)
 const editor = useEditor({
   content: props.content,
   editable: !props.disabled,
   extensions: [
     StarterKit,
     Markdown.configure({
-      html: false,
+      html: enabledPlugins.has(PLUGIN_KEY_HTML_STYLE),
       linkify: true,
       transformCopiedText: true,
       transformPastedText: true,
     }),
+    ...resolveExtensions(enabledPlugins),
   ],
   editorProps: {
     attributes: {

@@ -1,5 +1,11 @@
 import type { Folder } from '@/api/folders'
 import type { Note, NoteDetail } from '@/api/notes'
+import type {
+  PluginConfig,
+  PluginConfigScope,
+  PluginConfigState,
+  PluginDefinition,
+} from '@/api/plugins'
 import type { StickyNote } from '@/api/stickyNotes'
 
 /**
@@ -75,7 +81,58 @@ export function copyMarkdownNoteFixtures(): Note[] {
 }
 
 export function toNoteDetail(note: Note): NoteDetail {
-  return { ...note, resolved_plugins: { katex: false, mermaid: false } }
+  return {
+    ...note,
+    resolved_plugins: { math_katex: false, mermaid: false, html_style: false },
+  }
+}
+
+export const pluginDefinitionFixtures: PluginDefinition[] = [
+  {
+    id: 1,
+    key: 'math_katex',
+    name: '数学公式',
+    description: '使用 KaTeX 渲染行内与块级公式。',
+    default_enabled: false,
+    config_schema: null,
+  },
+  {
+    id: 2,
+    key: 'mermaid',
+    name: 'Mermaid 图表',
+    description: '渲染 Mermaid 代码块。',
+    default_enabled: true,
+    config_schema: null,
+  },
+  {
+    id: 3,
+    key: 'html_style',
+    name: 'HTML 样式块',
+    description: '渲染经过白名单清理的样式容器。',
+    default_enabled: false,
+    config_schema: null,
+  },
+]
+
+export function copyPluginDefinitionFixtures(): PluginDefinition[] {
+  return pluginDefinitionFixtures.map((definition) => ({ ...definition }))
+}
+
+export function pluginConfigFixture(
+  pluginKey: string,
+  scopeType: PluginConfigScope,
+  scopeId: number | null,
+  state: PluginConfigState,
+): PluginConfig {
+  return {
+    id: 1,
+    plugin_key: pluginKey,
+    scope_type: scopeType,
+    scope_id: scopeId,
+    state,
+    created_at: '2026-12-01T08:00:00Z',
+    updated_at: '2026-12-03T08:00:00Z',
+  }
 }
 
 export const tagFixtures = [

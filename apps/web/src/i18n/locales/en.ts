@@ -35,6 +35,7 @@ const en = {
     todos: 'To-dos',
     notes: 'Notebook',
     calendar: 'Calendar',
+    pluginSettings: 'Plugin settings',
   },
   login: {
     title: 'Sign in to Daily Suite',
@@ -502,6 +503,7 @@ const en = {
       createTitle: 'New folder',
       editTitle: 'Edit folder',
       rename: 'Rename or move folder “{name}”',
+      plugins: 'Configure plugins for folder “{name}”',
       delete: 'Delete folder “{name}”',
       empty: 'No folders yet. Create one to organize your notes.',
       root: 'Root',
@@ -552,6 +554,7 @@ const en = {
       },
       unsaved: 'Unsaved changes',
       saved: 'Saved',
+      plugins: 'Configure plugins for this note',
       save: 'Save note',
       delete: 'Delete note',
       deleteTitle: 'Delete this note?',
@@ -567,6 +570,37 @@ const en = {
       folderUpdated: 'Folder changes saved.',
       folderRemoved: 'Folder deleted and its content preserved.',
       rollback: 'The operation failed. Try again: {message}',
+    },
+  },
+  plugins: {
+    settings: {
+      eyebrow: 'DAILY-SUITE · SETTINGS',
+      title: 'Plugin settings',
+      subtitle: 'Set user defaults for note plugins. Folders and notes can override them.',
+    },
+    scopes: {
+      user: 'Inherit uses the system default. These settings apply to all your notes by default.',
+      folder:
+        'Inherit uses your user defaults. These settings apply to notes in this folder and its subfolders.',
+      note: 'Inherit uses the folder or user configuration. These settings only affect this note.',
+    },
+    states: {
+      inherit: 'Inherit',
+      enabled: 'Force on',
+      disabled: 'Force off',
+    },
+    defaults: {
+      enabled: 'System default: on',
+      disabled: 'System default: off',
+    },
+    folderTitle: 'Folder plugins · {name}',
+    noteTitle: 'Note plugins · {title}',
+    stateLabel: 'Plugin state',
+    save: 'Save plugin settings',
+    close: 'Close',
+    empty: 'No configurable plugins are available.',
+    feedback: {
+      updated: 'Plugin settings saved.',
     },
   },
   tags: {

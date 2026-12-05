@@ -13,7 +13,13 @@ import router from '@/router'
 import { useNotesStore } from '@/stores/notes'
 import NotesView from '@/views/NotesView.vue'
 
-import { copyMarkdownNoteFixtures, folderFixtures, toNoteDetail } from '../fixtures/entities'
+import {
+  copyMarkdownNoteFixtures,
+  copyPluginDefinitionFixtures,
+  folderFixtures,
+  pluginConfigFixture,
+  toNoteDetail,
+} from '../fixtures/entities'
 import { at, required } from '../utils/data'
 beforeEach(() => {
   void allure.epic('便签')
@@ -33,6 +39,9 @@ const mocks = vi.hoisted(() => ({
   createFolder: vi.fn(),
   updateFolder: vi.fn(),
   removeFolder: vi.fn(),
+  listDefinitions: vi.fn(),
+  listConfigs: vi.fn(),
+  updateConfigs: vi.fn(),
 }))
 
 vi.mock('@/api/notes', () => ({
@@ -49,10 +58,22 @@ vi.mock('@/api/folders', () => ({
   update: mocks.updateFolder,
   remove: mocks.removeFolder,
 }))
+vi.mock('@/api/plugins', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/api/plugins')>()
+  return {
+    ...actual,
+    listDefinitions: mocks.listDefinitions,
+    listConfigs: mocks.listConfigs,
+    updateConfigs: mocks.updateConfigs,
+  }
+})
 
 const NoteEditorStub = defineComponent({
   name: 'NoteEditor',
-  props: { content: { type: String, required: true } },
+  props: {
+    content: { type: String, required: true },
+    pluginKeys: { type: Array, default: () => [] },
+  },
   emits: ['save', 'update:content'],
   setup(props, { expose }) {
     expose({ getMarkdown: () => props.content })
@@ -163,6 +184,9 @@ beforeEach(() => {
     const note = copyMarkdownNoteFixtures().find((item) => item.id === id)
     return Promise.resolve(toNoteDetail(required(note, `笔记 ${String(id)}`)))
   })
+  mocks.listDefinitions.mockImplementation(() => Promise.resolve(copyPluginDefinitionFixtures()))
+  mocks.listConfigs.mockResolvedValue([])
+  mocks.updateConfigs.mockResolvedValue([])
   useSnackbarState().dismiss()
 })
 
@@ -189,7 +213,107 @@ describe('NotesView', () => {
     expect(mocks.get).toHaveBeenCalledWith(1)
     expect(field(wrapper, 'note-title').props('modelValue')).toBe('项目决策记录')
     expect(select(wrapper, 'note-folder').props('modelValue')).toBe(2)
-    expect(store.activeDetail?.resolved_plugins).toEqual({ katex: false, mermaid: false })
+    expect(store.activeDetail?.resolved_plugins).toEqual({
+      math_katex: false,
+      mermaid: false,
+      html_style: false,
+    })
+    wrapper.unmount()
+  })
+
+  it('只把详情中值为 true 的插件键交给编辑器，详情未加载时保持空集合', async () => {
+    mocks.get.mockResolvedValueOnce({
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      resolved_plugins: { math_katex: true, mermaid: false, html_style: true },
+    })
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="note-create"]').trigger('click')
+    expect(wrapper.findComponent(NoteEditor).props('pluginKeys')).toEqual([])
+
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(NoteEditor).props('pluginKeys')).toEqual([
+      'html_style',
+      'math_katex',
+    ])
+    wrapper.unmount()
+  })
+
+  it('文件夹浮层按 folder 作用域读取并保存三态完整快照', async () => {
+    mocks.listConfigs.mockResolvedValueOnce([
+      pluginConfigFixture('mermaid', 'folder', 1, 'enabled'),
+    ])
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="folder-plugins-1"]').trigger('click')
+    await flushPromises()
+
+    expect(mocks.listConfigs).toHaveBeenCalledWith({ scope_type: 'folder', scope_id: 1 })
+    expect(select(wrapper, 'plugin-state-folder-mermaid').props('modelValue')).toBe('enabled')
+    select(wrapper, 'plugin-state-folder-math_katex').vm.$emit('update:modelValue', 'enabled')
+    select(wrapper, 'plugin-state-folder-mermaid').vm.$emit('update:modelValue', 'inherit')
+    select(wrapper, 'plugin-state-folder-html_style').vm.$emit('update:modelValue', 'disabled')
+    mocks.updateConfigs.mockResolvedValueOnce([
+      pluginConfigFixture('math_katex', 'folder', 1, 'enabled'),
+      pluginConfigFixture('mermaid', 'folder', 1, 'inherit'),
+      pluginConfigFixture('html_style', 'folder', 1, 'disabled'),
+    ])
+    await clickDocument('plugin-config-save-folder')
+
+    expect(mocks.updateConfigs).toHaveBeenCalledWith({
+      scope_type: 'folder',
+      scope_id: 1,
+      configs: [
+        { plugin_key: 'math_katex', state: 'enabled' },
+        { plugin_key: 'mermaid', state: 'inherit' },
+        { plugin_key: 'html_style', state: 'disabled' },
+      ],
+    })
+    expect(wrapper.find('[data-test="plugin-config-save-folder"]').exists()).toBe(false)
+    expect(useSnackbarState().state.message).toBe('插件设置已保存。')
+    wrapper.unmount()
+  })
+
+  it('笔记级三态按 note 作用域保存，并刷新解析结果重建编辑器', async () => {
+    mocks.get.mockResolvedValueOnce({
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      resolved_plugins: { math_katex: true, mermaid: true, html_style: false },
+    })
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(NoteEditor).props('pluginKeys')).toEqual(['math_katex', 'mermaid'])
+    await fillField(wrapper, 'note-title', '尚未保存的标题')
+
+    await wrapper.get('[data-test="note-plugins-open"]').trigger('click')
+    await flushPromises()
+    expect(mocks.listConfigs).toHaveBeenCalledWith({ scope_type: 'note', scope_id: 1 })
+    select(wrapper, 'plugin-state-note-math_katex').vm.$emit('update:modelValue', 'disabled')
+    select(wrapper, 'plugin-state-note-mermaid').vm.$emit('update:modelValue', 'inherit')
+    select(wrapper, 'plugin-state-note-html_style').vm.$emit('update:modelValue', 'enabled')
+    mocks.updateConfigs.mockResolvedValueOnce([
+      pluginConfigFixture('math_katex', 'note', 1, 'disabled'),
+      pluginConfigFixture('mermaid', 'note', 1, 'inherit'),
+      pluginConfigFixture('html_style', 'note', 1, 'enabled'),
+    ])
+    mocks.get.mockResolvedValueOnce({
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      resolved_plugins: { math_katex: false, mermaid: true, html_style: true },
+    })
+    await clickDocument('plugin-config-save-note')
+
+    expect(mocks.updateConfigs).toHaveBeenCalledWith({
+      scope_type: 'note',
+      scope_id: 1,
+      configs: [
+        { plugin_key: 'math_katex', state: 'disabled' },
+        { plugin_key: 'mermaid', state: 'inherit' },
+        { plugin_key: 'html_style', state: 'enabled' },
+      ],
+    })
+    expect(mocks.get).toHaveBeenCalledTimes(2)
+    expect(wrapper.findComponent(NoteEditor).props('pluginKeys')).toEqual(['html_style', 'mermaid'])
+    expect(field(wrapper, 'note-title').props('modelValue')).toBe('尚未保存的标题')
+    expect(wrapper.find('[data-test="plugin-config-save-note"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -306,7 +430,11 @@ describe('NotesView', () => {
       folder_id: 1,
     })
     expect(mocks.get).toHaveBeenCalledWith(4)
-    expect(store.activeDetail?.resolved_plugins).toEqual({ katex: false, mermaid: false })
+    expect(store.activeDetail?.resolved_plugins).toEqual({
+      math_katex: false,
+      mermaid: false,
+      html_style: false,
+    })
     expect(useSnackbarState().state.message).toBe('笔记已创建。')
     expect(field(wrapper, 'note-title').props('modelValue')).toBe('新笔记')
     wrapper.unmount()

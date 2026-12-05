@@ -13,6 +13,12 @@ describe('便签入口', () => {
     const layout = router.options.routes.find((route) => route.path === '/')
 
     expect(router.hasRoute('sticky-notes')).toBe(false)
-    expect(layout?.children?.map((route) => route.path)).toEqual(['', 'todos', 'notes', 'calendar'])
+    expect(layout?.children?.map((route) => route.path)).toEqual([
+      '',
+      'todos',
+      'notes',
+      'calendar',
+      'settings/plugins',
+    ])
   })
 })
