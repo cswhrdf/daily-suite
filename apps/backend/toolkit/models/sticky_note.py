@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from django.db import models
 
-from toolkit.models.base import OwnedModel, owner_field
+from core.models.base import OwnedModel, owner_field
 
 # 受控色板：暖黄 / 浅蓝 / 浅绿 / 中性灰，取自设计稿。
 # 后端为权威定义，前端镜像同一组值，新增颜色必须两端同步。
@@ -53,7 +53,7 @@ class StickyNote(OwnedModel):
     is_archived = models.BooleanField(default=False, verbose_name="是否归档")
     position = models.PositiveIntegerField(verbose_name="排序位置")
     tags = models.ManyToManyField(
-        "toolkit.Tag",
+        "tags.Tag",
         blank=True,
         related_name="sticky_notes",
         verbose_name="标签",

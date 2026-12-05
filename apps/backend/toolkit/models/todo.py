@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from django.db import models
 
-from toolkit.models.base import OwnedModel, owner_field
+from core.models.base import OwnedModel, owner_field
 
 # 状态取值与展示名：``pending`` 新建待办默认态，``done`` 表示已完成。
 TODO_STATUS_CHOICES: tuple[tuple[str, str], ...] = (
@@ -76,7 +76,7 @@ class Todo(OwnedModel):
     )
     completed_at = models.DateTimeField(null=True, blank=True, verbose_name="完成时间")
     tags = models.ManyToManyField(
-        "toolkit.Tag",
+        "tags.Tag",
         blank=True,
         related_name="todos",
         verbose_name="标签",

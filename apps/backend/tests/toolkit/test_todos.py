@@ -14,8 +14,8 @@ from freezegun import freeze_time
 from rest_framework import serializers
 from rest_framework.test import APIClient, APIRequestFactory
 
+from tags.models.tag import TAG_COLOR_CHOICES, Tag
 from toolkit.models.sticky_note import StickyNote
-from toolkit.models.tag import TAG_COLOR_CHOICES, Tag
 from toolkit.models.todo import (
     TODO_PRIORITY_CHOICES,
     TODO_STATUS_CHOICES,

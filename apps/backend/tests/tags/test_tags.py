@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from toolkit.models.tag import TAG_COLOR_CHOICES, Tag
+from tags.models.tag import TAG_COLOR_CHOICES, Tag
 
 pytestmark = [
     allure.epic("标签"),

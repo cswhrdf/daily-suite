@@ -11,13 +11,13 @@ from django.contrib.auth.models import User
 from django.urls import reverse
 from rest_framework.test import APIClient
 
+from tags.models.tag import TAG_COLOR_CHOICES, Tag
 from toolkit.models.event import (
     DEFAULT_EVENT_COLOR,
     EVENT_COLOR_CHOICES,
     EVENT_UNTITLED,
     Event,
 )
-from toolkit.models.tag import TAG_COLOR_CHOICES, Tag
 
 if TYPE_CHECKING:
     from rest_framework.response import Response

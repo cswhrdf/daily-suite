@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from django.db import models
 
-from toolkit.models.base import OwnedModel, owner_field
+from core.models.base import OwnedModel, owner_field
 
 # 受控色板：取自设计稿的语义色（主色蓝、辅助橙、成功绿、警告棕、错误红），
 # ``info`` 与 ``primary`` 同值故不重复列出。后端为权威定义，
@@ -57,7 +57,7 @@ class Event(OwnedModel):
         verbose_name="颜色",
     )
     tags = models.ManyToManyField(
-        "toolkit.Tag",
+        "tags.Tag",
         blank=True,
         related_name="events",
         verbose_name="标签",

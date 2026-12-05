@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from django.db import models
 
-from toolkit.models.base import OwnedModel, owner_field
+from core.models.base import OwnedModel, owner_field
 
 # 标题为空时 ``__str__`` 的兜底展示名。
 NOTE_UNTITLED = "未命名笔记"

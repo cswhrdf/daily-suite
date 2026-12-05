@@ -11,13 +11,13 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient, APIRequestFactory
 
+from tags.models.tag import TAG_COLOR_CHOICES, Tag
 from toolkit.models.sticky_note import (
     DEFAULT_STICKY_NOTE_COLOR,
     STICKY_NOTE_COLOR_CHOICES,
     STICKY_NOTE_UNTITLED,
     StickyNote,
 )
-from toolkit.models.tag import TAG_COLOR_CHOICES, Tag
 from toolkit.models.todo import (
     TODO_PRIORITY_CHOICES,
     TODO_STATUS_CHOICES,

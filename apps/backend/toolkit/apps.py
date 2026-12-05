@@ -1,10 +1,7 @@
 """toolkit 应用的 Django 应用配置。"""
 
 from django.apps import AppConfig
-from django.core.checks import register
 from django.db.models.signals import post_migrate
-
-from config.env_checks import run_env_checks
 
 
 def seed_plugin_definitions(**kwargs: object) -> None:  # noqa: ARG001 - 信号处理器无需使用信号参数
@@ -39,14 +36,11 @@ class ToolkitConfig(AppConfig):
     name = "toolkit"
 
     def ready(self) -> None:
-        """应用装载完成时注册启动期环境自检与插件定义种子信号。
+        """应用装载完成时注册插件定义种子信号。
 
-        环境自检只在 ``DEBUG=True`` 时真正连接数据库与缓存（见 ``config.env_checks``），
-        因此注册本身不会给测试与生产环境引入额外外部依赖；种子信号以本应用配置为
-        ``sender``，仅在 toolkit 迁移完成后触发，``dispatch_uid`` 保证重复装载也不会
-        产生重复连接。
+        种子信号以本应用配置为 ``sender``，仅在 toolkit 迁移完成后触发，
+        ``dispatch_uid`` 保证重复装载也不会产生重复连接。
         """
-        register(run_env_checks)
         post_migrate.connect(
             seed_plugin_definitions,
             sender=self,

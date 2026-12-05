@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from django.db import models
 
-from toolkit.models.base import OwnedModel, owner_field
+from core.models.base import OwnedModel, owner_field
 
 # 受控色板：后端为权威定义，前端镜像同一组值，新增颜色必须两端同步。
 TAG_COLOR_CHOICES: tuple[str, ...] = (
@@ -40,7 +40,9 @@ class Tag(OwnedModel):
         verbose_name_plural = "标签"
         # 名字唯一性按用户隔离：不同用户可以各自拥有同名标签。
         unique_together = (("owner", "name"),)
-        indexes = (models.Index(fields=("owner",), name="toolkit_tag_owner_idx"),)
+        # 索引名随表重命名同步为 tags_tag_owner_idx：PostgreSQL 的索引名在同一
+        # schema 内全局唯一，沿用旧的 toolkit_tag_owner_idx 会与旧表索引冲突。
+        indexes = (models.Index(fields=("owner",), name="tags_tag_owner_idx"),)
 
     def __str__(self) -> str:
         """返回标签名称。"""

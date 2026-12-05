@@ -8,7 +8,7 @@ from django.core.checks import Error
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from toolkit.management.commands import check_env
+from core.management.commands import check_env
 
 pytestmark = [
     allure.epic("基础设施"),

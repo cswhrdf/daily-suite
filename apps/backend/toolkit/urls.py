@@ -7,6 +7,7 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from tags.views import TagViewSet
 from toolkit.dashboard import DashboardView
 from toolkit.search import SearchView
 from toolkit.views import (
@@ -16,7 +17,6 @@ from toolkit.views import (
     PluginConfigView,
     PluginDefinitionViewSet,
     StickyNoteViewSet,
-    TagViewSet,
     TodoViewSet,
 )
 

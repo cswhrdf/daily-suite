@@ -2,7 +2,7 @@
 
 业务视图集按功能模块分组，在各实体落地时逐个加入本模块；
 认证与权限沿用全局 DRF 配置，本模块不覆盖认证类。
-各视图集共用的「按归属用户过滤 + 新建时写入归属」规则见 :mod:`toolkit.views.base`。
+各视图集共用的「按归属用户过滤 + 新建时写入归属」规则见 :mod:`core.views.base`。
 """
 
 from __future__ import annotations
@@ -18,15 +18,22 @@ from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from core.schema import crud_schema_view
+from core.services.ordering import (
+    OrderingMessages,
+    apply_positions,
+    ensure_ordered_ids,
+    next_position,
+)
+from core.services.ownership import lock_owner_row
+from core.views.base import OwnerScopedModelViewSet
 from toolkit.filters import EventFilterSet, NoteFilterSet, StickyNoteFilterSet, TodoFilterSet
 from toolkit.models.event import Event
 from toolkit.models.folder import Folder
 from toolkit.models.note import Note
 from toolkit.models.plugin import PluginConfig, PluginDefinition
 from toolkit.models.sticky_note import StickyNote
-from toolkit.models.tag import Tag
 from toolkit.models.todo import TODO_STATUS_PENDING, Todo
-from toolkit.schema import crud_schema_view
 from toolkit.serializers import (
     EventSerializer,
     FolderMoveSerializer,
@@ -42,20 +49,12 @@ from toolkit.serializers import (
     StickyNoteConvertToTodoSerializer,
     StickyNoteReorderSerializer,
     StickyNoteSerializer,
-    TagSerializer,
     TodoMoveSerializer,
     TodoSerializer,
     ensure_one_level_parent,
 )
 from toolkit.services.folder import validate_folder_parent
-from toolkit.services.ordering import (
-    OrderingMessages,
-    apply_positions,
-    ensure_ordered_ids,
-    next_position,
-)
 from toolkit.services.todo_state import status_transition
-from toolkit.views.base import OwnerScopedModelViewSet
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -117,16 +116,6 @@ NOTE_MOVE_FOLDER_ERROR = "只能把笔记放到当前用户自己的文件夹下
 FOLDER_MOVE_PARENT_ERROR = "只能把文件夹挂到当前用户自己的文件夹下。"
 
 
-def _lock_owner_row(owner: User) -> None:
-    """在事务内锁住当前用户行，串行化同一用户的排序位置分配。
-
-    便签、待办、笔记与文件夹的 ``position`` 都由「当前最大值 + 1」算出，同一用户
-    并发新建时两个请求可能读到同一个最大值而抢到相同位置；锁住用户行后位置分配
-    按用户串行，不同用户之间互不阻塞。
-    """
-    type(owner).objects.select_for_update().get(pk=owner.pk)
-
-
 def _next_sticky_note_position(owner: User) -> int:
     """返回该用户追加一条便签时应使用的 ``position``，空集合从 0 开始。
 
@@ -186,28 +175,6 @@ def _folder_target_group_ids(
 
 
 @crud_schema_view(
-    TagSerializer,
-    "标签",
-    destroy_description="标签已删除，关联的便签、待办、日程不受影响。",
-)
-class TagViewSet(OwnerScopedModelViewSet[Tag]):
-    """全局标签的增删改查视图集。
-
-    查询集始终按当前登录用户过滤，因此访问他人的标签在取对象阶段即返回 404，
-    不依赖额外的对象级权限类。
-    """
-
-    serializer_class = TagSerializer
-    # 归属过滤由基类统一追加，这里用 all() 提供模型信息供 schema 生成推导；
-    # 若用 none()，基类拿到的已经是空集，追加 owner 过滤后永远取不到数据。
-    queryset = Tag.objects.all()
-    search_fields = ("name",)
-    ordering_fields = ("name", "created_at")
-    # 未显式传 ordering 时默认按名称升序，保证列表顺序稳定。
-    ordering = ("name",)
-
-
-@crud_schema_view(
     StickyNoteSerializer,
     "便签",
     destroy_description="便签已删除，关联标签与来源记录的引用不受影响。",
@@ -244,7 +211,7 @@ class StickyNoteViewSet(OwnerScopedModelViewSet[StickyNote]):
         """落库时归属当前用户，并把新便签追加到该用户便签的末尾。"""
         owner = self.owner
         with transaction.atomic():
-            _lock_owner_row(owner)
+            lock_owner_row(owner)
             serializer.save(owner=owner, position=_next_sticky_note_position(owner))
 
     @extend_schema(
@@ -316,7 +283,7 @@ class StickyNoteViewSet(OwnerScopedModelViewSet[StickyNote]):
         status_value: str = cast("str", payload.get("status", TODO_STATUS_PENDING))
 
         with transaction.atomic():
-            _lock_owner_row(owner)
+            lock_owner_row(owner)
             # 便签转出的待办始终是顶级任务，父任务为空，位置按顶级任务分组追加。
             todo = serializer.save(
                 owner=owner,
@@ -359,7 +326,7 @@ class TodoViewSet(OwnerScopedModelViewSet[Todo]):
         parent: Todo | None = cast("Todo | None", serializer.validated_data.get("parent"))
         parent_id = None if parent is None else parent.pk
         with transaction.atomic():
-            _lock_owner_row(owner)
+            lock_owner_row(owner)
             serializer.save(
                 owner=owner,
                 position=_next_todo_position(owner, status_value, parent_id),
@@ -400,7 +367,7 @@ class TodoViewSet(OwnerScopedModelViewSet[Todo]):
         ordered_ids: list[int] = payload.validated_data["ordered_ids"]
 
         with transaction.atomic():
-            _lock_owner_row(owner)
+            lock_owner_row(owner)
             todos = {todo.pk: todo for todo in Todo.objects.filter(owner=owner)}
             target = todos[moved.pk]
             ensure_ordered_ids(
@@ -627,7 +594,7 @@ class FolderViewSet(OwnerScopedModelViewSet[Folder]):
         )
         queryset = Folder.objects.filter(owner=owner, parent=parent)
         with transaction.atomic():
-            _lock_owner_row(owner)
+            lock_owner_row(owner)
             serializer.save(owner=owner, position=next_position(queryset))
 
     @extend_schema(
@@ -664,7 +631,7 @@ class FolderViewSet(OwnerScopedModelViewSet[Folder]):
         parent_id = None if parent is None else parent.pk
 
         with transaction.atomic():
-            _lock_owner_row(owner)
+            lock_owner_row(owner)
             folders = {folder.pk: folder for folder in Folder.objects.filter(owner=owner)}
             target = folders[moved.pk]
             ensure_ordered_ids(
@@ -768,7 +735,7 @@ class NoteViewSet(OwnerScopedModelViewSet[Note]):
         )
         queryset = Note.objects.filter(owner=owner, folder=folder)
         with transaction.atomic():
-            _lock_owner_row(owner)
+            lock_owner_row(owner)
             serializer.save(owner=owner, position=next_position(queryset))
 
     @extend_schema(
@@ -800,7 +767,7 @@ class NoteViewSet(OwnerScopedModelViewSet[Note]):
         folder_id = None if folder is None else folder.pk
 
         with transaction.atomic():
-            _lock_owner_row(owner)
+            lock_owner_row(owner)
             notes = {note.pk: note for note in Note.objects.filter(owner=owner)}
             target = notes[moved.pk]
             ensure_ordered_ids(

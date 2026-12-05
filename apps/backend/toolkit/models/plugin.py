@@ -14,7 +14,7 @@ from typing import TypedDict
 from django.db import models
 from django.db.models import Q
 
-from toolkit.models.base import OwnedModel, owner_field
+from core.models.base import OwnedModel, owner_field
 
 # 作用域类型：用户级、文件夹级、笔记级，解析开关时按「笔记 → 文件夹链 → 用户」
 # 由近及远覆盖。

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from django.db import models
 
-from toolkit.models.base import OwnedModel, owner_field
+from core.models.base import OwnedModel, owner_field
 from toolkit.models.note import Note
 
 # 名称留空时 ``__str__`` 的兜底展示名。
