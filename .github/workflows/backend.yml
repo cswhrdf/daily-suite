@@ -6,13 +6,13 @@
 #     -> uv run ruff check .
 #     -> uv run ruff format . --check
 #     -> uv run mypy
-#     -> uv run pytest --cov=config --cov=toolkit --cov-fail-under=100
+#     -> uv run pytest --cov=config --cov=core --cov=tags --cov=stickynotes --cov=todos --cov=events --cov=notes --cov=plugins --cov=dashboard --cov-fail-under=100
 #     -> uv run pip-audit        （导出 uv.lock 的 requirements 后按 OSV 审计）
 #
 # 关键约束（改动前请先读）：
 #   1) addopts 不再携带覆盖率参数（VS Code 测试面板与本地单测会继承 addopts，
 #      门槛会误判失败），因此 CI 必须显式传
-#      `--cov=config --cov=toolkit --cov-fail-under=100`；不要只传裸 `--cov`，
+#      `--cov=config --cov=core --cov=tags --cov=stickynotes --cov=todos --cov=events --cov=notes --cov=plugins --cov=dashboard --cov-fail-under=100`；不要只传裸 `--cov`，
 #      那会把度量范围扩大到整个运行环境（含 site-packages），既慢又会让 100% 门禁失真。
 #      这里还需追加 `--alluredir`。
 #   2) config/settings/test.py 默认把数据库主机指向 127.0.0.1，所以 PG service
@@ -112,7 +112,7 @@ jobs:
         # 最后用原始退出码退出，保持「覆盖率不达标即 CI 失败」的硬门禁语义。
         run: |
           set +e
-          uv run pytest --cov=config --cov=toolkit --cov-fail-under=100 --cov-report=json:coverage.json --alluredir=allure-results --clean-alluredir
+          uv run pytest --cov=config --cov=core --cov=tags --cov=stickynotes --cov=todos --cov=events --cov=notes --cov=plugins --cov=dashboard --cov-fail-under=100 --cov-report=json:coverage.json --alluredir=allure-results --clean-alluredir
           PYTEST_EXIT=$?
           uv run python ../../scripts/write_allure_gate_result.py "后端覆盖率（pytest）" "$PYTEST_EXIT" allure-results coverage.json
           exit "$PYTEST_EXIT"

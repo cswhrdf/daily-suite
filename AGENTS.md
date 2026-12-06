@@ -17,7 +17,7 @@
 - 安装：`uv sync --locked`
 - lint：`uv run ruff check .`
 - 类型：`uv run mypy`
-- 测试：`uv run pytest --cov=config --cov=toolkit --cov-fail-under=100`（分支覆盖也计入；交互式跑单个测试可省略 --cov 参数）
+- 测试：`uv run pytest --cov=config --cov=core --cov=tags --cov=stickynotes --cov=todos --cov=events --cov=notes --cov=plugins --cov=dashboard --cov-fail-under=100`（分支覆盖也计入；交互式跑单个测试可省略 --cov 参数）
 - 依赖审计：`uv run deptry .`
 
 前端（仓库根，pnpm）：

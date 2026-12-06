@@ -50,7 +50,7 @@ INSTALLED_APPS = [
     "django_celery_results",
     # 本地应用：core 为跨应用的共享基础层，tags 为横向基础字典，
     # stickynotes 承载便签，todos 承载待办，events 承载日程，notes 承载笔记，
-    # plugins 承载插件注册表与开关模型，toolkit 仅留存聚合层。
+    # plugins 承载插件注册表与开关模型，dashboard 承载首页聚合与全局搜索。
     "core",
     "tags",
     "stickynotes",
@@ -58,7 +58,7 @@ INSTALLED_APPS = [
     "events",
     "notes",
     "plugins",
-    "toolkit",
+    "dashboard",
 ]
 
 MIDDLEWARE = [

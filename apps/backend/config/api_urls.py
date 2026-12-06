@@ -1,20 +1,19 @@
-"""toolkit 应用的路由。
+"""API 路由汇总。
 
-业务视图集注册到 ``DefaultRouter`` 后自动获得带尾斜杠的标准路由，
-与全局 ``APPEND_SLASH`` 行为一致；视图集上的 ``@action`` 会随注册一并生成子路由。
+单一 DefaultRouter 承载各业务 ViewSet（保留 api-root 与路由顺序），函数路由挂在其后。
 """
 
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
+from dashboard.dashboard import DashboardView
+from dashboard.search import SearchView
 from events.views import EventViewSet
 from notes.views import FolderViewSet, NoteViewSet, PluginConfigView
 from plugins.views import PluginDefinitionViewSet
 from stickynotes.views import StickyNoteViewSet
 from tags.views import TagViewSet
 from todos.views import TodoViewSet
-from toolkit.dashboard import DashboardView
-from toolkit.search import SearchView
 
 router = DefaultRouter()
 # 显式指定 basename，保证路由名固定为 tag-list / tag-detail，不随模型类名变化。

@@ -40,7 +40,7 @@ uv --directory apps/backend run pytest
 需要完整覆盖率口径时，使用：
 
 ```bash
-uv run pytest --cov=config --cov=toolkit --cov-fail-under=100
+uv run pytest --cov=config --cov=core --cov=tags --cov=stickynotes --cov=todos --cov=events --cov=notes --cov=plugins --cov=dashboard --cov-fail-under=100
 ```
 
 交互式跑单个测试时可以省略 `--cov` 参数。

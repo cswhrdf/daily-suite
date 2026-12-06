@@ -45,7 +45,7 @@ if settings.ENABLE_DEV_ENDPOINTS:  # pragma: no branch
         path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     ]
 
-# 业务路由统一挂在 /api/ 下：toolkit 的 DefaultRouter 会为每个注册的 ViewSet
-# 生成带尾斜杠的标准路由（与 APPEND_SLASH 行为一致）。
+# 业务路由统一挂在 /api/ 下：config.api_urls 汇总各 app 路由，其中的 DefaultRouter
+# 会为每个注册的 ViewSet 生成带尾斜杠的标准路由（与 APPEND_SLASH 行为一致）。
 # 放在最后，先匹配上面更具体的认证与 schema 路径，避免被路由根视图抢先。
-urlpatterns.append(path("api/", include("toolkit.urls")))
+urlpatterns.append(path("api/", include("config.api_urls")))

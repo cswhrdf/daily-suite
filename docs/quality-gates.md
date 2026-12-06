@@ -17,7 +17,7 @@
 
 - `uv run mypy`
 - `strict=true`，并启用 `mypy_django_plugin` 与 `mypy_drf_plugin`。
-- `files=["config","tests"]`。
+- `files=["config", "core", "tags", "stickynotes", "todos", "events", "notes", "plugins", "dashboard", "tests"]`。
 
 ### pytest（测试 + 覆盖率）
 
@@ -26,7 +26,7 @@
 - 需要显式指定覆盖率口径时使用：
 
 ```bash
-uv run pytest --cov=config --cov=toolkit --cov-fail-under=100
+uv run pytest --cov=config --cov=core --cov=tags --cov=stickynotes --cov=todos --cov=events --cov=notes --cov=plugins --cov=dashboard --cov-fail-under=100
 ```
 
 - 脚手架文件（`manage`／`asgi`／`wsgi`／`celery`／`settings`）在 `omit` 列表中，不计入覆盖率。

@@ -4,7 +4,8 @@
 
 后端：
 
-1. mass assignment：``toolkit/serializers.py`` 中所有 ``ModelSerializer`` 的
+1. mass assignment：各业务应用（tags/stickynotes/todos/events/notes/plugins）的
+   ``serializers.py`` 中所有 ``ModelSerializer`` 的
    ``Meta.fields`` 不得使用 ``"__all__"``，也不得包含归属字段 ``"owner"``；
 2. 限流配置：``settings/base.py`` 必须声明全局限流类与速率，
    ``LoginView`` 必须通过 ``throttle_scope = "login"`` 单独限流。
@@ -37,7 +38,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKEND_DIR = REPO_ROOT / "apps" / "backend"
 FRONTEND_SRC_DIR = REPO_ROOT / "apps" / "web" / "src"
 
-SERIALIZERS_PATH = BACKEND_DIR / "toolkit" / "serializers.py"
+# 各业务应用的序列化器文件；mass assignment 检查逐个扫描。
+SERIALIZER_PATHS = tuple(
+    BACKEND_DIR / app / "serializers.py"
+    for app in ("tags", "stickynotes", "todos", "events", "notes", "plugins")
+)
 BASE_SETTINGS_PATH = BACKEND_DIR / "config" / "settings" / "base.py"
 AUTH_VIEWS_PATH = BACKEND_DIR / "config" / "auth_views.py"
 
@@ -119,41 +124,43 @@ def check_mass_assignment() -> tuple[list[Violation], list[str]]:
     violations: list[Violation] = []
     notes: list[str] = []
 
-    if not SERIALIZERS_PATH.is_file():
-        return [Violation(SERIALIZERS_PATH, 0, "文件不存在，无法检查 mass assignment。")], notes
-
-    module = ast.parse(SERIALIZERS_PATH.read_text(encoding="utf-8"), filename=str(SERIALIZERS_PATH))
-
-    for node in ast.walk(module):
-        if not isinstance(node, ast.ClassDef):
-            continue
-        if not any(_is_model_serializer_base(base) for base in node.bases):
+    for path in SERIALIZER_PATHS:
+        if not path.is_file():
+            violations.append(Violation(path, 0, "文件不存在，无法检查 mass assignment。"))
             continue
 
-        meta = _find_meta_class(node)
-        if meta is None:
-            notes.append(f"{node.name}: 未找到 Meta 类，无法静态解析 fields，请人工复核。")
-            continue
+        module = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
-        fields_assign = _find_assignment(meta, "fields")
-        if fields_assign is None:
-            notes.append(f"{node.name}: Meta 未声明 fields，无法静态解析，请人工复核。")
-            continue
-
-        field_values = _extract_string_values(fields_assign.value)
-        if field_values is None:
-            notes.append(f"{node.name}: Meta.fields 非字面量常量，无法静态解析，请人工复核。")
-            continue
-
-        for value in field_values:
-            if value not in FORBIDDEN_FIELD_NAMES:
+        for node in ast.walk(module):
+            if not isinstance(node, ast.ClassDef):
                 continue
-            reason = (
-                "Meta.fields 不得使用 \"__all__\"，必须显式声明字段白名单。"
-                if value == "__all__"
-                else "Meta.fields 不得包含归属字段 \"owner\"，归属只能由服务端写入。"
-            )
-            violations.append(Violation(SERIALIZERS_PATH, fields_assign.lineno, f"{node.name}: {reason}"))
+            if not any(_is_model_serializer_base(base) for base in node.bases):
+                continue
+
+            meta = _find_meta_class(node)
+            if meta is None:
+                notes.append(f"{node.name}: 未找到 Meta 类，无法静态解析 fields，请人工复核。")
+                continue
+
+            fields_assign = _find_assignment(meta, "fields")
+            if fields_assign is None:
+                notes.append(f"{node.name}: Meta 未声明 fields，无法静态解析，请人工复核。")
+                continue
+
+            field_values = _extract_string_values(fields_assign.value)
+            if field_values is None:
+                notes.append(f"{node.name}: Meta.fields 非字面量常量，无法静态解析，请人工复核。")
+                continue
+
+            for value in field_values:
+                if value not in FORBIDDEN_FIELD_NAMES:
+                    continue
+                reason = (
+                    "Meta.fields 不得使用 \"__all__\"，必须显式声明字段白名单。"
+                    if value == "__all__"
+                    else "Meta.fields 不得包含归属字段 \"owner\"，归属只能由服务端写入。"
+                )
+                violations.append(Violation(path, fields_assign.lineno, f"{node.name}: {reason}"))
 
     return violations, notes
 
