@@ -34,6 +34,7 @@ class Migration(migrations.Migration):
             options={
                 'verbose_name': '日程',
                 'verbose_name_plural': '日程',
+                'db_table': 'events_event',
                 'indexes': [models.Index(fields=['owner', 'starts_at'], name='events_event_owner_start_idx')],
             },
         ),

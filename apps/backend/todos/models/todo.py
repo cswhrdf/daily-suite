@@ -85,6 +85,8 @@ class Todo(OwnedModel):
     class Meta:
         """模型元信息：状态列表与截止时间提醒都按用户聚合查询。"""
 
+        # 显式命名数据库表：表名不再随 app label 变化而漂移（Django 推荐做法）。
+        db_table = "todos_todo"
         verbose_name = "待办"
         verbose_name_plural = "待办"
         # 索引名上限 30 字符（Django 校验 E034），故 status 缩写为 st。

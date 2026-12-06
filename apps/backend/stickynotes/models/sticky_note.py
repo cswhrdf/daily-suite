@@ -62,6 +62,8 @@ class StickyNote(OwnedModel):
     class Meta:
         """模型元信息：列表查询固定按用户 + 归档状态 + 排序位置过滤。"""
 
+        # 显式命名数据库表：表名不再随 app label 变化而漂移（Django 推荐做法）。
+        db_table = "stickynotes_stickynote"
         verbose_name = "便签"
         verbose_name_plural = "便签"
         # 列表接口的固定过滤条件为 (owner, is_archived)，再按 position 排序，

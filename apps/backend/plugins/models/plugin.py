@@ -91,6 +91,8 @@ class PluginDefinition(models.Model):
     class Meta:
         """模型元信息：注册表条目数量少，读取时按插件标识稳定排序。"""
 
+        # 显式命名数据库表：表名不再随 app label 变化而漂移（Django 推荐做法）。
+        db_table = "plugins_plugindefinition"
         verbose_name = "插件定义"
         verbose_name_plural = "插件定义"
         ordering = ("key",)
@@ -126,6 +128,8 @@ class PluginConfig(OwnedModel):
     class Meta:
         """模型元信息：按作用域拆两段条件唯一约束，兼容用户级空 ``scope_id``。"""
 
+        # 显式命名数据库表：表名不再随 app label 变化而漂移（Django 推荐做法）。
+        db_table = "plugins_pluginconfig"
         verbose_name = "插件开关配置"
         verbose_name_plural = "插件开关配置"
         # PostgreSQL 的约束名在同一 schema 内全局唯一：旧表 ``toolkit_pluginconfig``

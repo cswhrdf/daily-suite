@@ -66,6 +66,8 @@ class Event(OwnedModel):
     class Meta:
         """模型元信息：列表与范围查询固定按用户 + 开始时间过滤。"""
 
+        # 显式命名数据库表：表名不再随 app label 变化而漂移（Django 推荐做法）。
+        db_table = "events_event"
         verbose_name = "日程"
         verbose_name_plural = "日程"
         # 日历按用户拉取某段时间范围的事件，组合索引可让「某用户的日程」查询

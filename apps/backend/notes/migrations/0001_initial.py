@@ -28,6 +28,7 @@ class Migration(migrations.Migration):
             options={
                 'verbose_name': '文件夹',
                 'verbose_name_plural': '文件夹',
+                'db_table': 'notes_folder',
             },
         ),
         migrations.CreateModel(
@@ -46,6 +47,7 @@ class Migration(migrations.Migration):
             options={
                 'verbose_name': '笔记',
                 'verbose_name_plural': '笔记',
+                'db_table': 'notes_note',
                 'ordering': ('position',),
             },
         ),

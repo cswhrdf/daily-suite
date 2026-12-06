@@ -36,6 +36,8 @@ class Tag(OwnedModel):
     class Meta:
         """模型元信息：同一用户名下标签不重名，并为归属字段建索引。"""
 
+        # 显式命名数据库表：表名不再随 app label 变化而漂移（Django 推荐做法）。
+        db_table = "tags_tag"
         verbose_name = "标签"
         verbose_name_plural = "标签"
         # 名字唯一性按用户隔离：不同用户可以各自拥有同名标签。

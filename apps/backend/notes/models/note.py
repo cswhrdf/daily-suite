@@ -42,6 +42,8 @@ class Note(OwnedModel):
     class Meta:
         """模型元信息：列表按手工位置升序，并按用户 + 文件夹 + 位置聚合查询。"""
 
+        # 显式命名数据库表：表名不再随 app label 变化而漂移（Django 推荐做法）。
+        db_table = "notes_note"
         verbose_name = "笔记"
         verbose_name_plural = "笔记"
         ordering = ("position",)

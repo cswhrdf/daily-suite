@@ -27,6 +27,7 @@ class Migration(migrations.Migration):
             options={
                 'verbose_name': '标签',
                 'verbose_name_plural': '标签',
+                'db_table': 'tags_tag',
                 'indexes': [models.Index(fields=['owner'], name='tags_tag_owner_idx')],
                 'unique_together': {('owner', 'name')},
             },

@@ -33,6 +33,7 @@ class Migration(migrations.Migration):
             options={
                 'verbose_name': '便签',
                 'verbose_name_plural': '便签',
+                'db_table': 'stickynotes_stickynote',
                 'indexes': [models.Index(fields=['owner', 'is_archived', 'position'], name='stickynotes_owner_arch_pos_idx')],
             },
         ),

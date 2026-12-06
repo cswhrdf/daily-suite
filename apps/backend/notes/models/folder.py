@@ -102,6 +102,8 @@ class Folder(OwnedModel):
     class Meta:
         """模型元信息：同级列表固定按用户 + 父文件夹 + 位置过滤。"""
 
+        # 显式命名数据库表：表名不再随 app label 变化而漂移（Django 推荐做法）。
+        db_table = "notes_folder"
         verbose_name = "文件夹"
         verbose_name_plural = "文件夹"
         # 索引名上限 30 字符（Django 校验 E034），故 owner/par/pos 缩写。

@@ -27,6 +27,7 @@ class Migration(migrations.Migration):
             options={
                 'verbose_name': '插件定义',
                 'verbose_name_plural': '插件定义',
+                'db_table': 'plugins_plugindefinition',
                 'ordering': ('key',),
             },
         ),
@@ -45,6 +46,7 @@ class Migration(migrations.Migration):
             options={
                 'verbose_name': '插件开关配置',
                 'verbose_name_plural': '插件开关配置',
+                'db_table': 'plugins_pluginconfig',
                 'constraints': [models.UniqueConstraint(condition=models.Q(('scope_type', 'user')), fields=('owner', 'plugin_key', 'scope_type'), name='plugins_plugin_cfg_user_uniq'), models.UniqueConstraint(condition=models.Q(('scope_type', 'user'), _negated=True), fields=('owner', 'plugin_key', 'scope_type', 'scope_id'), name='plugins_plugin_cfg_scope_uniq')],
             },
         ),

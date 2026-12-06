@@ -39,6 +39,7 @@ class Migration(migrations.Migration):
             options={
                 'verbose_name': '待办',
                 'verbose_name_plural': '待办',
+                'db_table': 'todos_todo',
                 'indexes': [models.Index(fields=['owner', 'status', 'position'], name='todos_todo_owner_st_pos_idx'), models.Index(fields=['owner', 'due_at'], name='todos_todo_owner_due_idx')],
             },
         ),
