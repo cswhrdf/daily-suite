@@ -128,16 +128,19 @@ class PluginConfig(OwnedModel):
 
         verbose_name = "插件开关配置"
         verbose_name_plural = "插件开关配置"
+        # PostgreSQL 的约束名在同一 schema 内全局唯一：旧表 ``toolkit_pluginconfig``
+        # 与新表 ``plugins_pluginconfig`` 在迁移图中共存时沿用旧名会冲突，故改用新
+        # 应用名前缀。
         constraints = (
             models.UniqueConstraint(
                 fields=("owner", "plugin_key", "scope_type"),
                 condition=Q(scope_type=SCOPE_TYPE_USER),
-                name="toolkit_plugin_cfg_user_uniq",
+                name="plugins_plugin_cfg_user_uniq",
             ),
             models.UniqueConstraint(
                 fields=("owner", "plugin_key", "scope_type", "scope_id"),
                 condition=~Q(scope_type=SCOPE_TYPE_USER),
-                name="toolkit_plugin_cfg_scope_uniq",
+                name="plugins_plugin_cfg_scope_uniq",
             ),
         )
 

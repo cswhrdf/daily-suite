@@ -50,13 +50,14 @@ INSTALLED_APPS = [
     "django_celery_results",
     # 本地应用：core 为跨应用的共享基础层，tags 为横向基础字典，
     # stickynotes 承载便签，todos 承载待办，events 承载日程，notes 承载笔记，
-    # toolkit 承载插件与聚合层。
+    # plugins 承载插件注册表与开关模型，toolkit 仅留存聚合层。
     "core",
     "tags",
     "stickynotes",
     "todos",
     "events",
     "notes",
+    "plugins",
     "toolkit",
 ]
 
@@ -324,7 +325,7 @@ SPECTACULAR_SETTINGS = {
     # 命名会得到 ScopeTypeEnum / StateEnum 这类泛化名字；显式登记后可稳定输出
     # PluginConfigScopeEnum / PluginConfigStateEnum，与手写契约保持一致。
     "ENUM_NAME_OVERRIDES": {
-        "PluginConfigScopeEnum": "toolkit.models.plugin.SCOPE_TYPE_CHOICES",
-        "PluginConfigStateEnum": "toolkit.models.plugin.PLUGIN_CONFIG_STATE_CHOICES",
+        "PluginConfigScopeEnum": "plugins.models.plugin.SCOPE_TYPE_CHOICES",
+        "PluginConfigStateEnum": "plugins.models.plugin.PLUGIN_CONFIG_STATE_CHOICES",
     },
 }

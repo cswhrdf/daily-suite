@@ -8,13 +8,13 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from events.views import EventViewSet
-from notes.views import FolderViewSet, NoteViewSet
+from notes.views import FolderViewSet, NoteViewSet, PluginConfigView
+from plugins.views import PluginDefinitionViewSet
 from stickynotes.views import StickyNoteViewSet
 from tags.views import TagViewSet
 from todos.views import TodoViewSet
 from toolkit.dashboard import DashboardView
 from toolkit.search import SearchView
-from toolkit.views import PluginConfigView, PluginDefinitionViewSet
 
 router = DefaultRouter()
 # 显式指定 basename，保证路由名固定为 tag-list / tag-detail，不随模型类名变化。

@@ -8,7 +8,8 @@ from django.contrib.auth.models import User
 
 from notes.models.folder import Folder
 from notes.models.note import Note
-from toolkit.models.plugin import (
+from notes.services.plugin_config import resolve_plugin_config
+from plugins.models.plugin import (
     PLUGIN_CONFIG_STATE_DISABLED,
     PLUGIN_CONFIG_STATE_ENABLED,
     PLUGIN_CONFIG_STATE_INHERIT,
@@ -18,7 +19,6 @@ from toolkit.models.plugin import (
     PluginConfig,
     PluginDefinition,
 )
-from toolkit.services.plugin_config import resolve_plugin_config
 
 pytestmark = [
     allure.epic("笔记"),

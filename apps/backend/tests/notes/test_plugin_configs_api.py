@@ -1,4 +1,4 @@
-"""插件接口测试：注册表只读列表、开关配置过滤读取与整作用域覆盖式写入。"""
+"""插件配置接口测试：开关配置过滤读取与整作用域覆盖式写入。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 
 from notes.models.folder import Folder
 from notes.models.note import Note
-from toolkit.models.plugin import (
+from plugins.models.plugin import (
     PLUGIN_CONFIG_STATE_DISABLED,
     PLUGIN_CONFIG_STATE_ENABLED,
     PLUGIN_CONFIG_STATE_INHERIT,
@@ -42,16 +42,6 @@ PLUGIN_CONFIG_FIELDS = {
     "state",
     "created_at",
     "updated_at",
-}
-
-# 插件定义读接口的完整字段集合。
-PLUGIN_DEFINITION_FIELDS = {
-    "id",
-    "key",
-    "name",
-    "description",
-    "default_enabled",
-    "config_schema",
 }
 
 
@@ -105,50 +95,6 @@ def create_other_user(username: str = "stranger") -> User:
 def keys_of(response: Response) -> list[str]:
     """从配置数组响应中提取插件键列表，便于断言过滤与排序。"""
     return [item["plugin_key"] for item in response.data]
-
-
-# ---------- 插件定义 ----------
-
-
-@pytest.mark.django_db
-def test_plugin_definitions_require_authentication() -> None:
-    response = APIClient().get(reverse("plugin-definition-list"))
-
-    assert response.status_code == 401
-
-
-@pytest.mark.django_db
-def test_plugin_definitions_list_is_unpaginated_and_sorted_by_key(
-    auth_client: APIClient,
-) -> None:
-    create_definition("z-tool", default_enabled=True)
-    create_definition("a-tool")
-    create_definition("m-tool")
-
-    response = auth_client.get(reverse("plugin-definition-list"))
-
-    assert response.status_code == 200
-    body = response.json()
-    # 数组而非分页对象。
-    assert isinstance(body, list)
-    assert [item["key"] for item in body] == ["a-tool", "m-tool", "z-tool"]
-    assert set(body[0]) == PLUGIN_DEFINITION_FIELDS
-    assert body[2]["default_enabled"] is True
-
-
-@pytest.mark.django_db
-def test_plugin_definitions_reject_writes(auth_client: APIClient) -> None:
-    response = auth_client.post(
-        reverse("plugin-definition-list"),
-        {"key": "new", "name": "新插件"},
-        format="json",
-    )
-
-    assert response.status_code == 405
-    assert not PluginDefinition.objects.exists()
-
-
-# ---------- 插件配置：读取与过滤 ----------
 
 
 @pytest.mark.django_db
@@ -205,9 +151,6 @@ def test_plugin_configs_reject_invalid_scope_type(auth_client: APIClient) -> Non
 
     assert response.status_code == 400
     assert response.json() == {"scope_type": ["作用域类型不在允许范围内。"]}
-
-
-# ---------- 插件配置：整作用域覆盖式写入 ----------
 
 
 @pytest.mark.django_db

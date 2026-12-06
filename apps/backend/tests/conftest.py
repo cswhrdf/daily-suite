@@ -13,7 +13,7 @@ from factory.declarations import Sequence
 from factory.django import DjangoModelFactory, Password
 from rest_framework.test import APIClient
 
-from toolkit.models.plugin import SEED_PLUGIN_DEFINITIONS, PluginDefinition
+from plugins.models.plugin import SEED_PLUGIN_DEFINITIONS, PluginDefinition
 
 User = get_user_model()
 

@@ -7,7 +7,7 @@ import pytest
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
 
-from toolkit.models.plugin import (
+from plugins.models.plugin import (
     PLUGIN_CONFIG_STATE_CHOICES,
     PLUGIN_CONFIG_STATE_INHERIT,
     SCOPE_TYPE_CHOICES,

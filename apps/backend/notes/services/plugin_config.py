@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from toolkit.models.plugin import (
+from plugins.models.plugin import (
     PLUGIN_CONFIG_STATE_ENABLED,
     PLUGIN_CONFIG_STATE_INHERIT,
     SCOPE_TYPE_FOLDER,

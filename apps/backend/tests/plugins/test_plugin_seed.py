@@ -9,8 +9,8 @@ from __future__ import annotations
 import allure
 import pytest
 
-from toolkit.apps import seed_plugin_definitions
-from toolkit.models.plugin import SEED_PLUGIN_DEFINITIONS, PluginDefinition
+from plugins.apps import seed_plugin_definitions
+from plugins.models.plugin import SEED_PLUGIN_DEFINITIONS, PluginDefinition
 
 pytestmark = [
     allure.epic("笔记"),

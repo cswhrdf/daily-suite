@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 
 from notes.models.folder import Folder
 from notes.models.note import Note
-from toolkit.models.plugin import (
+from plugins.models.plugin import (
     PLUGIN_CONFIG_STATE_DISABLED,
     PLUGIN_CONFIG_STATE_ENABLED,
     PLUGIN_CONFIG_STATE_INHERIT,

@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from django.db import transaction
 from django_filters.rest_framework import DjangoFilterBackend
@@ -16,6 +16,7 @@ from rest_framework import serializers
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from core.services.ordering import (
     OrderingMessages,
@@ -34,10 +35,15 @@ from notes.serializers import (
     NoteDetailSerializer,
     NoteMoveSerializer,
     NoteSerializer,
+    PluginConfigBulkUpdateSerializer,
+    PluginConfigQuerySerializer,
+    PluginConfigSerializer,
 )
 from notes.services.folder import validate_folder_parent
+from plugins.models.plugin import PluginConfig
 
 if TYPE_CHECKING:
+    from django.contrib.auth.models import User
     from rest_framework.request import Request
     from rest_framework.serializers import BaseSerializer
 
@@ -420,3 +426,114 @@ class NoteViewSet(OwnerScopedModelViewSet[Note]):
             )
 
         return Response(self.get_serializer(ordered, many=True).data)
+
+
+# 插件配置是集合级读写：GET 支持三个可选过滤条件，PUT 按单作用域整体覆盖。
+PLUGIN_CONFIG_LIST_DESCRIPTION = (
+    "插件开关配置的读写视图集。\n"
+    "\n"
+    "只返回当前用户的配置，可按作用域类型、作用域主键与插件键过滤，三个条件都可选。\n"
+    "条目数量与插件数同量级，因此不分页，直接返回完整数组；\n"
+    "``scope_type=user`` 时 ``scope_id`` 为空，其余作用域为对应实体主键。"
+)
+PLUGIN_CONFIG_UPDATE_DESCRIPTION = (
+    "插件开关配置的读写视图集。\n"
+    "\n"
+    "按「单个作用域」整作用域覆盖式写入：``configs`` 是该作用域的完整快照，\n"
+    "服务端以它为准重写该作用域的插件开关，而不是与已有记录做增量合并；\n"
+    "``state=inherit`` 表示不在本层覆盖，解析时沿用上层取值。\n"
+    "返回该作用域更新后的完整配置数组。"
+)
+
+
+class PluginConfigView(APIView):
+    """插件开关配置的集合级读写端点，仅提供列表与整作用域覆盖两种操作。
+
+    配置天然以「作用域」为聚合单位：前端总是整块提交某个笔记/文件夹/用户下的
+    开关快照，逐条增删改会留下半更新状态，因此不提供 detail 路由，改用集合级的
+    PUT 做覆盖式写入。写入校验需要 ``Folder`` / ``Note`` 判断作用域归属，故本视图
+    与序列化器随笔记域一同落在 ``notes``。
+    """
+
+    @extend_schema(
+        tags=["plugin-configs"],
+        # 集合级 GET 返回数组，固定为契约中的 ``plugin_configs_list``；
+        # 否则 drf-spectacular 会按非模型视图推测成 ``retrieve``。
+        operation_id="plugin_configs_list",
+        summary="列出插件配置",
+        description=PLUGIN_CONFIG_LIST_DESCRIPTION,
+        parameters=[PluginConfigQuerySerializer],
+        responses=OpenApiResponse(
+            response=PluginConfigSerializer(many=True),
+            description="返回当前用户的插件配置数组。",
+        ),
+    )
+    def get(self, request: Request) -> Response:
+        """按可选的作用域与插件键过滤当前用户的插件配置。
+
+        三个过滤条件互相独立，缺省时不追加任何条件；排序固定为
+        「作用域类型 + 作用域主键 + 插件键」，保证同一作用域的条目聚在一起。
+        """
+        query = PluginConfigQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        owner = cast("User", request.user)
+
+        queryset = PluginConfig.objects.filter(owner=owner)
+        for field in ("plugin_key", "scope_type", "scope_id"):
+            value = query.validated_data.get(field)
+            if value is not None:
+                queryset = queryset.filter(**{field: value})
+        rows = queryset.order_by("scope_type", "scope_id", "plugin_key")
+        return Response(PluginConfigSerializer(rows, many=True).data)
+
+    @extend_schema(
+        tags=["plugin-configs"],
+        summary="批量更新某个作用域的插件配置",
+        description=PLUGIN_CONFIG_UPDATE_DESCRIPTION,
+        request=PluginConfigBulkUpdateSerializer,
+        responses=OpenApiResponse(
+            response=PluginConfigSerializer(many=True),
+            description="返回该作用域更新后的插件配置数组。",
+        ),
+    )
+    def put(self, request: Request) -> Response:
+        """按单个作用域覆盖式写入插件开关。
+
+        ``configs`` 是该作用域的完整快照：先删除该作用域现有记录再批量写入，
+        请求体里未出现的插件即回到「继承上层」；``state=inherit`` 的记录也会
+        落库，用于显式表达「本层不覆盖」。
+        """
+        payload = PluginConfigBulkUpdateSerializer(
+            data=request.data,
+            context={"request": request},
+        )
+        payload.is_valid(raise_exception=True)
+        owner = cast("User", request.user)
+        scope_type: str = payload.validated_data["scope_type"]
+        scope_id: int | None = payload.validated_data.get("scope_id")
+        configs: list[dict[str, Any]] = payload.validated_data["configs"]
+
+        with transaction.atomic():
+            PluginConfig.objects.filter(
+                owner=owner,
+                scope_type=scope_type,
+                scope_id=scope_id,
+            ).delete()
+            PluginConfig.objects.bulk_create(
+                [
+                    PluginConfig(
+                        owner=owner,
+                        plugin_key=item["plugin_key"],
+                        scope_type=scope_type,
+                        scope_id=scope_id,
+                        state=item["state"],
+                    )
+                    for item in configs
+                ],
+            )
+        rows = PluginConfig.objects.filter(
+            owner=owner,
+            scope_type=scope_type,
+            scope_id=scope_id,
+        ).order_by("plugin_key")
+        return Response(PluginConfigSerializer(rows, many=True).data)
