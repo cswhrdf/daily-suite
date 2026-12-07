@@ -42,7 +42,6 @@ const greeting = computed(() => {
 <template>
   <header class="dashboard-header">
     <div class="dashboard-header-copy">
-      <p class="dashboard-header-eyebrow">DAILY-SUITE · HOME</p>
       <h1 class="text-h4">{{ greeting }}</h1>
       <p class="dashboard-header-summary text-body-2">
         {{ formattedDate }} ·
@@ -92,13 +91,6 @@ const greeting = computed(() => {
 
 .dashboard-header-copy h1 {
   font-weight: 750;
-}
-
-.dashboard-header-eyebrow {
-  margin-block-end: 6px;
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-size: 12px;
-  letter-spacing: 2px;
 }
 
 .dashboard-header-summary {

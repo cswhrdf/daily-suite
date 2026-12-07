@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
 import type { Todo, TodoPage, TodoQuery } from '@/api/todos'
-import TagManageDialog from '@/components/tags/TagManageDialog.vue'
 import TodoBoardView from '@/components/todos/TodoBoardView.vue'
 import TodoEditPanel from '@/components/todos/TodoEditPanel.vue'
 import TodoListView from '@/components/todos/TodoListView.vue'
@@ -111,7 +110,6 @@ async function mountView(initialPath?: string): Promise<MountedView> {
         TodoBoardView: true,
         TodoListView: true,
         TodoEditPanel: true,
-        TagManageDialog: true,
       },
     },
   })
@@ -362,7 +360,7 @@ describe('TodosView', () => {
     const loading = mount(TodosView, {
       global: {
         plugins: [pinia, router],
-        stubs: { TodoToolbar: true, TodoBoardView: true, TagManageDialog: true },
+        stubs: { TodoToolbar: true, TodoBoardView: true },
       },
     })
     expect(loading.findComponent(TodoBoardView).props('loading')).toBe(true)
@@ -380,7 +378,7 @@ describe('TodosView', () => {
     const listLoading = mount(TodosView, {
       global: {
         plugins: [listPinia, listRouter],
-        stubs: { TodoToolbar: true, TodoListView: true, TagManageDialog: true },
+        stubs: { TodoToolbar: true, TodoListView: true },
       },
     })
     expect(listLoading.findComponent(TodoListView).props('loading')).toBe(true)
@@ -401,7 +399,7 @@ describe('TodosView', () => {
     failed.wrapper.unmount()
   })
 
-  it('列表分组加载直连对应游标，副标题使用服务端分组总数', async () => {
+  it('列表分组加载直连对应游标，分组计数使用服务端分组总数', async () => {
     localStorage.setItem('daily-suite.todos.view-mode', 'list')
     const { wrapper, store } = await mountView()
     store.listPagination.today.next = '/todos/?group=today&page=2'
@@ -419,21 +417,24 @@ describe('TodosView', () => {
     store.listPagination.week.count = 23
     store.listPagination.inbox.count = 12
     await nextTick()
-    expect(wrapper.text()).toContain('今天 42 · 本周 23 · 待定 12')
+    expect(wrapper.findComponent(TodoListView).props('counts')).toEqual({
+      today: 42,
+      week: 23,
+      inbox: 12,
+      later: 0,
+    })
     wrapper.unmount()
   })
 
-  it('管理标签开关同步，已加载标签不重复请求', async () => {
+  it('页头移除后不再提供标签管理入口，已加载标签不重复请求', async () => {
     const { wrapper, tagsStore } = await mountView()
     expect(mocks.listTags).toHaveBeenCalledTimes(1)
     expect(tagsStore.ordered).toHaveLength(2)
-    const manage = wrapper.findAll('button').find((button) => button.text().includes('管理标签'))
-    await manage?.trigger('click')
-    const dialog = wrapper.findComponent(TagManageDialog)
-    expect(dialog.props('modelValue')).toBe(true)
-    dialog.vm.$emit('update:modelValue', false)
-    await flushPromises()
-    expect(dialog.props('modelValue')).toBe(false)
+    // 标签管理已全局化到顶栏抽屉，待办页不再渲染入口按钮。
+    expect(wrapper.findAll('button').some((button) => button.text().includes('管理标签'))).toBe(
+      false,
+    )
+    expect(wrapper.text()).not.toContain('待办 · 任务流转矩阵')
     wrapper.unmount()
   })
 
@@ -500,9 +501,9 @@ describe('TodosView', () => {
     }
   })
 
-  it('顶部新建按钮打开新建面板', async () => {
+  it('工具栏新建按钮打开新建面板', async () => {
     const { wrapper } = await mountView()
-    await wrapper.find('[data-test="todo-create"]').trigger('click')
+    wrapper.findComponent(TodoToolbar).vm.$emit('create')
     await flushPromises()
     expect(wrapper.findComponent(TodoEditPanel).props('todo')).toBeNull()
     wrapper.unmount()
@@ -694,7 +695,6 @@ describe('TodosView', () => {
           TodoBoardView: true,
           TodoListView: true,
           TodoEditPanel: true,
-          TagManageDialog: true,
         },
       },
     })

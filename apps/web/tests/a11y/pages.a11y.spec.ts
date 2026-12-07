@@ -108,7 +108,6 @@ describe('其余页面可访问性', () => {
             template: '<section aria-label="待办看板"><h2>待办事项</h2></section>',
           },
           TodoEditPanel: true,
-          TagManageDialog: true,
         },
       },
       attachTo: document.body,

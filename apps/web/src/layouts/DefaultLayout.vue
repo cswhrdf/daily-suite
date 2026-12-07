@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 
 import GlobalQuickAdd from '@/components/global/GlobalQuickAdd.vue'
 import GlobalStickyNoteDrawer from '@/components/global/GlobalStickyNoteDrawer.vue'
+import GlobalTagDrawer from '@/components/global/GlobalTagDrawer.vue'
 import AppBottomNavigation from '@/components/layout/AppBottomNavigation.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppNavigationDrawer from '@/components/layout/AppNavigationDrawer.vue'
@@ -16,9 +17,8 @@ import { localDayKey } from '@/utils/calendar'
 const router = useRouter()
 const uiStore = useUiStore()
 const { smAndDown } = useDisplay()
-// 路由导航与全局动作共享清单，便签动作固定置于首页之后。
+// 导航清单完全来自路由 meta；便签改为顶栏全局抽屉入口，不再占导航位。
 const navItems: NavItem[] = collectNavItems(router.options.routes)
-navItems.splice(1, 0, { title: 'nav.stickyNotes', action: 'sticky-notes' })
 
 function openQuickAdd(type: QuickAddType): void {
   if (type === 'sticky-note') {
@@ -48,6 +48,7 @@ function handleNavigationAction(action: string): void {
   <app-bottom-navigation :items="navItems" @action="handleNavigationAction" />
   <global-quick-add v-if="smAndDown" @select="openQuickAdd" />
   <global-sticky-note-drawer />
+  <global-tag-drawer />
   <global-snackbar />
 </template>
 

@@ -35,6 +35,7 @@ const en = {
     todos: 'To-dos',
     notes: 'Notebook',
     calendar: 'Calendar',
+    tags: 'Tags',
     pluginSettings: 'Plugin settings',
   },
   login: {
@@ -224,11 +225,7 @@ const en = {
   },
   todos: {
     page: {
-      eyebrow: 'DAILY-SUITE · TODOS',
-      title: 'To-dos · Task flow matrix',
-      subtitle: 'Today {today} · This week {week} · Unscheduled {inbox}',
       new: 'New to-do',
-      preferences: 'View preference saved automatically',
     },
     toolbar: {
       label: 'To-do filters',
@@ -384,12 +381,9 @@ const en = {
     },
   },
   calendar: {
+    // 页头已移除，page 下只保留工具栏与空态仍在使用的新建按钮文案。
     page: {
-      eyebrow: 'DAILY-SUITE · CALENDAR',
-      title: 'Calendar · Time panorama',
-      subtitle: 'Month / week / day · Events and due to-dos together',
       new: 'New event',
-      preferences: 'View preference saved automatically',
     },
     description: 'Local time zone · Weeks start Monday · To-dos are projected by due time.',
     toolbar: {
@@ -491,8 +485,6 @@ const en = {
   notes: {
     page: {
       eyebrow: 'DAILY-SUITE · NOTES',
-      title: 'Notebook',
-      subtitle: 'Organize content in folders and save it reliably as Markdown source.',
       new: 'New note',
     },
     browser: {

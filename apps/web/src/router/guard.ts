@@ -11,6 +11,8 @@ declare module 'vue-router' {
     title?: string
     /** 是否进入由路由配置派生的主导航。 */
     showInNav?: boolean
+    /** 导航图标的 mdi 名称。 */
+    icon?: string
   }
 }
 

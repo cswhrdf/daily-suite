@@ -9,6 +9,7 @@ import type { Tag } from '@/api/tags'
 import TagChipList from '@/components/tags/TagChipList.vue'
 import TagFilterMenu from '@/components/tags/TagFilterMenu.vue'
 import TagManageDialog from '@/components/tags/TagManageDialog.vue'
+import TagManagePanel from '@/components/tags/TagManagePanel.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import { useTagsStore } from '@/stores/tags'
 
@@ -110,6 +111,17 @@ async function mountDialog(): Promise<{
   })
   await flushPromises()
   return { wrapper, store }
+}
+
+/** 标签管理逻辑已抽到 TagManagePanel，对话框与全局抽屉共用；测试通过面板实例触发内部动作。 */
+function panelActions(wrapper: VueWrapper): {
+  submit: () => Promise<void>
+  confirmDelete: () => Promise<void>
+} {
+  return wrapper.findComponent(TagManagePanel).vm as unknown as {
+    submit: () => Promise<void>
+    confirmDelete: () => Promise<void>
+  }
 }
 
 beforeEach(() => {
@@ -257,7 +269,7 @@ describe('TagManageDialog', () => {
 
     await setTagName('  阅读  ')
     await click('[data-test="tag-color-#217A46"]')
-    query('form.tag-manage-dialog-section').dispatchEvent(
+    query('form.tag-manage-panel-section').dispatchEvent(
       new Event('submit', { bubbles: true, cancelable: true }),
     )
     await nextTick()
@@ -266,8 +278,7 @@ describe('TagManageDialog', () => {
     expect(submit.disabled).toBe(true)
     expect(mocks.create).toHaveBeenCalledTimes(1)
     expect(mocks.create).toHaveBeenCalledWith({ name: '阅读', color: '#217A46' })
-    const exposed = wrapper.vm as unknown as { submit: () => Promise<void> }
-    await exposed.submit()
+    await panelActions(wrapper).submit()
     expect(mocks.create).toHaveBeenCalledTimes(1)
     wrapper.findComponent(VDialog).vm.$emit('update:modelValue', false)
     await nextTick()
@@ -446,8 +457,7 @@ describe('TagManageDialog', () => {
     await clickButtonText('取消')
     expect(wrapper.findAllComponents(VDialog)[1]?.props('modelValue')).toBe(false)
 
-    const exposed = wrapper.vm as unknown as { confirmDelete: () => Promise<void> }
-    await exposed.confirmDelete()
+    await panelActions(wrapper).confirmDelete()
     expect(mocks.remove).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -485,9 +495,9 @@ describe('TagManageDialog', () => {
     await click('[data-test="tag-edit-1"]')
     await click('[data-test="tag-delete-1"]')
     await click('[data-test="tag-delete-confirm"]')
-    const exposed = wrapper.vm as unknown as { confirmDelete: () => Promise<void> }
+    const actions = panelActions(wrapper)
 
-    await exposed.confirmDelete()
+    await actions.confirmDelete()
     wrapper.findAllComponents(VDialog)[0]?.vm.$emit('update:modelValue', false)
     wrapper.findAllComponents(VDialog)[1]?.vm.$emit('update:modelValue', false)
     await nextTick()

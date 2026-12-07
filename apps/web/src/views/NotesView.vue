@@ -373,35 +373,6 @@ onMounted(() => {
 
 <template>
   <section class="notes-view">
-    <header class="notes-view-header">
-      <div class="notes-view-heading">
-        <v-icon aria-hidden="true" color="primary" icon="mdi-notebook-outline" />
-        <div>
-          <h1>{{ t('notes.page.title') }}</h1>
-          <p class="text-body-2 text-medium-emphasis">{{ t('notes.page.subtitle') }}</p>
-        </div>
-      </div>
-      <div class="notes-view-actions">
-        <v-btn
-          v-if="smAndDown"
-          :aria-label="t('notes.browser.open')"
-          data-test="notes-browser-open"
-          icon="mdi-menu"
-          variant="text"
-          @click="browserOpen = true"
-        />
-        <v-btn
-          color="primary"
-          data-test="note-create"
-          prepend-icon="mdi-plus"
-          size="small"
-          @click="startCreate"
-        >
-          {{ t('notes.page.new') }}
-        </v-btn>
-      </div>
-    </header>
-
     <div class="notes-workspace">
       <notes-browser
         v-if="!smAndDown"
@@ -416,13 +387,20 @@ onMounted(() => {
         @select-note="selectNote"
       />
       <v-sheet class="notes-editor-panel" flat :rounded="smAndDown ? '0' : 'lg'">
-        <template v-if="hasDraft">
-          <div class="notes-editor-topbar">
-            <div
-              :aria-label="t('notes.editor.toolbar')"
-              class="notes-editor-toolbar"
-              role="toolbar"
-            >
+        <!-- 顶栏在移动端常驻，保证无草稿（空态/加载/错误）时也能打开笔记浏览面板。 -->
+        <div v-if="hasDraft || smAndDown" class="notes-editor-topbar">
+          <div :aria-label="t('notes.editor.toolbar')" class="notes-editor-toolbar" role="toolbar">
+            <v-btn
+              v-if="smAndDown"
+              :aria-label="t('notes.browser.open')"
+              data-test="notes-browser-open"
+              icon="mdi-menu"
+              size="small"
+              :title="t('notes.browser.open')"
+              variant="text"
+              @click="browserOpen = true"
+            />
+            <template v-if="hasDraft">
               <v-btn
                 :aria-label="t('notes.editor.save')"
                 color="primary"
@@ -512,8 +490,10 @@ onMounted(() => {
                   @click="noteDeleteOpen = true"
                 />
               </v-btn-group>
-            </div>
+            </template>
           </div>
+        </div>
+        <template v-if="hasDraft">
           <v-divider />
           <div class="notes-editor-scroll">
             <app-inline-error
@@ -751,42 +731,10 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
-.notes-view-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--v-style-spacing-4);
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--v-style-spacing-4);
-}
-
-.notes-view-heading {
-  display: flex;
-  gap: var(--v-style-spacing-3);
-  align-items: center;
-  min-width: 0;
-
-  h1 {
-    font-size: 24px;
-    font-weight: 700;
-    line-height: 1.3;
-  }
-
-  p {
-    margin: 2px 0 0;
-  }
-}
-
-.notes-view-actions {
-  display: flex;
-  gap: var(--v-style-spacing-2);
-  align-items: center;
-}
-
 .notes-workspace {
   display: grid;
   grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
-  height: calc(100dvh - 174px);
+  height: calc(100dvh - 96px);
   min-height: 580px;
   overflow: hidden;
   background: rgb(var(--v-theme-surface));
@@ -948,14 +896,8 @@ onMounted(() => {
 }
 
 @media (width <= 600px) {
-  .notes-view-heading {
-    p {
-      display: none;
-    }
-  }
-
   .notes-workspace {
-    height: calc(100dvh - 184px);
+    height: calc(100dvh - 136px);
     min-height: 520px;
     overflow: hidden;
     border-inline: 0;

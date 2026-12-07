@@ -53,7 +53,8 @@ test.describe('首页', () => {
   test('快捷新建菜单仅包含便签 / 待办 / 日程三类', async ({ page }) => {
     await page.goto('/')
 
-    await page.locator('[data-test="global-quick-add"]').click()
+    // 快捷新建已移出顶栏，桌面端入口由首页页头提供。
+    await page.getByRole('button', { name: '新建便签 / 待办 / 日程' }).click()
 
     const items = page.locator('[data-test^="quick-add-"]')
     await expect(items).toHaveCount(3)

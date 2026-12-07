@@ -21,7 +21,6 @@ import {
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppInlineError from '@/components/shared/AppInlineError.vue'
-import TagManageDialog from '@/components/tags/TagManageDialog.vue'
 import TodoBoardView from '@/components/todos/TodoBoardView.vue'
 import TodoEditPanel from '@/components/todos/TodoEditPanel.vue'
 import TodoListView from '@/components/todos/TodoListView.vue'
@@ -42,7 +41,6 @@ const snackbar = useSnackbar()
 const panelOpen = ref(false)
 const saving = ref(false)
 const deleting = ref(false)
-const manageTagsOpen = ref(false)
 const defaultStatus = ref<TodoStatus>('pending')
 const editingTodo = computed(() =>
   store.editingId === null ? null : (store.byId(store.editingId) ?? null),
@@ -93,17 +91,6 @@ const listEmpty = computed(() =>
 )
 const boardEmpty = computed(
   () => store.visible.length === 0 && !TODO_STATUSES.some((status) => store.hasMore(status)),
-)
-// 列表显示当前筛选下各桶的服务端总数；看板只能统计已加载部分。
-const subtitleCounts = computed(() =>
-  store.viewMode === 'list'
-    ? listCounts.value
-    : {
-        today: store.today.length,
-        week: store.thisWeek.length,
-        inbox: store.inbox.length,
-        later: 0,
-      },
 )
 
 function firstQueryValue(
@@ -341,36 +328,6 @@ onMounted(() => {
 
 <template>
   <section class="todos-view">
-    <header class="todos-view-header">
-      <div>
-        <p class="todos-view-eyebrow">{{ t('todos.page.eyebrow') }}</p>
-        <h1 class="text-h4">{{ t('todos.page.title') }}</h1>
-        <p class="text-body-2 text-medium-emphasis">
-          {{
-            t('todos.page.subtitle', {
-              today: subtitleCounts.today,
-              week: subtitleCounts.week,
-              inbox: subtitleCounts.inbox,
-            })
-          }}
-        </p>
-      </div>
-      <div class="todos-view-actions">
-        <span class="text-caption text-medium-emphasis">{{ t('todos.page.preferences') }}</span>
-        <v-btn prepend-icon="mdi-tag-edit-outline" variant="text" @click="manageTagsOpen = true">
-          {{ t('tags.manage.action') }}
-        </v-btn>
-        <v-btn
-          color="primary"
-          data-test="todo-create"
-          prepend-icon="mdi-plus"
-          @click="openCreate()"
-        >
-          {{ t('todos.page.new') }}
-        </v-btn>
-      </div>
-    </header>
-
     <todo-toolbar
       :priority="store.filters.priority"
       :search="store.filters.search"
@@ -381,6 +338,7 @@ onMounted(() => {
       :view="store.filters.view"
       :view-mode="store.viewMode"
       @clear="clearFilters"
+      @create="openCreate()"
       @update:priority="updateFilters({ priority: $event })"
       @update:search="updateFilters({ search: $event })"
       @update:selected-tag="updateFilters({ tag: $event })"
@@ -502,38 +460,5 @@ onMounted(() => {
       @subtask-status="changeStatus"
       @update:model-value="handlePanelVisibility"
     />
-    <tag-manage-dialog v-model="manageTagsOpen" />
   </section>
 </template>
-
-<style scoped>
-.todos-view-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-bottom: 24px;
-}
-
-.todos-view-header h1 {
-  font-weight: 750;
-}
-
-.todos-view-header p:last-child {
-  margin: 6px 0 0;
-}
-
-.todos-view-eyebrow {
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-size: 12px;
-  letter-spacing: 2px;
-}
-
-.todos-view-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-</style>

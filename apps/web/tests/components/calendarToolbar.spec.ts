@@ -34,16 +34,22 @@ describe('CalendarToolbar', () => {
     for (const view of ['month', 'week', 'day'] as const) {
       await wrapper.get(`[data-test="calendar-view-${view}"]`).trigger('click')
     }
+    await wrapper.get('[data-test="calendar-create"]').trigger('click')
     wrapper.findComponent(TagFilterMenu).vm.$emit('update:modelValue', 7)
 
     expect(wrapper.emitted('previous')).toEqual([[]])
     expect(wrapper.emitted('today')).toEqual([[]])
     expect(wrapper.emitted('next')).toEqual([[]])
     expect(wrapper.emitted('update:view')).toEqual([['month'], ['week'], ['day']])
+    expect(wrapper.emitted('create')).toEqual([[]])
     expect(wrapper.emitted('update:selectedTag')).toEqual([[7]])
     expect(wrapper.get('[data-test="calendar-view-month"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.get('[data-test="calendar-view-week"]').attributes('aria-pressed')).toBe('false')
     expect(wrapper.get('[data-test="calendar-view-month"]').text()).toBe('月')
+    // 新建入口随页头移除后由工具栏承接，按钮位于 actions 行最右。
+    const create = wrapper.get('[data-test="calendar-create"]')
+    expect(create.text()).toBe('新建日程')
+    expect(wrapper.get('.calendar-toolbar-actions').element.lastElementChild).toBe(create.element)
     wrapper.unmount()
   })
 

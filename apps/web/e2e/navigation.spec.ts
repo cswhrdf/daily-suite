@@ -30,7 +30,7 @@ test.describe('主导航', () => {
 
       await drawer.getByRole('link', { name: '待办' }).click()
       await expect(page).toHaveURL(/\/todos$/)
-      await expect(page.getByRole('heading', { name: '待办 · 任务流转矩阵' })).toBeVisible()
+      await expect(page.locator('[data-test="todo-create"]')).toBeVisible()
 
       await drawer.getByRole('link', { name: '日历' }).click()
       await expect(page).toHaveURL(/\/calendar/)
@@ -54,7 +54,7 @@ test.describe('主导航', () => {
 
       await bottomNav.getByRole('link', { name: '待办' }).click()
       await expect(page).toHaveURL(/\/todos$/)
-      await expect(page.getByRole('heading', { name: '待办 · 任务流转矩阵' })).toBeVisible()
+      await expect(page.locator('[data-test="todo-create"]')).toBeVisible()
 
       await bottomNav.getByRole('link', { name: '日历' }).click()
       await expect(page).toHaveURL(/\/calendar/)

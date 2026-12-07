@@ -35,6 +35,7 @@ const zhCN = {
     todos: '待办',
     notes: '笔记',
     calendar: '日历',
+    tags: '标签',
     pluginSettings: '插件设置',
   },
   login: {
@@ -223,11 +224,7 @@ const zhCN = {
   },
   todos: {
     page: {
-      eyebrow: 'DAILY-SUITE · TODOS',
-      title: '待办 · 任务流转矩阵',
-      subtitle: '今天 {today} · 本周 {week} · 待定 {inbox}',
       new: '新建待办',
-      preferences: '界面偏好自动保存',
     },
     toolbar: {
       label: '待办筛选工具',
@@ -383,12 +380,9 @@ const zhCN = {
     },
   },
   calendar: {
+    // 页头已移除，page 下只保留工具栏与空态仍在使用的新建按钮文案。
     page: {
-      eyebrow: 'DAILY-SUITE · CALENDAR',
-      title: '日历 · 时间全景视图',
-      subtitle: '月 / 周 / 日 · 日程与到期待办联合展示',
       new: '新建日程',
-      preferences: '界面偏好自动保存',
     },
     description: '本地时区 · 周一为每周起始日 · 待办按截止时间自动投影。',
     toolbar: {
@@ -493,8 +487,6 @@ const zhCN = {
   notes: {
     page: {
       eyebrow: 'DAILY-SUITE · NOTES',
-      title: '笔记',
-      subtitle: '用文件夹整理内容，以 Markdown 源文本可靠保存。',
       new: '新建笔记',
     },
     browser: {

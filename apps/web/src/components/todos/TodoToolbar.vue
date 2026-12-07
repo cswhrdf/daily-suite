@@ -24,6 +24,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   clear: []
+  create: []
   'update:priority': [value: TodoPriority | null]
   'update:search': [value: string]
   'update:selectedTag': [value: number | null]
@@ -161,6 +162,14 @@ function selectPriority(value: unknown): void {
             {{ t('todos.toolbar.board') }}
           </v-btn>
         </div>
+        <v-btn
+          color="primary"
+          data-test="todo-create"
+          prepend-icon="mdi-plus"
+          @click="emit('create')"
+        >
+          {{ t('todos.page.new') }}
+        </v-btn>
       </div>
       <p class="text-body-2 text-medium-emphasis todo-toolbar-hint">
         {{ t('todos.toolbar.alternative') }}

@@ -73,6 +73,17 @@ describe('i18n locale 映射', () => {
     expect(en.state.backToTop).toBe('Back to top')
   })
 
+  it('导航与待办页文案在中英文中保持键名一致', () => {
+    expect(Object.keys(en.nav)).toEqual(Object.keys(zhCN.nav))
+    expect(zhCN.nav.tags).toBe('标签')
+    expect(en.nav.tags).toBe('Tags')
+    // 待办页头移除后，page 下只保留工具栏仍在使用的新建按钮文案。
+    expect(Object.keys(zhCN.todos.page)).toEqual(['new'])
+    expect(Object.keys(en.todos.page)).toEqual(['new'])
+    expect(zhCN.todos.page.new).toBe('新建待办')
+    expect(en.todos.page.new).toBe('New to-do')
+  })
+
   it('便签抽屉与已移除页面文案在中英文中保持同步', () => {
     expect(Object.keys(en.stickyNotes.drawer)).toEqual(Object.keys(zhCN.stickyNotes.drawer))
     expect(zhCN.stickyNotes.drawer).toEqual({
@@ -86,6 +97,11 @@ describe('i18n locale 映射', () => {
     expect('page' in en.stickyNotes).toBe(false)
     expect('notes' in zhCN.home).toBe(false)
     expect('notes' in en.home).toBe(false)
+    // 日历页头移除后，page 下只保留工具栏与空态仍在使用的新建按钮文案。
+    expect(Object.keys(zhCN.calendar.page)).toEqual(['new'])
+    expect(Object.keys(en.calendar.page)).toEqual(['new'])
+    expect(zhCN.calendar.page.new).toBe('新建日程')
+    expect(en.calendar.page.new).toBe('New event')
   })
 
   it('笔记导航、文件夹、列表和编辑器文案在中英文中保持结构一致', () => {

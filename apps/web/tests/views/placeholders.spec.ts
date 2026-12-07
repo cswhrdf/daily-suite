@@ -375,7 +375,8 @@ describe('日历视图', () => {
     mocks.createEvent.mockResolvedValue({ ...event, id: 77, title: '新日程' })
     const wrapper = await mountCalendar()
 
-    await wrapper.find('[data-test="calendar-create"]').trigger('click')
+    // 新建入口已随页头移到工具栏，视图层只需响应工具栏的 create 事件。
+    wrapper.findComponent(CalendarToolbar).vm.$emit('create')
     await nextTick()
     const createEditor = wrapper.findComponent(EventEditDialog)
     expect(createEditor.exists()).toBe(true)

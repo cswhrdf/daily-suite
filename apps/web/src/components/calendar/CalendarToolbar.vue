@@ -21,6 +21,7 @@ withDefaults(
 )
 
 const emit = defineEmits<{
+  create: []
   next: []
   previous: []
   today: []
@@ -110,6 +111,14 @@ const viewLabels = computed<Record<CalendarView, string>>(() => ({
         :tags="tags"
         @update:model-value="emit('update:selectedTag', $event)"
       />
+      <v-btn
+        color="primary"
+        data-test="calendar-create"
+        prepend-icon="mdi-plus"
+        @click="emit('create')"
+      >
+        {{ t('calendar.page.new') }}
+      </v-btn>
     </div>
   </section>
 </template>

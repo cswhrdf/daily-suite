@@ -3,10 +3,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick } from 'vue'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
-import { VApp, VBottomNavigation } from 'vuetify/components'
+import { VApp, VBottomNavigation, VNavigationDrawer, VTooltip } from 'vuetify/components'
 
 import GlobalQuickAdd from '@/components/global/GlobalQuickAdd.vue'
 import GlobalSearchDialog from '@/components/global/GlobalSearchDialog.vue'
+import GlobalTagDrawer from '@/components/global/GlobalTagDrawer.vue'
 import AppBottomNavigation from '@/components/layout/AppBottomNavigation.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
 import AppNavigationDrawer from '@/components/layout/AppNavigationDrawer.vue'
@@ -35,9 +36,9 @@ vi.mock('vuetify', async (importOriginal) => {
 
 const page = defineComponent({ template: '<div />' })
 const items: NavItem[] = [
-  { title: 'nav.home', to: '/' },
-  { title: 'nav.stickyNotes', action: 'sticky-notes' },
-  { title: 'nav.todos', to: '/todos' },
+  { title: 'nav.home', to: '/', icon: 'mdi-home-outline' },
+  { title: 'nav.stickyNotes', action: 'sticky-notes', icon: 'mdi-note-text-outline' },
+  { title: 'nav.todos', to: '/todos', icon: 'mdi-format-list-checks' },
 ]
 
 async function testRouter(path: string, title?: string): Promise<Router> {
@@ -126,7 +127,44 @@ describe('AppBottomNavigation', () => {
 })
 
 describe('AppNavigationDrawer', () => {
-  it('桌面侧栏在首页与待办之间渲染便签按钮并发出动作', async () => {
+  it('桌面竖栏宽 64，图标下方直接渲染小字标签且不再挂载提示层', async () => {
+    display.smAndDown = false
+    display.mdAndUp = true
+    const router = await testRouter('/todos')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppNavigationDrawer, { items }) },
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+
+    expect(wrapper.findComponent(VNavigationDrawer).props('width')).toBe('64')
+    const buttons = wrapper.findAll('.v-navigation-drawer .v-btn')
+    expect(buttons.map((button) => button.attributes('aria-label'))).toEqual([
+      '首页',
+      '便签',
+      '待办',
+    ])
+    expect(buttons.map((button) => button.attributes('title'))).toEqual(['首页', '便签', '待办'])
+    expect(buttons.map((button) => button.text())).toEqual(['首页', '便签', '待办'])
+    expect(buttons.map((button) => button.find('.v-icon').classes())).toEqual([
+      expect.arrayContaining(['mdi-home-outline']),
+      expect.arrayContaining(['mdi-note-text-outline']),
+      expect.arrayContaining(['mdi-format-list-checks']),
+    ])
+    // 文字已直接可见，不再需要悬浮提示层。
+    expect(wrapper.findComponent(VTooltip).exists()).toBe(false)
+    // 当前模块用 nav-item-active 承载激活底色，图标强调仍交给 Vuetify 的 active-color。
+    expect(buttons.map((button) => button.classes().includes('nav-item-active'))).toEqual([
+      false,
+      false,
+      true,
+    ])
+    expect(buttons.at(2)?.classes()).toContain('text-primary')
+    expect(buttons.at(0)?.classes()).toContain('text-on-surface-variant')
+    wrapper.unmount()
+  })
+
+  it('动作项以图标加文字按钮发出动作且不改变路由', async () => {
     display.smAndDown = false
     display.mdAndUp = true
     const router = await testRouter('/')
@@ -138,39 +176,54 @@ describe('AppNavigationDrawer', () => {
     const action = wrapper.find('[data-test="nav-action-sticky-notes"]')
 
     expect(action.element.tagName).toBe('BUTTON')
+    expect(action.text()).toBe('便签')
     await action.trigger('click')
 
     expect(wrapper.findComponent(AppNavigationDrawer).emitted('action')).toEqual([['sticky-notes']])
     expect(router.currentRoute.value.path).toBe('/')
-    expect(wrapper.findAll('.v-list-item').map((item) => item.text())).toEqual([
-      '首页',
-      '便签',
-      '待办',
-    ])
     wrapper.unmount()
   })
 })
 
 describe('AppHeader', () => {
-  it('使用路由标题，缺少标题时回退应用名称', async () => {
+  it('左侧展示品牌与当前页面名，右侧按搜索、便签、标签、插件顺序排列全局动作', async () => {
     const titledRouter = await testRouter('/', 'nav.todos')
-    const titled = mount(VApp, {
+    const wrapper = mount(VApp, {
       slots: { default: () => h(AppHeader) },
       global: { plugins: [titledRouter] },
     })
-    expect(titled.text()).toContain('待办')
-    titled.unmount()
+    await flushPromises()
 
-    const fallbackRouter = await testRouter('/other')
-    const fallback = mount(VApp, {
-      slots: { default: () => h(AppHeader) },
-      global: { plugins: [fallbackRouter] },
-    })
-    expect(fallback.text()).toContain('Daily Suite')
-    fallback.unmount()
+    const logo = wrapper.get('.app-header-logo')
+    expect(logo.attributes('aria-hidden')).toBe('true')
+    expect(logo.text()).toBe('D')
+    expect(wrapper.get('.app-header-title').text()).toBe('Daily Suite')
+    expect(wrapper.get('.app-header-page').text()).toBe('待办')
+    // 快捷新建已移出顶栏，首页与移动端布局各自保留入口。
+    expect(wrapper.findComponent(GlobalQuickAdd).exists()).toBe(false)
+    expect(
+      wrapper.findAll('.v-app-bar .v-btn').map((button) => button.attributes('aria-label')),
+    ).toEqual(['全局搜索', '便签', '标签', '插件设置'])
+    expect(wrapper.find('[data-test="app-header-sticky-notes"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="app-header-tags"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="app-header-plugin-settings"]').exists()).toBe(true)
+    wrapper.unmount()
   })
 
-  it('常驻便签图标打开抽屉，快捷新建便签携带聚焦意图', async () => {
+  it('路由未声明标题时不渲染页面名', async () => {
+    const router = await testRouter('/')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppHeader) },
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('.app-header-title').text()).toBe('Daily Suite')
+    expect(wrapper.find('.app-header-page').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('常驻便签与标签图标打开各自抽屉并显示唤出态', async () => {
     display.smAndDown = false
     display.mdAndUp = true
     const router = await testRouter('/')
@@ -180,21 +233,43 @@ describe('AppHeader', () => {
     })
     await flushPromises()
     const uiStore = useUiStore()
+    const stickyNotes = wrapper.get('[data-test="app-header-sticky-notes"]')
 
-    await wrapper.find('[data-test="app-header-sticky-notes"]').trigger('click')
-    expect(uiStore.stickyNoteDrawerOpen).toBe(true)
-    expect(uiStore.stickyNoteIntent).toBeNull()
+    expect(stickyNotes.classes()).toContain('v-btn--variant-text')
+    expect(stickyNotes.classes()).toContain('text-on-surface-variant')
 
-    uiStore.closeStickyNotes()
-    wrapper.findComponent(GlobalQuickAdd).vm.$emit('select', 'sticky-note')
+    await stickyNotes.trigger('click')
     await nextTick()
     expect(uiStore.stickyNoteDrawerOpen).toBe(true)
-    expect(uiStore.stickyNoteIntent).toEqual({ focusQuickAdd: true })
+    expect(uiStore.stickyNoteIntent).toBeNull()
+    const opened = wrapper.get('[data-test="app-header-sticky-notes"]')
+    expect(opened.classes()).toContain('v-btn--variant-tonal')
+    expect(opened.classes()).toContain('text-primary')
+
+    uiStore.closeStickyNotes()
+    await nextTick()
+    expect(wrapper.get('[data-test="app-header-sticky-notes"]').classes()).toContain(
+      'v-btn--variant-text',
+    )
+
+    const tags = wrapper.get('[data-test="app-header-tags"]')
+    expect(tags.classes()).toContain('v-btn--variant-text')
+    expect(tags.classes()).toContain('text-on-surface-variant')
+    await tags.trigger('click')
+    await nextTick()
+    expect(uiStore.tagDrawerOpen).toBe(true)
+    const tagsOpened = wrapper.get('[data-test="app-header-tags"]')
+    expect(tagsOpened.classes()).toContain('v-btn--variant-tonal')
+    expect(tagsOpened.classes()).toContain('text-primary')
+
+    uiStore.closeTags()
+    await nextTick()
+    expect(wrapper.get('[data-test="app-header-tags"]').classes()).toContain('v-btn--variant-text')
     expect(router.currentRoute.value.path).toBe('/')
     wrapper.unmount()
   })
 
-  it('搜索按钮打开对话框，日程快捷新建进入带日期的创建深链', async () => {
+  it('搜索按钮打开并可关闭全局搜索对话框', async () => {
     display.smAndDown = false
     display.mdAndUp = true
     const router = await testRouter('/')
@@ -210,14 +285,6 @@ describe('AppHeader', () => {
     wrapper.findComponent(GlobalSearchDialog).vm.$emit('update:modelValue', false)
     await nextTick()
     expect(wrapper.findComponent(GlobalSearchDialog).props('modelValue')).toBe(false)
-
-    wrapper.findComponent(GlobalQuickAdd).vm.$emit('select', 'event')
-    // 路由导航在 Vue Router 内部异步收尾，需等待目标路由稳定后再断言。
-    await vi.waitFor(() => {
-      expect(router.currentRoute.value.path).toBe('/calendar')
-    })
-    expect(router.currentRoute.value.query['create']).toBe('1')
-    expect(router.currentRoute.value.query['date']).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     wrapper.unmount()
   })
 
@@ -286,6 +353,7 @@ describe('DefaultLayout', () => {
           AppBottomNavigation: true,
           GlobalQuickAdd: true,
           GlobalStickyNoteDrawer: true,
+          GlobalTagDrawer: true,
           GlobalSnackbar: true,
           // VMain 依赖 Vuetify 布局上下文，单测里替换为桩组件避免注入缺失。
           VMain: true,
@@ -294,9 +362,9 @@ describe('DefaultLayout', () => {
     })
     const uiStore = useUiStore()
     const quickAdd = wrapper.findComponent(GlobalQuickAdd)
+    expect(wrapper.findComponent(GlobalTagDrawer).exists()).toBe(true)
     expect(wrapper.findComponent(AppNavigationDrawer).props('items')).toEqual([
       { title: 'nav.home', to: '/' },
-      { title: 'nav.stickyNotes', action: 'sticky-notes' },
       { title: 'nav.todos', to: '/todos' },
       { title: 'nav.calendar', to: '/calendar' },
     ])
@@ -312,6 +380,7 @@ describe('DefaultLayout', () => {
       expect(router.currentRoute.value.path).toBe('/calendar')
     })
     expect(router.currentRoute.value.query['create']).toBe('1')
+    expect(router.currentRoute.value.query['date']).toMatch(/^\d{4}-\d{2}-\d{2}$/)
 
     uiStore.closeStickyNotes()
     wrapper.findComponent(AppNavigationDrawer).vm.$emit('action', 'sticky-notes')

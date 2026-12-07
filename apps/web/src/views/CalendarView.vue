@@ -327,33 +327,13 @@ onMounted(() => {
 
 <template>
   <section class="calendar-view">
-    <header class="calendar-view-header">
-      <div>
-        <p class="calendar-view-eyebrow">{{ t('calendar.page.eyebrow') }}</p>
-        <h1 class="text-h4">{{ t('calendar.page.title') }}</h1>
-        <p class="text-body-2 text-medium-emphasis">{{ t('calendar.page.subtitle') }}</p>
-      </div>
-      <div class="calendar-view-header-actions">
-        <span v-if="!smAndDown" class="text-caption text-medium-emphasis">
-          {{ t('calendar.page.preferences') }}
-        </span>
-        <v-btn
-          color="primary"
-          data-test="calendar-create"
-          prepend-icon="mdi-plus"
-          @click="openCreate()"
-        >
-          {{ t('calendar.page.new') }}
-        </v-btn>
-      </div>
-    </header>
-
     <calendar-toolbar
       :selected-tag="eventsStore.filters.tag"
       :tags="tagsStore.ordered"
       :tags-loading="tagsStore.listRequest.status === 'loading'"
       :title="title"
       :view="currentView"
+      @create="openCreate()"
       @next="navigate(1)"
       @previous="navigate(-1)"
       @today="goToday"
@@ -475,36 +455,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.calendar-view-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-block-end: 24px;
-}
-
-.calendar-view-header h1 {
-  font-weight: 750;
-}
-
-.calendar-view-header p:last-child {
-  margin: 6px 0 0;
-}
-
-.calendar-view-eyebrow {
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-size: 12px;
-  letter-spacing: 2px;
-}
-
-.calendar-view-header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-}
-
 .calendar-view-timezone {
   margin: 0 0 20px;
 }

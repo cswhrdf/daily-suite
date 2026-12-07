@@ -50,16 +50,23 @@ describe('App', () => {
 
     expect(wrapper.find('[aria-label="全局搜索"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="app-header-sticky-notes"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="app-header-tags"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="app-header-plugin-settings"]').exists()).toBe(true)
-    const noteAction = wrapper.find(
-      '[data-test="nav-action-sticky-notes"], [data-test="bottom-nav-action-sticky-notes"]',
-    )
-    expect(noteAction.exists()).toBe(true)
+    // 顶栏左侧展示品牌占位与软件名，页面名跟随当前路由。
+    expect(wrapper.find('.app-header-logo').text()).toBe('D')
+    expect(wrapper.find('.app-header-title').text()).toBe('Daily Suite')
+    expect(wrapper.find('.app-header-page').text()).toBe('首页')
+    // 便签已从主导航移除，改由顶栏图标唤出全局抽屉。
+    expect(
+      wrapper
+        .find('[data-test="nav-action-sticky-notes"], [data-test="bottom-nav-action-sticky-notes"]')
+        .exists(),
+    ).toBe(false)
     const navigationLabels = wrapper
-      .findAll('.v-bottom-navigation .v-btn, .v-navigation-drawer .v-list-item')
-      .map((item) => item.text())
-    expect(navigationLabels.slice(0, 5)).toEqual(['首页', '便签', '待办', '笔记', '日历'])
-    await noteAction.trigger('click')
+      .findAll('[aria-label="主导航"] .v-btn')
+      .map((item) => item.attributes('aria-label') ?? item.text())
+    expect(navigationLabels).toEqual(['首页', '待办', '笔记', '日历'])
+    await wrapper.get('[data-test="app-header-sticky-notes"]').trigger('click')
     expect(useUiStore().stickyNoteDrawerOpen).toBe(true)
     useUiStore().closeStickyNotes()
     wrapper.findAllComponents(GlobalQuickAdd).at(-1)?.vm.$emit('select', 'sticky-note')

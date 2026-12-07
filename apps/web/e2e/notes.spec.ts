@@ -7,7 +7,7 @@ import { DESKTOP_VIEWPORT } from './support'
 
 const USERNAME = 'note-e2e'
 const PASSWORD = 'note-e2e-pass'
-const NOTE_CREATE = '[data-test="note-create"]'
+const NOTE_CREATE = '[data-test="note-create-browser"]'
 // 标题是原生 input 本身（不是外层容器），因此不再向下追加 input 选择器。
 const NOTE_TITLE = '[data-test="note-title"]'
 const NOTE_EDITOR = '[data-test="note-markdown-editor"]'

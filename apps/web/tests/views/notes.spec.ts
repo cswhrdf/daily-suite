@@ -221,6 +221,11 @@ describe('NotesView', () => {
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()
 
+    // 页面级页头已移除：标题、副标题与页头新建按钮都不再渲染。
+    expect(wrapper.find('.notes-view-header').exists()).toBe(false)
+    expect(wrapper.find('[data-test="note-create"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="note-create-browser"]').exists()).toBe(true)
+
     const toolbar = wrapper.get('.notes-editor-toolbar')
     expect(toolbar.findAll('button')[0]?.attributes('data-test')).toBe('note-save')
     expect(wrapper.find('.notes-editor-topbar .v-chip').exists()).toBe(false)
@@ -372,7 +377,11 @@ describe('NotesView', () => {
   it('移动端隐藏历史命令并保留插件、删除与保存操作', async () => {
     display.smAndDown = true
     const { wrapper } = await mountView()
-    await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
+    // 移动端浏览面板入口归位到编辑器顶栏，无草稿时也必须可用。
+    const browserOpen = wrapper.get('[data-test="notes-browser-open"]')
+    expect(browserOpen.element.closest('.notes-editor-toolbar')).not.toBeNull()
+    expect(browserOpen.attributes('aria-label')).toBe('打开笔记浏览面板')
+    await browserOpen.trigger('click')
     await clickDocument('note-select-1')
     await flushPromises()
 
@@ -399,7 +408,7 @@ describe('NotesView', () => {
       resolved_plugins: { math_katex: true, mermaid: false, html_style: true },
     })
     const { wrapper } = await mountView()
-    await wrapper.get('[data-test="note-create"]').trigger('click')
+    await wrapper.get('[data-test="note-create-browser"]').trigger('click')
     expect(wrapper.findComponent(NoteSourceEditor).props('content')).toBe('')
 
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
@@ -581,7 +590,7 @@ describe('NotesView', () => {
   it('新建校验标题、携带 Markdown 与树中选中文件夹，成功后补取详情并拦截重复保存', async () => {
     const { wrapper, store } = await mountView()
     await wrapper.get('[data-test="folder-select-1"]').trigger('click')
-    await wrapper.get('[data-test="note-create"]').trigger('click')
+    await wrapper.get('[data-test="note-create-browser"]').trigger('click')
     await wrapper.get('[data-test="note-save"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('请输入笔记标题。')
@@ -669,7 +678,7 @@ describe('NotesView', () => {
     await flushPromises()
     expect(noteTitleValue(wrapper)).toBe('项目决策记录')
 
-    await wrapper.get('[data-test="note-create"]').trigger('click')
+    await wrapper.get('[data-test="note-create-browser"]').trigger('click')
     await fillNoteTitle(wrapper, '保留草稿')
     const created = { ...at(copyMarkdownNoteFixtures(), 0), id: 4, title: '保留草稿' }
     mocks.create.mockResolvedValueOnce(created)
