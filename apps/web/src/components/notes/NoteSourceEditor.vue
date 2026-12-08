@@ -22,8 +22,12 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const hostElement = ref<HTMLElement | null>(null)
 const editor = shallowRef<NoteCodeMirrorView | null>(null)
+const cursor = ref({ line: 1, col: 1 })
 let syncingContent = false
 const isReady = computed(() => editor.value !== null && !props.disabled)
+const positionLabel = computed(() =>
+  t('notes.editor.status.position', { line: cursor.value.line, col: cursor.value.col }),
+)
 
 function getMarkdown(): string {
   return editor.value?.getContent() ?? props.content
@@ -80,6 +84,9 @@ onMounted(() => {
         emit('update:content', content)
       }
     },
+    onCursor: (line, col) => {
+      cursor.value = { line, col }
+    },
     onSave: requestSave,
     parent: hostElement.value,
   })
@@ -110,14 +117,59 @@ defineExpose({ focus, getMarkdown, isReady, runCommand, setContent })
 </script>
 
 <template>
-  <div ref="hostElement" class="note-source-editor" />
+  <div class="note-source-editor">
+    <div ref="hostElement" class="note-source-editor-host" />
+    <div class="note-source-editor-status" data-test="note-editor-status">
+      <span>{{ t('notes.editor.status.language') }}</span>
+      <span aria-hidden="true" class="note-source-editor-status-sep">·</span>
+      <span data-test="note-editor-position">{{ positionLabel }}</span>
+      <span aria-hidden="true" class="note-source-editor-status-sep">·</span>
+      <span>{{ t('notes.editor.shortcutSave') }}</span>
+    </div>
+  </div>
 </template>
 
 <style scoped lang="scss">
+/* 外层容器承担卡片外观：边框、圆角、焦点环都落在这里，CodeMirror 主题只管正文。 */
 .note-source-editor {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  overflow: hidden;
+  background: rgb(var(--v-theme-surface-variant));
+  border: var(--v-style-border-subtle);
+  border-radius: var(--v-style-radius-lg);
 
   --note-source-editor-min-height: 420px;
+
+  &:focus-within {
+    border-color: rgb(var(--v-theme-secondary));
+    box-shadow:
+      var(--v-style-ring-focus-outline),
+      0 0 0 6px color-mix(in srgb, rgb(var(--v-theme-secondary)) 18%, transparent);
+  }
+}
+
+/* 宿主只负责撑开剩余高度，让状态条始终贴在卡片底部；CodeMirror 根节点保持块级铺满宽度。 */
+.note-source-editor-host {
+  flex: 1;
+  min-width: 0;
+}
+
+.note-source-editor-status {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  padding-block: var(--v-style-spacing-1);
+  padding-inline: var(--v-style-spacing-3);
+  font-size: 11px;
+  color: rgb(var(--v-theme-on-surface-variant));
+  border-top: var(--v-style-border-divider);
+}
+
+.note-source-editor-status-sep {
+  opacity: 0.5;
 }
 
 @media (width <= 600px) {

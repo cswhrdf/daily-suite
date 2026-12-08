@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import type { ApiError } from '@/api/errors'
@@ -9,11 +10,7 @@ import type { Note, NoteDetail, NoteInput } from '@/api/notes'
 import NotePreview from '@/components/notes/NotePreview.vue'
 import NotesBrowser from '@/components/notes/NotesBrowser.vue'
 import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
-import {
-  editorFormattingTools,
-  editorHistoryTools,
-  type ToolbarCommand,
-} from '@/components/notes/editorToolbar'
+import { editorToolGroups, type ToolbarCommand } from '@/components/notes/editorToolbar'
 import PluginConfigPanel from '@/components/plugins/PluginConfigPanel.vue'
 import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
@@ -32,6 +29,7 @@ interface FolderDraft {
 
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
+const route = useRoute()
 const store = useNotesStore()
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
@@ -102,6 +100,26 @@ const selectedNoteTitle = computed(() => {
   }
   return store.activeDetail?.title ?? store.byId(store.activeNoteId ?? -1)?.title ?? ''
 })
+/** 文档头面包屑：全部笔记 → 文件夹链（沿 parent_id 上溯）→ 当前笔记名。 */
+const breadcrumbItems = computed<string[]>(() => {
+  const foldersById = new Map(store.folders.map((folder) => [folder.id, folder]))
+  const chain: string[] = []
+  let currentId = draftFolderId.value
+  while (currentId !== null) {
+    const folder = foldersById.get(currentId)
+    if (folder === undefined) {
+      break
+    }
+    chain.unshift(folder.name)
+    currentId = folder.parent_id
+  }
+  return [t('notes.folders.all'), ...chain, selectedNoteTitle.value]
+})
+const saveStatusLabel = computed(() =>
+  dirty.value ? t('notes.editor.status.unsaved') : t('notes.editor.status.saved'),
+)
+const draftLines = computed(() => draftContent.value.split('\n').length)
+const draftChars = computed(() => draftContent.value.length)
 
 watch(folderDialogOpen, (open) => {
   if (open) {
@@ -111,6 +129,11 @@ watch(folderDialogOpen, (open) => {
 
 function runToolbarCommand(command: ToolbarCommand): void {
   editorRef.value?.runCommand(command)
+}
+
+/** 菜单项的 disabled 只影响样式，点击仍会触发；保存中不允许打开删除确认。 */
+function requestDeleteNote(): void {
+  noteDeleteOpen.value = !saving.value
 }
 
 function formSnapshot(): string {
@@ -193,6 +216,20 @@ async function retryDetail(): Promise<void> {
   const detail = await execute(() => store.fetchDetail(id))
   if (detail !== undefined && !preserveDraft) {
     applyDetail(detail)
+  }
+}
+
+/**
+ * 深链 `?note=<id>`：只在主键是正整数且已存在于列表中时打开对应笔记，
+ * 与待办 `?todo=<id>` 同款守卫，非法或不存在的 id 一律不动作。
+ * 参数保留在 URL 里，深链可分享、可刷新。
+ */
+function openFromQuery(): void {
+  const raw = route.query['note']
+  const first = Array.isArray(raw) ? raw[0] : raw
+  const id = Number(first ?? Number.NaN)
+  if (Number.isInteger(id) && id > 0 && store.byId(id) !== undefined) {
+    void selectNote(id)
   }
 }
 
@@ -366,8 +403,18 @@ async function deleteFolder(): Promise<void> {
   }
 }
 
+// 已在笔记页时从全局搜索点选另一篇笔记，只改 query 不重新挂载，靠 watch 跟进。
+watch(
+  () => route.query['note'],
+  () => {
+    openFromQuery()
+  },
+)
 onMounted(() => {
-  void loadInitial()
+  // 列表就绪后再定位深链，保证 store.byId 能命中刚加载的笔记。
+  void loadInitial().then(() => {
+    openFromQuery()
+  })
 })
 </script>
 
@@ -387,114 +434,140 @@ onMounted(() => {
         @select-note="selectNote"
       />
       <v-sheet class="notes-editor-panel" flat :rounded="smAndDown ? '0' : 'lg'">
-        <!-- 顶栏在移动端常驻，保证无草稿（空态/加载/错误）时也能打开笔记浏览面板。 -->
-        <div v-if="hasDraft || smAndDown" class="notes-editor-topbar">
-          <div :aria-label="t('notes.editor.toolbar')" class="notes-editor-toolbar" role="toolbar">
-            <v-btn
-              v-if="smAndDown"
-              :aria-label="t('notes.browser.open')"
-              data-test="notes-browser-open"
-              icon="mdi-menu"
-              size="small"
-              :title="t('notes.browser.open')"
-              variant="text"
-              @click="browserOpen = true"
-            />
-            <template v-if="hasDraft">
-              <v-btn
-                :aria-label="t('notes.editor.save')"
-                color="primary"
-                data-test="note-save"
-                icon="mdi-content-save-outline"
-                :loading="saving"
-                size="small"
-                :title="t('notes.editor.save')"
-                variant="text"
-                @click="saveNote"
-              />
-              <v-btn-toggle
-                v-model="viewMode"
-                :aria-label="t('notes.editor.view.label')"
-                class="notes-editor-tool-group"
-                color="primary"
-                mandatory
-                rounded="lg"
-                size="small"
-                variant="text"
-              >
+        <!-- 文档头在移动端常驻，保证无草稿（空态/加载/错误）时也能打开笔记浏览面板。 -->
+        <div v-if="hasDraft || smAndDown" class="notes-editor-doc-header">
+          <v-btn
+            v-if="smAndDown"
+            :aria-label="t('notes.browser.open')"
+            data-test="notes-browser-open"
+            icon="mdi-menu"
+            size="small"
+            :title="t('notes.browser.open')"
+            variant="text"
+            @click="browserOpen = true"
+          />
+          <template v-if="hasDraft">
+            <div class="notes-editor-breadcrumb" data-test="note-breadcrumb">
+              <template v-for="(item, index) in breadcrumbItems" :key="index">
+                <span v-if="index > 0" aria-hidden="true" class="notes-editor-crumb-sep">/</span>
+                <span class="notes-editor-crumb">{{ item }}</span>
+              </template>
+            </div>
+            <v-spacer />
+            <span
+              class="notes-editor-save-status"
+              :class="{ 'notes-editor-save-status-unsaved': dirty }"
+              data-test="note-save-status"
+              role="status"
+            >
+              <span aria-hidden="true" class="notes-editor-save-dot" />
+              {{ saveStatusLabel }}
+            </span>
+            <v-menu location="bottom end">
+              <template #activator="{ props: menuProps }">
                 <v-btn
-                  v-for="mode in viewModes"
-                  :key="mode.value"
-                  :aria-label="t(mode.label)"
-                  :data-test="`note-view-${mode.value}`"
-                  :icon="mode.icon"
-                  :title="t(mode.label)"
-                  :value="mode.value"
-                />
-              </v-btn-toggle>
-              <v-btn-group class="notes-editor-tool-group" rounded="lg" variant="text">
-                <v-btn
-                  v-for="tool in editorFormattingTools"
-                  :key="tool.command"
-                  :aria-label="t(tool.label)"
-                  :data-test="`note-toolbar-${tool.command}`"
-                  :disabled="!editorReady"
-                  :icon="tool.icon"
+                  v-bind="menuProps"
+                  :aria-label="t('notes.editor.more')"
+                  data-test="note-more-menu"
+                  icon="mdi-dots-horizontal"
                   size="small"
-                  :title="t(tool.label)"
+                  :title="t('notes.editor.more')"
                   variant="text"
-                  @click="runToolbarCommand(tool.command)"
                 />
-              </v-btn-group>
-              <v-btn-group
-                v-if="!smAndDown"
-                class="notes-editor-tool-group"
-                rounded="lg"
-                variant="text"
-              >
-                <v-btn
-                  v-for="tool in editorHistoryTools"
-                  :key="tool.command"
-                  :aria-label="t(tool.label)"
-                  :data-test="`note-toolbar-${tool.command}`"
-                  :disabled="!editorReady"
-                  :icon="tool.icon"
-                  size="small"
-                  :title="t(tool.label)"
-                  variant="text"
-                  @click="runToolbarCommand(tool.command)"
-                />
-              </v-btn-group>
-              <v-spacer class="notes-editor-topbar-spacer" />
-              <v-btn-group class="notes-editor-actions" divided rounded="lg" variant="text">
-                <v-btn
+              </template>
+              <v-list density="compact">
+                <v-list-item
                   v-if="!isCreating && store.activeNoteId !== null"
                   :aria-label="t('notes.editor.plugins')"
+                  class="notes-editor-menu-item"
                   data-test="note-plugins-open"
-                  icon="mdi-tune-variant"
-                  size="small"
+                  prepend-icon="mdi-tune-variant"
                   :title="t('notes.editor.plugins')"
-                  variant="text"
                   @click="notePluginsOpen = true"
                 />
-                <v-btn
+                <v-list-item
                   v-if="!isCreating"
                   :aria-label="t('notes.editor.delete')"
-                  color="error"
+                  base-color="error"
+                  class="notes-editor-menu-item"
                   data-test="note-delete"
                   :disabled="saving"
-                  icon="mdi-delete-outline"
-                  size="small"
+                  prepend-icon="mdi-delete-outline"
                   :title="t('notes.editor.delete')"
-                  variant="text"
-                  @click="noteDeleteOpen = true"
+                  @click="requestDeleteNote"
                 />
-              </v-btn-group>
-            </template>
-          </div>
+              </v-list>
+            </v-menu>
+            <v-btn-toggle
+              v-model="viewMode"
+              :aria-label="t('notes.editor.view.label')"
+              class="notes-editor-view-toggle"
+              color="primary"
+              mandatory
+              rounded="lg"
+              size="small"
+              variant="text"
+            >
+              <v-btn
+                v-for="mode in viewModes"
+                :key="mode.value"
+                :aria-label="t(mode.label)"
+                :data-test="`note-view-${mode.value}`"
+                :icon="mode.icon"
+                :title="t(mode.label)"
+                :value="mode.value"
+              />
+            </v-btn-toggle>
+            <v-btn
+              :aria-label="t('notes.editor.save')"
+              color="primary"
+              data-test="note-save"
+              :loading="saving"
+              prepend-icon="mdi-content-save-outline"
+              size="small"
+              :title="t('notes.editor.save')"
+              variant="flat"
+              @click="saveNote"
+            >
+              <span class="notes-editor-save-label">{{ t('notes.editor.save') }}</span>
+              <span aria-hidden="true" class="notes-editor-save-shortcut">
+                {{ t('notes.editor.shortcutSave') }}
+              </span>
+            </v-btn>
+          </template>
+        </div>
+        <div
+          v-if="hasDraft"
+          :aria-label="t('notes.editor.toolbar')"
+          class="notes-editor-format-bar"
+          role="toolbar"
+        >
+          <v-btn-group
+            v-for="group in editorToolGroups"
+            :key="group.group"
+            class="notes-editor-tool-group"
+            rounded="lg"
+            variant="text"
+          >
+            <v-btn
+              v-for="tool in group.tools"
+              :key="tool.command"
+              :aria-label="t(tool.label)"
+              :data-test="`note-toolbar-${tool.command}`"
+              :disabled="!editorReady"
+              :icon="tool.icon"
+              size="small"
+              :title="t(tool.label)"
+              variant="text"
+              @click="runToolbarCommand(tool.command)"
+            />
+          </v-btn-group>
+          <v-spacer />
+          <span class="notes-editor-meta">{{
+            t('notes.editor.meta', { lines: draftLines, chars: draftChars })
+          }}</span>
         </div>
         <template v-if="hasDraft">
-          <v-divider />
           <div class="notes-editor-scroll">
             <app-inline-error
               v-if="store.detailRequest.error !== null"
@@ -750,28 +823,111 @@ onMounted(() => {
   background: rgb(var(--v-theme-surface));
 }
 
-.notes-editor-topbar {
+.notes-editor-doc-header {
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
-  gap: var(--v-style-spacing-1);
+  gap: var(--v-style-spacing-2);
   align-items: center;
-  min-height: 52px;
+  min-height: 56px;
   padding-inline: var(--v-style-spacing-4);
+  background: rgb(var(--v-theme-surface));
+  border-bottom: var(--v-style-border-divider);
 }
 
-.notes-editor-toolbar {
+.notes-editor-breadcrumb {
   display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: var(--v-style-spacing-1);
+  gap: var(--v-style-spacing-2);
   align-items: center;
   min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: rgb(var(--v-theme-on-surface-variant));
 }
 
-.notes-editor-tool-group,
-.notes-editor-actions {
+.notes-editor-crumb {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notes-editor-crumb:last-child {
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.notes-editor-crumb-sep {
   flex-shrink: 0;
+  opacity: 0.5;
+}
+
+.notes-editor-save-status {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--v-style-spacing-1);
+  align-items: center;
+  font-size: 12px;
+  color: rgb(var(--v-theme-success));
+}
+
+.notes-editor-save-status-unsaved {
+  color: rgb(var(--v-theme-warning));
+}
+
+.notes-editor-save-dot {
+  width: 6px;
+  height: 6px;
+  background: rgb(var(--v-theme-success));
+  border-radius: var(--v-style-radius-circle);
+}
+
+.notes-editor-save-status-unsaved .notes-editor-save-dot {
+  background: rgb(var(--v-theme-warning));
+}
+
+.notes-editor-view-toggle {
+  flex-shrink: 0;
+}
+
+/* 菜单项不用 link，以保留 Vuetify 的 Enter / 空格激活；指针样式在此补齐。 */
+.notes-editor-menu-item {
+  cursor: pointer;
+}
+
+.notes-editor-save-label {
+  font-weight: 500;
+}
+
+.notes-editor-save-shortcut {
+  margin-inline-start: var(--v-style-spacing-2);
+  font-family: monospace;
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.notes-editor-format-bar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  gap: var(--v-style-spacing-3);
+  align-items: center;
+  min-height: 48px;
+  padding-inline: var(--v-style-spacing-4);
+  background: color-mix(in srgb, rgb(var(--v-theme-surface-variant)) 40%, transparent);
+  border-bottom: var(--v-style-border-divider);
+}
+
+.notes-editor-tool-group {
+  flex-shrink: 0;
+  gap: var(--v-style-spacing-1);
+  background: rgb(var(--v-theme-surface-variant));
+}
+
+.notes-editor-meta {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: rgb(var(--v-theme-on-surface-variant));
+  white-space: nowrap;
 }
 
 .notes-editor-scroll {
@@ -788,7 +944,7 @@ onMounted(() => {
 
 .notes-document {
   width: calc(100% - 48px);
-  max-width: 780px;
+  max-width: 900px;
   margin-inline: auto;
   padding-block: var(--v-style-spacing-8) 64px;
 }
@@ -904,22 +1060,10 @@ onMounted(() => {
     border-radius: var(--v-style-radius-none);
   }
 
-  .notes-editor-topbar {
+  .notes-editor-doc-header,
+  .notes-editor-format-bar {
     padding-block: var(--v-style-spacing-1);
     padding-inline: var(--v-style-spacing-2);
-  }
-
-  .notes-editor-toolbar,
-  .notes-editor-actions {
-    flex-basis: 100%;
-  }
-
-  .notes-editor-actions {
-    justify-content: flex-end;
-  }
-
-  .notes-editor-topbar-spacer {
-    display: none;
   }
 
   .notes-document {

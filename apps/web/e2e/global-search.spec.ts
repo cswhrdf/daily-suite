@@ -14,13 +14,13 @@ test.beforeEach(async ({ browserName }) => {
 /**
  * 全局搜索对话框。
  *
- * Prism mock 对 `/api/search/` 固定返回三类示例条目（各 1 条，id 均为 0），
+ * Prism mock 对 `/api/search/` 固定返回四类示例条目（各 1 条，id 均为 0），
  * 因此可以稳定断言结果数量，无需真实数据。
  */
 test.describe('全局搜索', () => {
   test.use({ viewport: DESKTOP_VIEWPORT })
 
-  test('输入至少 2 个字符后返回三类结果', async ({ page }) => {
+  test('输入至少 2 个字符后返回四类结果', async ({ page }) => {
     await page.goto('/')
     await page.getByRole('button', { name: '全局搜索', exact: true }).click()
 
@@ -28,9 +28,10 @@ test.describe('全局搜索', () => {
 
     await page.locator('[data-test="global-search-input"] input').fill('便签')
 
-    // 搜索有 300ms 防抖，等待三类结果都渲染出来。
-    await expect(page.locator('[data-test^="search-result-"]')).toHaveCount(3)
+    // 搜索有 300ms 防抖，等待四类结果都渲染出来。
+    await expect(page.locator('[data-test^="search-result-"]')).toHaveCount(4)
     await expect(page.locator('[data-test="search-result-note-0"]')).toBeVisible()
+    await expect(page.locator('[data-test="search-result-md-note-0"]')).toBeVisible()
     await expect(page.locator('[data-test="search-result-todo-0"]')).toBeVisible()
     await expect(page.locator('[data-test="search-result-event-0"]')).toBeVisible()
   })

@@ -12,6 +12,7 @@ const NOTE_CREATE = '[data-test="note-create-browser"]'
 const NOTE_TITLE = '[data-test="note-title"]'
 const NOTE_EDITOR = '[data-test="note-markdown-editor"]'
 const NOTE_SAVE = '[data-test="note-save"]'
+const NOTE_MORE_MENU = '[data-test="note-more-menu"]'
 const FOLDER_CREATE = '[data-test="folder-create"]'
 const FOLDER_NAME = '[data-test="folder-name"] input'
 const NOTES_TREE_ROOT = '[data-test="notes-tree-root"]'
@@ -105,6 +106,8 @@ async function reopenNote(page: Page, title: string): Promise<Locator> {
 /** 通过当前笔记的真实删除流程清理数据，并核对列表中已经不存在该标题。 */
 async function deleteActiveNote(page: Page, title: string): Promise<void> {
   await expect(page.locator(NOTE_TITLE)).toHaveValue(title)
+  // 删除收进文档头的「更多操作」菜单，必须先展开菜单才能点到入口。
+  await page.locator(NOTE_MORE_MENU).click()
   await page.locator('[data-test="note-delete"]').click()
   const confirm = page.locator('[data-test="note-delete-confirm"]')
   await expect(confirm).toBeVisible()

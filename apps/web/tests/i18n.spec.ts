@@ -137,6 +137,23 @@ describe('i18n locale 映射', () => {
     expect(zhCN.notes.folders.cycleWarning).toContain('子文件夹')
   })
 
+  it('全局搜索分组文案在中英文中保持键名与语义一致', () => {
+    // 便签走 memos，Markdown 笔记走 notes，两个键在两种语言里都必须存在且不串味。
+    expect(Object.keys(en.globalSearch.groups)).toEqual(Object.keys(zhCN.globalSearch.groups))
+    expect(zhCN.globalSearch.groups).toEqual({
+      memos: '便签',
+      notes: '笔记',
+      todos: '待办',
+      events: '日程',
+    })
+    expect(en.globalSearch.groups).toEqual({
+      memos: 'Memos',
+      notes: 'Notes',
+      todos: 'To-dos',
+      events: 'Events',
+    })
+  })
+
   it('重复任务文案在中英文中保持键名一致', () => {
     expect(Object.keys(en.todos.recurrence)).toEqual(Object.keys(zhCN.todos.recurrence))
     expect(Object.keys(en.todos.recurrence.weekday)).toEqual(

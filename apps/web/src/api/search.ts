@@ -7,9 +7,10 @@ import type { components, operations } from '@/api/schema'
 import type { StickyNote } from '@/api/stickyNotes'
 import type { Todo } from '@/api/todos'
 
-// 取值与后端 `types` 白名单逐字一致，勿用响应分组键：分组键是复数 `sticky_notes`／`todos`／`events`，
+// 取值与后端 `types` 白名单（`SEARCH_TYPES`）逐字一致，共四个取值，勿用响应分组键：
+// 分组键是复数 `sticky_notes`／`todos`／`events`／`notes`，
 // 直接拿来当 `types` 会拼出后端不认的取值而返回 400。
-export type SearchEntityType = 'sticky_note' | 'todo' | 'event'
+export type SearchEntityType = 'sticky_note' | 'todo' | 'event' | 'note'
 
 /** 便签搜索分组：分组结构与总数取自生成结果，条目用领域收窄类型。 */
 export type StickyNoteSearchGroup = Omit<
@@ -61,7 +62,7 @@ function emptyResponse(): SearchResponse {
   }
 }
 
-/** 搜索三类实体；过短关键词直接返回空结果，不消耗网络请求。 */
+/** 搜索四类实体；过短关键词直接返回空结果，不消耗网络请求。 */
 export async function search(query: SearchQuery, signal?: AbortSignal): Promise<SearchResponse> {
   const keyword = query.q.trim()
   if (Array.from(keyword).length < 2) {

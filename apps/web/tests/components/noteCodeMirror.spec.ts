@@ -39,16 +39,26 @@ interface SaveBinding {
   run: () => boolean
 }
 
-type UpdateListener = (update: {
+interface MockUpdate {
   docChanged: boolean
-  state: { doc: { toString: () => string } }
-}) => void
+  selectionSet: boolean
+  state: {
+    doc: { lineAt: (pos: number) => { from: number; number: number }; toString: () => string }
+    selection: { main: { head: number } }
+  }
+}
 
-function extension(key: string): unknown {
+type UpdateListener = (update: MockUpdate) => void
+
+function extensions(key: string): unknown[] {
   const view = codeMirrorMockState.view
-  const found = view?.state.extensions.find(
+  return (view?.state.extensions ?? []).filter(
     (item) => typeof item === 'object' && item !== null && key in item,
   )
+}
+
+function extension(key: string): unknown {
+  const found = extensions(key)[0]
   if (found === undefined) {
     throw new Error(`找不到扩展：${key}`)
   }
@@ -59,7 +69,40 @@ function extension(key: string): unknown {
   return value
 }
 
-function mountAdapter(disabled = false): {
+/** 取出全部 updateListener 监听器函数（extensions() 返回的是 { updateListener: fn } 包装对象）。 */
+function updateListeners(): UpdateListener[] {
+  return extensions('updateListener').map(
+    (item) => (item as Record<string, unknown>)['updateListener'] as UpdateListener,
+  )
+}
+
+/** 构造只带行列信息的 update：正文变更监听器只看 docChanged，光标监听器读选区与行信息。 */
+function mockUpdate(options: {
+  docChanged?: boolean
+  selectionSet?: boolean
+  head?: number
+  lineFrom?: number
+  lineNumber?: number
+  text?: string
+}): MockUpdate {
+  const text = options.text ?? '未修改'
+  const head = options.head ?? 0
+  const lineFrom = options.lineFrom ?? 0
+  const lineNumber = options.lineNumber ?? 1
+  return {
+    docChanged: options.docChanged ?? false,
+    selectionSet: options.selectionSet ?? false,
+    state: {
+      doc: { lineAt: () => ({ from: lineFrom, number: lineNumber }), toString: () => text },
+      selection: { main: { head } },
+    },
+  }
+}
+
+function mountAdapter(
+  disabled = false,
+  onCursor?: (line: number, col: number) => void,
+): {
   onChange: ReturnType<typeof vi.fn<(content: string) => void>>
   onSave: ReturnType<typeof vi.fn<() => void>>
   options: NoteCodeMirrorOptions
@@ -76,6 +119,9 @@ function mountAdapter(disabled = false): {
     onChange,
     onSave,
     parent,
+  }
+  if (onCursor !== undefined) {
+    options.onCursor = onCursor
   }
   return { onChange, onSave, options, view: createNoteCodeMirror(options) }
 }
@@ -113,9 +159,9 @@ describe('CodeMirror 适配层', () => {
     expect(onSave).toHaveBeenCalledOnce()
 
     const updateListener = extension('updateListener') as UpdateListener
-    updateListener({ docChanged: false, state: { doc: '未修改' } })
+    updateListener(mockUpdate({ text: '未修改' }))
     expect(onChange).not.toHaveBeenCalled()
-    updateListener({ docChanged: true, state: { doc: '已修改' } })
+    updateListener(mockUpdate({ docChanged: true, text: '已修改' }))
     expect(onChange).toHaveBeenCalledWith('已修改')
 
     const serializedTheme = JSON.stringify(codeMirrorMockState.themeSpec)
@@ -127,21 +173,56 @@ describe('CodeMirror 适配层', () => {
     expect(serializedHighlight).not.toMatch(/#[0-9a-fA-F]{3,8}/)
   })
 
-  it('用次级底色区分编辑区、聚焦不画外框并显示行号', () => {
+  it('用次级底色区分编辑区、聚焦不画外框并显示右对齐行号槽', () => {
     mountAdapter()
     const theme = codeMirrorMockState.themeSpec as Record<string, Record<string, string>>
     expect(theme['&']?.['backgroundColor']).toBe('rgb(var(--v-theme-surface-variant))')
     expect(theme['&.cm-focused']?.['outline']).toBe('none')
-    expect(theme['.cm-gutters']?.['backgroundColor']).toBe('rgb(var(--v-theme-surface-variant))')
+    // 行号槽底色由 surface 与 surface-variant 派生，比正文略深，且保留右分隔线。
+    expect(theme['.cm-gutters']?.['backgroundColor']).toBe(
+      'color-mix(in srgb, rgb(var(--v-theme-surface)) 45%, rgb(var(--v-theme-surface-variant)))',
+    )
     expect(theme['.cm-gutters']?.['color']).toBe('rgb(var(--v-theme-on-surface-variant))')
+    expect(theme['.cm-gutters']?.['borderRight']).toBe('var(--v-style-border-divider)')
     expect(theme['.cm-lineNumbers .cm-gutterElement']).toMatchObject({
       padding: '0 var(--v-style-spacing-2)',
       minWidth: 'var(--v-style-spacing-6)',
+      textAlign: 'right',
     })
     expect(theme['.cm-activeLineGutter']?.['backgroundColor']).toContain('--v-theme-on-surface')
 
-    const extensions = codeMirrorMockState.view?.state.extensions ?? []
-    expect(extensions).toContain('lineNumbers')
+    const allExtensions = codeMirrorMockState.view?.state.extensions ?? []
+    expect(allExtensions).toContain('lineNumbers')
+  })
+
+  it('选区或正文变化时通过 onCursor 上报行列，其余更新不上报', () => {
+    const onCursor = vi.fn<(line: number, col: number) => void>()
+    mountAdapter(false, onCursor)
+    const cursorListener = updateListeners()[1]
+    if (cursorListener === undefined) {
+      throw new Error('缺少光标监听器')
+    }
+
+    cursorListener(mockUpdate({ selectionSet: true, head: 7, lineFrom: 5, lineNumber: 2 }))
+    expect(onCursor).toHaveBeenCalledWith(2, 3)
+
+    cursorListener(mockUpdate({ docChanged: true, head: 4, lineFrom: 0, lineNumber: 1 }))
+    expect(onCursor).toHaveBeenLastCalledWith(1, 5)
+
+    cursorListener(mockUpdate({ head: 9, lineFrom: 0, lineNumber: 1 }))
+    expect(onCursor).toHaveBeenCalledTimes(2)
+  })
+
+  it('未提供 onCursor 时选区变化不会抛错', () => {
+    mountAdapter()
+    const cursorListener = updateListeners()[1]
+    if (cursorListener === undefined) {
+      throw new Error('缺少光标监听器')
+    }
+
+    expect(() => {
+      cursorListener(mockUpdate({ selectionSet: true, head: 2, lineFrom: 0, lineNumber: 1 }))
+    }).not.toThrow()
   })
 
   it('把文本变更、选区、历史、禁用与销毁操作映射到编辑器实例', () => {

@@ -299,7 +299,7 @@ defineExpose({ canMove, finishMove, targetParent })
 <style scoped lang="scss">
 .notes-tree-level {
   min-height: 28px;
-  padding-inline-start: var(--v-style-spacing-3);
+  padding-inline-start: var(--v-style-spacing-4);
 }
 
 .notes-tree-level-root {
@@ -312,7 +312,7 @@ defineExpose({ canMove, finishMove, targetParent })
   gap: var(--v-style-spacing-1);
   align-items: center;
   min-width: 0;
-  min-height: 40px;
+  min-height: 32px;
   padding-inline-end: var(--v-style-spacing-1);
   border-radius: var(--v-style-radius-md);
 }
@@ -320,6 +320,7 @@ defineExpose({ canMove, finishMove, targetParent })
 .notes-tree-row-selected {
   color: rgb(var(--v-theme-primary));
   background: color-mix(in srgb, rgb(var(--v-theme-primary)) 10%, transparent);
+  box-shadow: inset 3px 0 0 rgb(var(--v-theme-primary));
 }
 
 .notes-tree-drag-handle {
@@ -327,6 +328,13 @@ defineExpose({ canMove, finishMove, targetParent })
   color: rgb(var(--v-theme-on-surface-variant));
   cursor: grab;
   touch-action: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.notes-tree-row:hover .notes-tree-drag-handle,
+.notes-tree-row:focus-within .notes-tree-drag-handle {
+  opacity: 1;
 }
 
 .notes-tree-toggle {
@@ -352,7 +360,7 @@ defineExpose({ canMove, finishMove, targetParent })
   gap: var(--v-style-spacing-2);
   align-items: center;
   min-width: 0;
-  min-height: 36px;
+  min-height: 28px;
   padding: 0;
   font: inherit;
   color: inherit;
@@ -388,7 +396,8 @@ defineExpose({ canMove, finishMove, targetParent })
 }
 
 @media (hover: none) {
-  .notes-tree-actions {
+  .notes-tree-actions,
+  .notes-tree-drag-handle {
     opacity: 1;
   }
 

@@ -167,39 +167,61 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
     class="notes-browser"
     :class="{ 'notes-browser-dragging': dragging }"
   >
-    <header class="notes-browser-toolbar">
-      <v-text-field
-        :aria-label="t('notes.list.search')"
-        clearable
-        data-test="notes-search"
-        density="compact"
-        hide-details
-        :model-value="store.filters.search"
-        :placeholder="t('notes.list.search')"
-        prepend-inner-icon="mdi-magnify"
-        variant="outlined"
-        @update:model-value="updateSearch"
-      />
-      <v-btn
-        :aria-label="t('notes.folders.create')"
-        data-test="folder-create"
-        icon="mdi-folder-plus-outline"
-        size="small"
-        :title="t('notes.folders.create')"
-        variant="text"
-        @click="emit('create-folder', null)"
-      />
-      <v-btn
-        :aria-label="t('notes.browser.createNote')"
-        color="primary"
-        data-test="note-create-browser"
-        icon="mdi-note-plus-outline"
-        size="small"
-        :title="t('notes.browser.createNote')"
-        variant="tonal"
-        @click="emit('create-note')"
-      />
+    <header class="notes-browser-header">
+      <h2 class="notes-browser-title">{{ t('notes.browser.title') }}</h2>
+      <span class="notes-browser-count">{{
+        t('notes.browser.count', { count: store.ordered.length })
+      }}</span>
     </header>
+    <div class="notes-browser-toolbar">
+      <div class="notes-browser-search-row">
+        <div class="notes-browser-search">
+          <v-text-field
+            :aria-label="t('notes.list.search')"
+            bg-color="surface"
+            clearable
+            data-test="notes-search"
+            density="compact"
+            flat
+            hide-details
+            :model-value="store.filters.search"
+            :placeholder="t('notes.list.search')"
+            prepend-inner-icon="mdi-magnify"
+            rounded="md"
+            variant="solo"
+            @update:model-value="updateSearch"
+          >
+            <template #append-inner>
+              <span class="notes-browser-shortcut">{{ t('notes.list.searchShortcut') }}</span>
+            </template>
+          </v-text-field>
+        </div>
+        <v-btn
+          :aria-label="t('notes.folders.create')"
+          color="on-surface-variant"
+          data-test="folder-create"
+          icon="mdi-folder-plus-outline"
+          size="small"
+          :title="t('notes.folders.create')"
+          variant="text"
+          @click="emit('create-folder', null)"
+        />
+      </div>
+      <p v-if="search !== ''" class="notes-browser-search-hint">
+        {{ t('notes.browser.searchDragDisabled') }}
+      </p>
+      <button
+        class="notes-browser-create"
+        data-test="note-create-browser"
+        :title="t('notes.browser.createNote')"
+        type="button"
+        @click="emit('create-note')"
+      >
+        <v-icon aria-hidden="true" icon="mdi-plus" size="18" />
+        <span class="notes-browser-create-label">{{ t('notes.browser.createNote') }}</span>
+        <span class="notes-browser-shortcut">{{ t('notes.browser.newNoteShortcut') }}</span>
+      </button>
+    </div>
     <v-progress-linear
       v-if="store.listRequest.status === 'refreshing'"
       :aria-label="t('state.loading')"
@@ -288,8 +310,9 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
         />
       </template>
     </div>
-    <p class="notes-browser-hint text-caption text-medium-emphasis">
-      {{ search === '' ? t('notes.browser.dragHint') : t('notes.browser.searchDragDisabled') }}
+    <p v-if="search === ''" class="notes-browser-hint">
+      <v-icon aria-hidden="true" icon="mdi-information-outline" size="14" />
+      <span>{{ t('notes.browser.dragHint') }}</span>
     </p>
   </section>
 </template>
@@ -306,14 +329,101 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
   border-right: var(--v-style-border-divider);
 }
 
+.notes-browser-header {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--v-style-spacing-2);
+  align-items: baseline;
+  justify-content: space-between;
+  padding: var(--v-style-spacing-4);
+}
+
+.notes-browser-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.notes-browser-count {
+  font-size: 12px;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
 .notes-browser-toolbar {
   display: flex;
   flex-shrink: 0;
+  flex-direction: column;
+  gap: var(--v-style-spacing-3);
+  padding: 0 var(--v-style-spacing-4) var(--v-style-spacing-4);
+  border-bottom: var(--v-style-border-divider);
+}
+
+.notes-browser-search-row {
+  display: flex;
   gap: var(--v-style-spacing-1);
   align-items: center;
-  min-height: 60px;
-  padding: var(--v-style-spacing-2);
-  border-bottom: var(--v-style-border-divider);
+}
+
+.notes-browser-search {
+  flex: 1;
+  min-width: 0;
+  border-radius: var(--v-style-radius-md);
+  box-shadow: 0 0 0 1px color-mix(in srgb, rgb(var(--v-theme-on-surface)) 16%, transparent);
+  transition: box-shadow 120ms ease;
+}
+
+.notes-browser-search:focus-within {
+  box-shadow: var(--v-style-ring-focus-outline);
+}
+
+.notes-browser-shortcut {
+  flex-shrink: 0;
+  padding: 0 var(--v-style-spacing-1);
+  font-family: monospace;
+  font-size: 11px;
+  line-height: 16px;
+  color: rgb(var(--v-theme-on-surface-variant));
+  background: color-mix(in srgb, rgb(var(--v-theme-on-surface)) 8%, transparent);
+  border-radius: var(--v-style-radius-full);
+}
+
+.notes-browser-search-hint {
+  margin: 0;
+  font-size: 11px;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
+.notes-browser-create {
+  display: flex;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  width: 100%;
+  min-height: 32px;
+  padding-inline: var(--v-style-spacing-3);
+  font: inherit;
+  color: rgb(var(--v-theme-primary));
+  text-align: start;
+  cursor: pointer;
+  background: color-mix(in srgb, rgb(var(--v-theme-primary)) 14%, transparent);
+  border: 0;
+  border-radius: var(--v-style-radius-md);
+}
+
+.notes-browser-create:hover {
+  background: color-mix(in srgb, rgb(var(--v-theme-primary)) 20%, transparent);
+}
+
+.notes-browser-create:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: -2px;
+}
+
+.notes-browser-create-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .notes-tree-content {
@@ -329,7 +439,7 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
   gap: var(--v-style-spacing-2);
   align-items: center;
   width: 100%;
-  min-height: 40px;
+  min-height: 32px;
   padding-inline: var(--v-style-spacing-3);
   margin-bottom: var(--v-style-spacing-1);
   font: inherit;
@@ -344,6 +454,7 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
 .notes-tree-all-selected {
   color: rgb(var(--v-theme-primary));
   background: color-mix(in srgb, rgb(var(--v-theme-primary)) 10%, transparent);
+  box-shadow: inset 3px 0 0 rgb(var(--v-theme-primary));
 }
 
 .notes-tree-all:focus-visible {
@@ -358,16 +469,39 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
 }
 
 .notes-browser-hint {
+  display: flex;
   flex-shrink: 0;
-  padding: var(--v-style-spacing-2) var(--v-style-spacing-3);
+  gap: var(--v-style-spacing-1);
+  align-items: center;
+  padding: var(--v-style-spacing-2) var(--v-style-spacing-4);
   margin: 0;
-  border-top: var(--v-style-border-divider);
+  font-size: 11px;
+  color: rgb(var(--v-theme-on-surface-variant));
+  opacity: 0.5;
 }
 
+/* 拖放落点：2px primary 指示线 + 两端圆点，替代原先的虚线框。 */
 :deep(.notes-tree-ghost) {
+  position: relative;
+}
+
+:deep(.notes-tree-ghost .notes-tree-row) {
   opacity: 0.45;
-  outline: 2px dashed rgb(var(--v-theme-primary));
-  outline-offset: -2px;
+}
+
+:deep(.notes-tree-ghost::after) {
+  position: absolute;
+  inset-inline: 0;
+  bottom: -3px;
+  height: 6px;
+  content: '';
+  background:
+    radial-gradient(circle closest-side, rgb(var(--v-theme-primary)) 100%, transparent) left
+      center / 6px 6px no-repeat,
+    radial-gradient(circle closest-side, rgb(var(--v-theme-primary)) 100%, transparent) right
+      center / 6px 6px no-repeat,
+    linear-gradient(rgb(var(--v-theme-primary)), rgb(var(--v-theme-primary))) center / 100% 2px
+      no-repeat;
 }
 
 :deep(.notes-tree-dragging) {

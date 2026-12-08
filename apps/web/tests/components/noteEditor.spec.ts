@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
 import type { ToolbarCommand } from '@/components/notes/editorToolbar'
@@ -93,6 +94,19 @@ describe('NoteSourceEditor', () => {
     expect(view?.runHistory).toHaveBeenNthCalledWith(1, 'undo')
     expect(view?.runHistory).toHaveBeenNthCalledWith(2, 'redo')
     expect(view?.focus).toHaveBeenCalledTimes(3)
+    wrapper.unmount()
+  })
+
+  it('卡片底部状态条显示语言、行列与保存快捷键，并随光标上报更新', async () => {
+    const { wrapper } = await mountEditor()
+    const status = wrapper.get('[data-test="note-editor-status"]')
+    expect(status.text()).toContain('Markdown')
+    expect(status.text()).toContain('Ctrl S')
+    expect(wrapper.get('[data-test="note-editor-position"]').text()).toBe('1:1')
+
+    noteCodeMirrorMockState.options?.onCursor?.(3, 7)
+    await nextTick()
+    expect(wrapper.get('[data-test="note-editor-position"]').text()).toBe('3:7')
     wrapper.unmount()
   })
 

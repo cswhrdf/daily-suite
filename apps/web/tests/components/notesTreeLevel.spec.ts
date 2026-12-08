@@ -173,6 +173,21 @@ describe('NotesTreeLevel', () => {
     wrapper.unmount()
   })
 
+  it('行内保留拖拽柄与选中态标记，供悬停显现与左侧指示条使用', () => {
+    const wrapper = mountLevel()
+    for (const testId of ['folder-drag-1', 'note-drag-2', 'note-drag-3']) {
+      expect(
+        wrapper.get(`[data-test="${testId}"]`).element.closest('.notes-tree-row'),
+      ).not.toBeNull()
+    }
+    const rowClass = (testId: string): string =>
+      wrapper.get(`[data-test="${testId}"]`).element.closest('.notes-tree-row')?.className ?? ''
+    expect(rowClass('folder-select-1')).toContain('notes-tree-row-selected')
+    expect(rowClass('note-select-2')).toContain('notes-tree-row-selected')
+    expect(rowClass('note-select-3')).not.toContain('notes-tree-row-selected')
+    wrapper.unmount()
+  })
+
   it('识别根目录与数字父级，拒绝无效目标及文件夹自身后代', () => {
     const store = useNotesStore()
     store.folders = folderFixtures.map((folder) => ({ ...folder }))

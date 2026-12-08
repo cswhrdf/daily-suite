@@ -24,9 +24,10 @@ export default defineConfig(({ mode }) => ({
     },
   },
   server: {
-    // 端口用 5400：Windows 侧 Hyper-V/WinNAT 存在端口保留区间（excludedportrange），
+    // 端口默认 5400：Windows 侧 Hyper-V/WinNAT 存在端口保留区间（excludedportrange），
     // 实测覆盖 5000-53xx，导致 WSL2 无法把 5173 转发到 Windows localhost。
-    port: 5400,
+    // e2e 通过 VITE_PORT 切到独立端口（见 playwright.config.ts），避免与开发服务器互抢。
+    port: Number(process.env['VITE_PORT'] ?? 5400),
     strictPort: true,
     // 监听 IPv4 全网卡：WSL2 会把 0.0.0.0 转发到 Windows localhost，
     // 且 localhost 与 127.0.0.1 两路可达。

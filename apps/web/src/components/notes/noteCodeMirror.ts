@@ -23,6 +23,7 @@ export interface NoteCodeMirrorOptions {
   content: string
   disabled: boolean
   onChange: (content: string) => void
+  onCursor?: (line: number, col: number) => void
   onSave: () => void
   parent: HTMLElement
 }
@@ -49,13 +50,16 @@ const noteSourceEditorTheme = EditorView.theme({
     lineHeight: '1.75',
   },
   '.cm-gutters': {
-    backgroundColor: 'rgb(var(--v-theme-surface-variant))',
+    // 行号槽比正文略深，用派生色区分层次，不新增主题 token。
+    backgroundColor:
+      'color-mix(in srgb, rgb(var(--v-theme-surface)) 45%, rgb(var(--v-theme-surface-variant)))',
     color: 'rgb(var(--v-theme-on-surface-variant))',
     borderRight: 'var(--v-style-border-divider)',
   },
   '.cm-lineNumbers .cm-gutterElement': {
     padding: '0 var(--v-style-spacing-2)',
     minWidth: 'var(--v-style-spacing-6)',
+    textAlign: 'right',
   },
   '.cm-activeLineGutter': {
     backgroundColor: 'rgb(var(--v-theme-on-surface), 0.06)',
@@ -140,6 +144,14 @@ export function createNoteCodeMirror(options: NoteCodeMirrorOptions): NoteCodeMi
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
             options.onChange(update.state.doc.toString())
+          }
+        }),
+        // 光标位置单独上报：状态条的行列号只依赖选区，不需要新增视图方法。
+        EditorView.updateListener.of((update) => {
+          if (update.selectionSet || update.docChanged) {
+            const pos = update.state.selection.main.head
+            const line = update.state.doc.lineAt(pos)
+            options.onCursor?.(line.number, pos - line.from + 1)
           }
         }),
         editable.of(EditorView.editable.of(!options.disabled)),

@@ -10,6 +10,7 @@ import GlobalSearchDialog from '@/components/global/GlobalSearchDialog.vue'
 import { useUiStore } from '@/stores/ui'
 
 import { searchNoteFixture, searchResponseFixture } from '../fixtures/dashboard'
+import { copyMarkdownNoteFixtures } from '../fixtures/entities'
 beforeEach(() => {
   void allure.epic('聚合与搜索')
   void allure.feature('components/GlobalSearch')
@@ -132,7 +133,7 @@ describe('GlobalSearchDialog', () => {
     wrapper.unmount()
   })
 
-  it('三组结果展示标题、时间、总数，待办与日程选中后跳转对应深链', async () => {
+  it('四组结果按便签、笔记、待办、日程顺序展示，笔记选中后跳转深链', async () => {
     const response = searchResponseFixture()
     const untitled = { ...searchNoteFixture(21, '  '), content: '  正文定位  ' }
     const queryFallback = { ...searchNoteFixture(22, ''), content: ' ' }
@@ -140,6 +141,11 @@ describe('GlobalSearchDialog', () => {
       items: [searchNoteFixture(20, '采购清单'), untitled, queryFallback],
       total: 3,
     }
+    const markdownNote = copyMarkdownNoteFixtures()[0]
+    if (markdownNote === undefined) {
+      throw new Error('缺少 Markdown 笔记夹具')
+    }
+    response.notes = { items: [markdownNote], total: 1 }
     const todo = response.todos.items[0]
     if (todo === undefined) {
       throw new Error('缺少搜索待办夹具')
@@ -155,6 +161,12 @@ describe('GlobalSearchDialog', () => {
     await vi.advanceTimersByTimeAsync(300)
     await flushPromises()
 
+    // 便签分组标题走 memos，笔记分组标题走 notes，四个分组按固定顺序渲染。
+    const headings = [...document.querySelectorAll('.global-search-group-heading h3')].map(
+      (heading) => heading.textContent,
+    )
+    expect(headings).toEqual(['便签', '笔记', '待办', '日程'])
+
     expect(document.querySelector('[data-test="search-result-note-21"]')?.textContent).toContain(
       '无标题便签',
     )
@@ -163,6 +175,12 @@ describe('GlobalSearchDialog', () => {
     )
     expect(document.querySelector('[data-test="search-result-event-1"]')).not.toBeNull()
     expect(document.body.textContent).toContain('3 条')
+
+    // 笔记结果展示标题与纯文本正文摘要，点击后跳到笔记页深链。
+    const noteResult = document.querySelector('[data-test="search-result-md-note-1"]')
+    expect(noteResult?.textContent).toContain('项目决策记录')
+    expect(noteResult?.textContent).toContain('决策 采用 Markdown 保存。')
+
     document.querySelector<HTMLElement>('[data-test="search-result-todo-1"]')?.click()
     expect(mocks.push).toHaveBeenLastCalledWith({ path: '/todos', query: { todo: '1' } })
     document.querySelector<HTMLElement>('[data-test="search-result-event-1"]')?.click()
@@ -170,13 +188,15 @@ describe('GlobalSearchDialog', () => {
       path: '/calendar',
       query: { date: '2026-11-28', view: 'day' },
     })
+    document.querySelector<HTMLElement>('[data-test="search-result-md-note-1"]')?.click()
+    expect(mocks.push).toHaveBeenLastCalledWith({ path: '/notes', query: { note: '1' } })
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
 
     const exposed = wrapper.vm as unknown as {
       selectResult: (item: { key: string; icon: string; title: string; subtitle: string }) => void
     }
     exposed.selectResult({ key: 'unknown', icon: '', title: '未知', subtitle: '' })
-    expect(mocks.push).toHaveBeenCalledTimes(2)
+    expect(mocks.push).toHaveBeenCalledTimes(3)
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
     wrapper.unmount()
   })

@@ -140,6 +140,9 @@ function selectPriority(value: unknown): void {
           variant="text"
           @click="emit('clear')"
         />
+        <p class="text-body-2 text-medium-emphasis todo-toolbar-hint">
+          {{ t('todos.toolbar.alternative') }}
+        </p>
         <div :aria-label="t('todos.toolbar.viewMode')" class="todo-toolbar-view-mode" role="group">
           <v-btn
             :aria-pressed="viewMode === 'list'"
@@ -171,9 +174,6 @@ function selectPriority(value: unknown): void {
           {{ t('todos.page.new') }}
         </v-btn>
       </div>
-      <p class="text-body-2 text-medium-emphasis todo-toolbar-hint">
-        {{ t('todos.toolbar.alternative') }}
-      </p>
     </div>
   </section>
 </template>

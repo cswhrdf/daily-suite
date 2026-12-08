@@ -59,7 +59,7 @@ function noteSearch(note: SearchResponse['sticky_notes']['items'][number]): stri
 const groups = computed(() => [
   {
     key: 'sticky_notes',
-    title: t('globalSearch.groups.notes'),
+    title: t('globalSearch.groups.memos'),
     items: results.value.sticky_notes.items.map((note) => ({
       key: `note-${String(note.id)}`,
       icon: 'mdi-note-text-outline',
@@ -68,6 +68,19 @@ const groups = computed(() => [
       stickyNoteSearch: noteSearch(note),
     })),
     total: results.value.sticky_notes.total,
+  },
+  {
+    key: 'notes',
+    title: t('globalSearch.groups.notes'),
+    items: results.value.notes.items.map((note) => ({
+      key: `md-note-${String(note.id)}`,
+      icon: 'mdi-notebook-outline',
+      title: note.title.trim(),
+      // 纯文本索引即正文摘要，截断到一行可读长度，完整内容在笔记页查看。
+      subtitle: note.content_text.slice(0, 80),
+      location: { path: '/notes', query: { note: String(note.id) } },
+    })),
+    total: results.value.notes.total,
   },
   {
     key: 'todos',
