@@ -46,6 +46,7 @@
     "@tiptap/vue-3": "^3.0.0",
     "axios": "^1.21.1",
     "dompurify": "^3.2.0",
+    "fflate": "^0.8.4",
     "katex": "^0.16.11",
     "markdown-it": "^14.1.0",
     "mermaid": "^11.4.0",

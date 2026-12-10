@@ -1,0 +1,199 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { Folder } from '@/api/folders'
+import NotesTreeFolderRow from '@/components/notes/NotesTreeFolderRow.vue'
+import { useSnackbarState } from '@/composables/useSnackbar'
+import { useNotesStore } from '@/stores/notes'
+
+import { folderFixtures } from '../fixtures/entities'
+import { at } from '../utils/data'
+
+const mocks = vi.hoisted(() => ({
+  listFolders: vi.fn(),
+  updateFolder: vi.fn(),
+  moveFolder: vi.fn(),
+}))
+
+vi.mock('@/api/folders', () => ({
+  list: mocks.listFolders,
+  create: vi.fn(),
+  update: mocks.updateFolder,
+  move: mocks.moveFolder,
+  remove: vi.fn(),
+}))
+
+beforeEach(() => {
+  void allure.epic('笔记')
+  void allure.feature('components/NotesTreeFolderRow')
+  void allure.layer('unit')
+  void allure.severity('normal')
+  Object.values(mocks).forEach((mock) => mock.mockReset())
+  mocks.listFolders.mockResolvedValue(folderFixtures.map((folder) => ({ ...folder })))
+  useSnackbarState().dismiss()
+})
+
+afterEach(() => {
+  document.body.innerHTML = ''
+})
+
+interface MountedRow {
+  wrapper: ReturnType<typeof mount<typeof NotesTreeFolderRow>>
+  folder: Folder
+}
+
+async function mountRow(folderId = 1): Promise<MountedRow> {
+  setActivePinia(createPinia())
+  const store = useNotesStore()
+  await store.fetchFolders()
+  const folder = at(store.folders, folderId === 1 ? 0 : 1)
+  const wrapper = mount(NotesTreeFolderRow, {
+    attachTo: document.body,
+    props: { collapsed: false, folder, selected: false },
+  })
+  await flushPromises()
+  return { wrapper, folder }
+}
+
+async function openMenu(wrapper: MountedRow['wrapper']): Promise<void> {
+  wrapper.get('.notes-tree-row').element.dispatchEvent(
+    new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      button: 2,
+      clientX: 24,
+      clientY: 24,
+    }),
+  )
+  await flushPromises()
+}
+
+async function clickDocument(testId: string): Promise<void> {
+  const element = document.querySelector(`[data-test="${testId}"]`)
+  if (!(element instanceof HTMLElement)) {
+    throw new Error(`找不到菜单项：${testId}`)
+  }
+  element.click()
+  await flushPromises()
+}
+
+/** 菜单项的禁用状态在 v-list-item 根节点上，data-test 可能落在内层内容节点。 */
+function menuItemDisabled(testId: string): boolean {
+  return (
+    document
+      .querySelector(`[data-test="${testId}"]`)
+      ?.closest('.v-list-item')
+      ?.classList.contains('v-list-item--disabled') ?? false
+  )
+}
+
+describe('NotesTreeFolderRow', () => {
+  it('右键菜单提供八项五组，并按项抛出对应事件', async () => {
+    const { wrapper, folder } = await mountRow()
+    await openMenu(wrapper)
+
+    const id = String(folder.id)
+    const items = [...document.querySelectorAll('[data-test^="folder-menu-"]')]
+    expect(items.map((item) => item.getAttribute('data-test'))).toEqual([
+      `folder-menu-toggle-${id}`,
+      `folder-menu-rename-${id}`,
+      `folder-menu-create-folder-${id}`,
+      `folder-menu-create-note-${id}`,
+      `folder-menu-move-${id}`,
+      `folder-menu-plugins-${id}`,
+      `folder-menu-export-${id}`,
+      `folder-menu-delete-${id}`,
+    ])
+    expect(document.querySelectorAll('.notes-tree-menu .v-divider')).toHaveLength(4)
+    expect(document.querySelector(`[data-test="folder-menu-delete-${id}"]`)?.className).toContain(
+      'text-error',
+    )
+
+    await clickDocument(`folder-menu-toggle-${id}`)
+    expect(wrapper.emitted('toggle')).toEqual([[folder.id]])
+
+    await openMenu(wrapper)
+    await clickDocument(`folder-menu-create-folder-${id}`)
+    expect(wrapper.emitted('create-folder')).toEqual([[folder.id]])
+
+    await openMenu(wrapper)
+    await clickDocument(`folder-menu-create-note-${id}`)
+    expect(wrapper.emitted('create-note')).toEqual([[folder.id]])
+
+    await openMenu(wrapper)
+    await clickDocument(`folder-menu-plugins-${id}`)
+    expect(wrapper.emitted('plugins-folder')).toEqual([[folder]])
+
+    await openMenu(wrapper)
+    await clickDocument(`folder-menu-export-${id}`)
+    expect(wrapper.emitted('export-folder')).toEqual([[folder]])
+
+    await openMenu(wrapper)
+    await clickDocument(`folder-menu-delete-${id}`)
+    expect(wrapper.emitted('delete-folder')).toEqual([[folder]])
+    wrapper.unmount()
+  })
+
+  it('双击、F2 与右键重命名进入行内编辑，Esc 取消还原', async () => {
+    const { wrapper, folder } = await mountRow()
+    const input = `[data-test="folder-name-${String(folder.id)}"]`
+
+    await wrapper.get(`[data-test="folder-select-${String(folder.id)}"]`).trigger('dblclick')
+    expect(wrapper.find(input).exists()).toBe(true)
+    await wrapper.get(input).trigger('keydown.esc')
+    expect(wrapper.find(input).exists()).toBe(false)
+    expect(wrapper.get(`[data-test="folder-select-${String(folder.id)}"]`).text()).toBe(folder.name)
+
+    await wrapper.get(`[data-test="folder-select-${String(folder.id)}"]`).trigger('keydown.f2')
+    expect(wrapper.find(input).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('提交名称走 folders.update，空名称不提交，失败保留输入', async () => {
+    const { wrapper, folder } = await mountRow()
+    const input = `[data-test="folder-name-${String(folder.id)}"]`
+
+    await wrapper.get(`[data-test="folder-select-${String(folder.id)}"]`).trigger('dblclick')
+    await wrapper.get(input).setValue('   ')
+    await wrapper.get(input).trigger('keydown.enter')
+    await flushPromises()
+    expect(mocks.updateFolder).not.toHaveBeenCalled()
+    expect(wrapper.find(`[data-test="folder-name-${String(folder.id)}-error"]`).exists()).toBe(true)
+
+    mocks.updateFolder.mockResolvedValueOnce({ ...folder, name: '新名称' })
+    await wrapper.get(input).setValue('  新名称  ')
+    await wrapper.get(input).trigger('keydown.enter')
+    await flushPromises()
+    expect(mocks.updateFolder).toHaveBeenCalledWith(folder.id, { name: '新名称' })
+    expect(wrapper.find(input).exists()).toBe(false)
+    expect(useSnackbarState().state.message).toBe('文件夹修改已保存。')
+
+    await wrapper.get(`[data-test="folder-select-${String(folder.id)}"]`).trigger('dblclick')
+    await wrapper.get(input).setValue('失败名称')
+    mocks.updateFolder.mockRejectedValueOnce(new Error('保存失败'))
+    await wrapper.get(input).trigger('keydown.enter')
+    await flushPromises()
+    expect(useSnackbarState().state.message).toContain('保存失败')
+    expect((wrapper.get(input).element as HTMLInputElement).value).toBe('失败名称')
+    // 保存中 input 被禁用，失败后必须把焦点交还，方便直接重试。
+    expect(document.activeElement).toBe(wrapper.get(input).element)
+    wrapper.unmount()
+  })
+
+  it('移动到… 子菜单禁用自身与后代，根目录按当前父级禁用', async () => {
+    const root = await mountRow(1)
+    await openMenu(root.wrapper)
+    await clickDocument('folder-menu-move-1')
+    expect(menuItemDisabled('folder-move-to-root')).toBe(true)
+    expect(menuItemDisabled('folder-move-to-2')).toBe(true)
+    root.wrapper.unmount()
+
+    const child = await mountRow(2)
+    await openMenu(child.wrapper)
+    await clickDocument('folder-menu-move-2')
+    await clickDocument('folder-move-to-root')
+    expect(child.wrapper.emitted('move-folder-to')).toEqual([[{ id: 2, parentId: null }]])
+    child.wrapper.unmount()
+  })
+})

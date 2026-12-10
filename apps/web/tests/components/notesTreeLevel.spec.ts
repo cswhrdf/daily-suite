@@ -52,6 +52,10 @@ function entries(): NotesTreeEntry[] {
 
 function mountLevel(
   entriesValue: NotesTreeEntry[] = entries(),
+  overrides: Partial<{
+    folderDraftParentId: number | null
+    folderDraftSaving: boolean
+  }> = {},
 ): ReturnType<typeof mount<typeof NotesTreeLevel>> {
   return mount(NotesTreeLevel, {
     props: {
@@ -63,7 +67,9 @@ function mountLevel(
       dragging: false,
       entries: entriesValue,
       parentId: null,
+      saving: false,
       selectedFolderId: 1,
+      ...overrides,
     },
   })
 }
@@ -106,7 +112,7 @@ describe('NotesTreeLevel', () => {
     wrapper.unmount()
   })
 
-  it('渲染混合树并转发选择、折叠、新建和更多操作', async () => {
+  it('渲染混合树并转发选择、折叠与新建', async () => {
     const wrapper = mountLevel()
     expect(wrapper.find('[data-test="note-select-2"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="note-select-3"]').exists()).toBe(true)
@@ -114,7 +120,6 @@ describe('NotesTreeLevel', () => {
     await wrapper.get('[data-test="note-select-2"]').trigger('click')
     await wrapper.get('[data-test="folder-toggle-1"]').trigger('click')
     await wrapper.get('[data-test="folder-create-child-1"]').trigger('click')
-    await wrapper.get('[data-test="folder-actions-1"]').trigger('click')
     wrapper.findComponent(VueDraggable).vm.$emit('start')
     wrapper.findComponent(VueDraggable).vm.$emit('end', {
       from: element({ parentId: '' }),
@@ -127,7 +132,30 @@ describe('NotesTreeLevel', () => {
     expect(wrapper.emitted('select-note')).toEqual([[2]])
     expect(wrapper.emitted('toggle-folder')).toEqual([[1]])
     expect(wrapper.emitted('create-folder')).toEqual([[1]])
-    expect(document.querySelector('[data-test="folder-edit-1"]')).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('仅在目标文件夹层级渲染草稿行，并向上转发提交与取消', async () => {
+    const wrapper = mountLevel(entries(), { folderDraftParentId: 1 })
+    expect(wrapper.findAll('[data-test="folder-draft-row"]')).toHaveLength(1)
+    expect(
+      wrapper
+        .get('[data-test="folder-draft-row"]')
+        .element.parentElement?.getAttribute('data-node-id'),
+    ).toBe('1')
+
+    const input = wrapper.get('[data-test="folder-draft-title"]')
+    await input.setValue('  子目录  ')
+    await input.trigger('keydown.enter')
+    expect(wrapper.emitted('folder-draft-commit')).toEqual([[1, '子目录']])
+
+    await input.trigger('keydown.esc')
+    expect(wrapper.emitted('folder-draft-cancel')).toHaveLength(1)
+
+    await wrapper.setProps({ folderDraftParentId: null })
+    expect(wrapper.find('[data-test="folder-draft-row"]').exists()).toBe(false)
+    await wrapper.setProps({ folderDraftParentId: 3 })
+    expect(wrapper.find('[data-test="folder-draft-row"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -136,24 +164,45 @@ describe('NotesTreeLevel', () => {
     const levels = wrapper.findAllComponents(NotesTreeLevel)
     const nested = at(levels, levels.length - 1)
     const folder = at(folderFixtures, 1)
+    const note = at(copyMarkdownNoteFixtures(), 1)
     const move = { type: 'note' as const, id: 2, parentId: 1, orderedIds: [2] }
     nested.vm.$emit('create-folder', 2)
+    nested.vm.$emit('create-note', 2)
     nested.vm.$emit('delete-folder', folder)
+    nested.vm.$emit('delete-note', note)
     nested.vm.$emit('drag-end')
     nested.vm.$emit('drag-start')
+    nested.vm.$emit('duplicate-note', note)
+    nested.vm.$emit('export-folder', folder)
+    nested.vm.$emit('export-note', note)
+    nested.vm.$emit('folder-draft-cancel')
+    nested.vm.$emit('folder-draft-commit', 2, '子目录')
     nested.vm.$emit('move', move)
+    nested.vm.$emit('move-folder-to', { id: 2, parentId: null })
+    nested.vm.$emit('move-note-to', { id: 2, parentId: null })
+    nested.vm.$emit('note-renamed', note)
     nested.vm.$emit('plugins-folder', folder)
-    nested.vm.$emit('rename-folder', folder)
+    nested.vm.$emit('plugins-note', note)
     nested.vm.$emit('select-folder', 2)
     nested.vm.$emit('select-note', 2)
     nested.vm.$emit('toggle-folder', 2)
     expect(wrapper.emitted('create-folder')).toEqual([[2]])
+    expect(wrapper.emitted('create-note')).toEqual([[2]])
     expect(wrapper.emitted('delete-folder')).toEqual([[folder]])
+    expect(wrapper.emitted('delete-note')).toEqual([[note]])
     expect(wrapper.emitted('drag-end')).toHaveLength(1)
     expect(wrapper.emitted('drag-start')).toHaveLength(1)
+    expect(wrapper.emitted('duplicate-note')).toEqual([[note]])
+    expect(wrapper.emitted('export-folder')).toEqual([[folder]])
+    expect(wrapper.emitted('export-note')).toEqual([[note]])
+    expect(wrapper.emitted('folder-draft-cancel')).toHaveLength(1)
+    expect(wrapper.emitted('folder-draft-commit')).toEqual([[2, '子目录']])
     expect(wrapper.emitted('move')).toEqual([[move]])
+    expect(wrapper.emitted('move-folder-to')).toEqual([[{ id: 2, parentId: null }]])
+    expect(wrapper.emitted('move-note-to')).toEqual([[{ id: 2, parentId: null }]])
+    expect(wrapper.emitted('note-renamed')).toEqual([[note]])
     expect(wrapper.emitted('plugins-folder')).toEqual([[folder]])
-    expect(wrapper.emitted('rename-folder')).toEqual([[folder]])
+    expect(wrapper.emitted('plugins-note')).toEqual([[note]])
     expect(wrapper.emitted('select-folder')).toEqual([[2]])
     expect(wrapper.emitted('select-note')).toEqual([[2]])
     expect(wrapper.emitted('toggle-folder')).toEqual([[2]])

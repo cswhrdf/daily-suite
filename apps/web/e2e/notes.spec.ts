@@ -8,11 +8,11 @@ import { DESKTOP_VIEWPORT } from './support'
 const USERNAME = 'note-e2e'
 const PASSWORD = 'note-e2e-pass'
 const NOTE_CREATE = '[data-test="note-create-browser"]'
-// 标题是原生 input 本身（不是外层容器），因此不再向下追加 input 选择器。
-const NOTE_TITLE = '[data-test="note-title"]'
+// 新建后侧栏草稿行直接进入标题内联编辑，标题输入框在侧栏而不是正文区。
+const NOTE_DRAFT_TITLE = '[data-test="note-draft-title"]'
 const NOTE_EDITOR = '[data-test="note-markdown-editor"]'
 const NOTE_SAVE = '[data-test="note-save"]'
-const NOTE_MORE_MENU = '[data-test="note-more-menu"]'
+const NOTE_BREADCRUMB = '[data-test="note-breadcrumb"]'
 const FOLDER_CREATE = '[data-test="folder-create"]'
 const FOLDER_NAME = '[data-test="folder-name"] input'
 const NOTES_TREE_ROOT = '[data-test="notes-tree-root"]'
@@ -60,10 +60,13 @@ function noteListItem(page: Page, title: string): Locator {
   return page.locator('[data-test^="note-select-"]').filter({ hasText: title })
 }
 
-/** 打开新建面板并填写标题，返回可随组件重建而自动重定位的编辑器。 */
+/** 打开新建面板，在侧栏草稿行填写标题并确认，返回可自动重定位的编辑器。 */
 async function startCreate(page: Page, title: string): Promise<Locator> {
   await page.locator(NOTE_CREATE).click()
-  await page.locator(NOTE_TITLE).fill(title)
+  const titleInput = page.locator(NOTE_DRAFT_TITLE)
+  await expect(titleInput).toBeVisible()
+  await titleInput.fill(title)
+  await titleInput.press('Enter')
   const editor = page.locator(NOTE_EDITOR)
   await expect(editor).toBeVisible()
   return editor
@@ -79,8 +82,9 @@ async function saveNewNote(page: Page, title: string): Promise<void> {
   expect((await createResponse).ok()).toBe(true)
 
   await expect(page.getByText('笔记已创建。', { exact: true })).toBeVisible()
-  await expect(noteListItem(page, title)).toBeVisible()
-  await expect(page.locator(NOTE_TITLE)).toHaveValue(title)
+  const item = noteListItem(page, title)
+  await expect(item).toBeVisible()
+  await expect(item).toContainText(title)
 }
 
 /** 用普通 Markdown 正文创建笔记，供编辑、转义与删除场景复用。 */
@@ -99,16 +103,20 @@ async function reopenNote(page: Page, title: string): Promise<Locator> {
 
   const editor = page.locator(NOTE_EDITOR)
   await expect(editor).toBeVisible()
-  await expect(page.locator(NOTE_TITLE)).toHaveValue(title)
+  await expect(page.locator(NOTE_BREADCRUMB)).toBeVisible()
   return editor
 }
 
-/** 通过当前笔记的真实删除流程清理数据，并核对列表中已经不存在该标题。 */
+/** 通过侧栏右键菜单删除当前笔记，并核对列表中已经不存在该标题。 */
 async function deleteActiveNote(page: Page, title: string): Promise<void> {
-  await expect(page.locator(NOTE_TITLE)).toHaveValue(title)
-  // 删除收进文档头的「更多操作」菜单，必须先展开菜单才能点到入口。
-  await page.locator(NOTE_MORE_MENU).click()
-  await page.locator('[data-test="note-delete"]').click()
+  const item = noteListItem(page, title).first()
+  await expect(item).toBeVisible()
+  await item.click({ button: 'right' })
+
+  const deleteItem = page.locator('[data-test^="note-menu-delete-"]:visible').first()
+  await expect(deleteItem).toBeVisible()
+  await deleteItem.click()
+
   const confirm = page.locator('[data-test="note-delete-confirm"]')
   await expect(confirm).toBeVisible()
 
@@ -265,7 +273,7 @@ async function deleteNoteIfPresent(page: Page, title: string): Promise<void> {
     return
   }
   await noteListItem(page, title).first().click()
-  await expect(page.locator(NOTE_TITLE)).toHaveValue(title)
+  await expect(page.locator(NOTE_BREADCRUMB)).toBeVisible()
   await deleteActiveNote(page, title)
 }
 
@@ -278,7 +286,7 @@ async function deleteFolderIfPresent(page: Page, name: string): Promise<void> {
   const node = page.locator('.notes-tree-node').filter({ has: select.first() })
   await node.locator('[data-test^="folder-actions-"]').first().click()
 
-  const deleteItem = page.locator('[data-test^="folder-delete-"]:visible').first()
+  const deleteItem = page.locator('[data-test^="folder-menu-delete-"]:visible').first()
   await expect(deleteItem).toBeVisible()
   await deleteItem.click()
 

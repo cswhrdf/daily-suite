@@ -23,5 +23,15 @@ if (typeof globalThis.visualViewport === 'undefined') {
   })
 }
 
+// happy-dom 未实现 elementsFromPoint，Vuetify 的滚动定位策略会读取它；
+// 返回空结果即可回退到默认滚动容器，避免浮层打开时的未处理异常。
+if (typeof document.elementsFromPoint !== 'function') {
+  Object.defineProperty(document, 'elementsFromPoint', {
+    configurable: true,
+    writable: true,
+    value: () => [],
+  })
+}
+
 // 组件测试统一使用应用级 Vuetify 与 i18n，具体测试仅补充 Pinia、Router 等依赖。
 config.global.plugins = [vuetify, i18n]

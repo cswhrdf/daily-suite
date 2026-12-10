@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
 import type { Note } from '@/api/notes'
+import NotesTreeInlineTitle from '@/components/notes/NotesTreeInlineTitle.vue'
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
@@ -17,21 +18,29 @@ import {
   type FolderTreeNode,
   type NotesTreeEntry,
   type NotesTreeMove,
+  type NotesTreeMoveTarget,
 } from '@/utils/notes'
+import { exportFolderZip, exportNoteMarkdown } from '@/utils/notesExport'
 
-defineProps<{
+const props = defineProps<{
   creating: boolean
   dirty: boolean
+  draftTitle: string
+  saving: boolean
+  titleEditToken: number
 }>()
 
 const emit = defineEmits<{
   'create-folder': [parentId: number | null]
-  'create-note': []
+  'create-note': [folderId: number | null]
   'delete-folder': [folder: Folder]
+  'delete-note': [note: Note]
   'note-moved': [note: Note]
+  'note-renamed': [note: Note]
   'plugins-folder': [folder: Folder]
-  'rename-folder': [folder: Folder]
+  'plugins-note': [note: Note]
   'select-note': [id: number]
+  'update:draft-title': [value: string]
 }>()
 
 const { t } = useI18n()
@@ -39,9 +48,16 @@ const store = useNotesStore()
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
 const collapsedFolderIds = ref<Set<number>>(new Set())
+let knownFolderIds = new Set<number>()
+let foldersCollapsedSynced = false
 const dragging = ref(false)
 const moving = ref(false)
 const treeRevision = ref(0)
+const draftEditing = ref(false)
+const draftInvalid = ref(false)
+const folderDraftParentId = ref<number | null>(null)
+const folderDraftSaving = ref(false)
+const folderDraftFocusToken = ref(0)
 
 const { error: initialError, loading: initialLoading } = useInitialStates(
   () => store.listRequest,
@@ -64,6 +80,30 @@ const emptyTitle = computed(() =>
 )
 const emptyDescription = computed(() =>
   search.value === '' ? t('notes.list.emptyDescription') : t('notes.list.filteredDescription'),
+)
+const draftLabel = computed(() =>
+  props.draftTitle.trim() === '' ? t('notes.editor.titlePlaceholder') : props.draftTitle,
+)
+
+// 新建草稿出现时直接在侧栏进入标题编辑；保存被空标题拦下时重新进入并提示。
+watch(
+  () => props.creating,
+  (creating) => {
+    draftEditing.value = creating
+    draftInvalid.value = false
+  },
+  { immediate: true },
+)
+
+watch(
+  () => props.titleEditToken,
+  () => {
+    if (!props.creating) {
+      return
+    }
+    draftEditing.value = true
+    draftInvalid.value = true
+  },
 )
 
 function notesIn(folderId: number | null): NotesTreeEntry[] {
@@ -92,9 +132,91 @@ function toggleFolder(folderId: number): void {
     next.delete(folderId)
   } else {
     next.add(folderId)
+    // 折叠目标文件夹会让草稿行随子层级卸载，同步收起草稿避免留下不可见状态。
+    if (folderDraftParentId.value === folderId && !folderDraftSaving.value) {
+      folderDraftParentId.value = null
+    }
   }
   collapsedFolderIds.value = next
 }
+
+/**
+ * 折叠集合与文件夹数据对齐：首次就绪后全部折叠；之后新增默认折叠、删除清理，
+ * 已手动展开的保持展开，避免每次文件夹变化都把用户状态重置。
+ */
+function syncCollapsedFolders(ids: readonly number[]): void {
+  const current = new Set(ids)
+  const next = new Set<number>()
+  const firstSync = !foldersCollapsedSynced
+  for (const id of current) {
+    if (firstSync || !knownFolderIds.has(id) || collapsedFolderIds.value.has(id)) {
+      next.add(id)
+    }
+  }
+  foldersCollapsedSynced = true
+  knownFolderIds = current
+  collapsedFolderIds.value = next
+}
+
+watch(
+  () =>
+    store.foldersRequest.status === 'success' ? store.folders.map((folder) => folder.id) : null,
+  (ids) => {
+    if (ids !== null) {
+      syncCollapsedFolders(ids)
+    }
+  },
+  { immediate: true },
+)
+
+/** 沿 parent_id 上溯笔记所属文件夹链；数据缺失时提前截断，避免死循环。 */
+function folderChain(folderId: number | null): number[] {
+  const chain: number[] = []
+  const seen = new Set<number>()
+  let current = folderId
+  while (current !== null && !seen.has(current)) {
+    seen.add(current)
+    chain.push(current)
+    current = store.folders.find((folder) => folder.id === current)?.parent_id ?? null
+  }
+  return chain
+}
+
+// 打开笔记时展开整条祖先链，让当前笔记在树中可见；根目录笔记无需展开。
+// 键里带笔记 id：同一文件夹内切换笔记也会重新展开；正文保存等不影响键的变化则不会覆盖手动折叠。
+watch(
+  () => {
+    if (store.foldersRequest.status !== 'success') {
+      return null
+    }
+    const id = store.activeNoteId
+    const note = id === null ? undefined : store.byId(id)
+    if (note === undefined || note.folder_id === null) {
+      return null
+    }
+    return `${String(id)}:${folderChain(note.folder_id).join(',')}`
+  },
+  (key) => {
+    if (key === null) {
+      return
+    }
+    const chain = key.slice(key.indexOf(':') + 1)
+    if (chain === '') {
+      return
+    }
+    const next = new Set(collapsedFolderIds.value)
+    let changed = false
+    for (const folderId of chain.split(',').map(Number)) {
+      if (next.delete(folderId)) {
+        changed = true
+      }
+    }
+    if (changed) {
+      collapsedFolderIds.value = next
+    }
+  },
+  { immediate: true },
+)
 
 async function loadNotes(): Promise<void> {
   await execute(() => store.fetchNotes())
@@ -159,6 +281,117 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
     treeRevision.value += 1
   }
 }
+
+/** 右键「移动到…」只给目标容器，同级顺序按现有数据补齐后复用拖拽提交路径。 */
+function orderedIdsFor(
+  type: NotesTreeEntry['type'],
+  parentId: number | null,
+  movedId: number,
+): number[] {
+  const siblings =
+    type === 'note'
+      ? store.ordered.filter((note) => note.folder_id === parentId).map((note) => note.id)
+      : store.orderedFolders
+          .filter((folder) => folder.parent_id === parentId)
+          .map((folder) => folder.id)
+  return [...siblings.filter((id) => id !== movedId), movedId]
+}
+
+function handleMoveTo(type: NotesTreeEntry['type'], payload: NotesTreeMoveTarget): void {
+  void handleMove({
+    type,
+    id: payload.id,
+    parentId: payload.parentId,
+    orderedIds: orderedIdsFor(type, payload.parentId, payload.id),
+  })
+}
+
+/** 复制副本：同文件夹、同正文，标题追加「副本」。 */
+async function handleDuplicateNote(note: Note): Promise<void> {
+  try {
+    const created = await store.create({
+      title: t('notes.duplicate.title', { title: note.title }),
+      content_md: note.content_md,
+      folder_id: note.folder_id,
+    })
+    if (created === undefined) {
+      return
+    }
+    snackbar.success(t('notes.feedback.duplicated', { title: created.title }))
+  } catch (error: unknown) {
+    snackbar.rollback(t('notes.feedback.rollback', { message: (error as ApiError).message }))
+  }
+}
+
+function handleExportNote(note: Note): void {
+  const fileName = exportNoteMarkdown(note)
+  snackbar.success(t('notes.feedback.exportedNote', { name: fileName }))
+}
+
+function handleExportFolder(folder: Folder): void {
+  const { fileName, count } = exportFolderZip(folder, store.folders, store.ordered)
+  if (count === 0) {
+    snackbar.info(t('notes.feedback.exportEmpty'))
+    return
+  }
+  snackbar.success(t('notes.feedback.exportedFolder', { name: fileName, count }))
+}
+
+function commitDraftTitle(value: string): void {
+  draftEditing.value = false
+  draftInvalid.value = false
+  emit('update:draft-title', value)
+}
+
+function cancelDraftTitle(): void {
+  draftEditing.value = false
+  draftInvalid.value = false
+}
+
+/** 根级文件夹仍走弹窗；子文件夹改为行内草稿，先展开目标文件夹保证草稿行可见。 */
+function handleCreateFolder(parentId: number | null): void {
+  if (parentId === null) {
+    emit('create-folder', null)
+    return
+  }
+  const next = new Set(collapsedFolderIds.value)
+  next.delete(parentId)
+  collapsedFolderIds.value = next
+  folderDraftParentId.value = parentId
+}
+
+function cancelFolderDraft(): void {
+  if (folderDraftSaving.value) {
+    return
+  }
+  folderDraftParentId.value = null
+}
+
+/** 行内草稿提交：成功后收起草稿行并提示，失败保留输入并把焦点交还输入框。 */
+async function commitFolderDraft(parentId: number, name: string): Promise<void> {
+  if (folderDraftSaving.value) {
+    return
+  }
+  folderDraftSaving.value = true
+  let failed = false
+  try {
+    const folder = await store.createFolder({ name, parent_id: parentId })
+    if (folder === undefined) {
+      failed = true
+      return
+    }
+    folderDraftParentId.value = null
+    snackbar.success(t('notes.feedback.folderCreated'))
+  } catch (error: unknown) {
+    failed = true
+    snackbar.rollback(t('notes.feedback.rollback', { message: (error as ApiError).message }))
+  } finally {
+    folderDraftSaving.value = false
+  }
+  if (failed) {
+    folderDraftFocusToken.value += 1
+  }
+}
 </script>
 
 <template>
@@ -215,7 +448,7 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
         data-test="note-create-browser"
         :title="t('notes.browser.createNote')"
         type="button"
-        @click="emit('create-note')"
+        @click="emit('create-note', store.filters.folder)"
       >
         <v-icon aria-hidden="true" icon="mdi-plus" size="18" />
         <span class="notes-browser-create-label">{{ t('notes.browser.createNote') }}</span>
@@ -273,7 +506,7 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
             >
               {{ t('notes.list.clear') }}
             </v-btn>
-            <v-btn v-else color="primary" @click="emit('create-note')">
+            <v-btn v-else color="primary" @click="emit('create-note', store.filters.folder)">
               {{ t('notes.page.new') }}
             </v-btn>
           </template>
@@ -285,6 +518,44 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
         >
           {{ t('notes.list.filteredTitle') }}
         </p>
+        <div
+          v-if="creating"
+          class="notes-tree-row notes-tree-note-row notes-tree-row-selected notes-tree-draft-row"
+          data-test="note-draft-row"
+        >
+          <span aria-hidden="true" class="notes-tree-toggle-spacer" />
+          <template v-if="draftEditing">
+            <v-icon
+              aria-hidden="true"
+              class="notes-draft-inline-icon"
+              color="primary"
+              icon="mdi-note-text-outline"
+              size="19"
+            />
+            <notes-tree-inline-title
+              :initial-value="draftTitle"
+              :invalid="draftInvalid"
+              :label="t('notes.inlineTitle.draftLabel')"
+              :placeholder="t('notes.editor.titlePlaceholder')"
+              :required-message="t('notes.editor.titleRequired')"
+              test-id="note-draft-title"
+              @cancel="cancelDraftTitle"
+              @commit="commitDraftTitle"
+              @input="draftInvalid = false"
+            />
+          </template>
+          <button
+            v-else
+            class="notes-tree-select"
+            data-test="note-draft-select"
+            type="button"
+            @click="draftEditing = true"
+            @dblclick="draftEditing = true"
+          >
+            <v-icon aria-hidden="true" icon="mdi-note-text-outline" size="19" />
+            <span>{{ draftLabel }}</span>
+          </button>
+        </div>
         <notes-tree-level
           v-if="rootEntries.length > 0"
           :key="treeRevision"
@@ -295,15 +566,29 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
           :disabled="draggingDisabled"
           :dragging="dragging"
           :entries="rootEntries"
+          :folder-draft-focus-token="folderDraftFocusToken"
+          :folder-draft-parent-id="folderDraftParentId"
+          :folder-draft-saving="folderDraftSaving"
           :parent-id="null"
+          :saving="saving"
           :selected-folder-id="store.filters.folder"
-          @create-folder="emit('create-folder', $event)"
+          @create-folder="handleCreateFolder"
+          @create-note="emit('create-note', $event)"
           @delete-folder="emit('delete-folder', $event)"
+          @delete-note="emit('delete-note', $event)"
           @drag-end="dragging = false"
           @drag-start="dragging = true"
+          @duplicate-note="handleDuplicateNote"
+          @export-folder="handleExportFolder"
+          @export-note="handleExportNote"
+          @folder-draft-cancel="cancelFolderDraft"
+          @folder-draft-commit="commitFolderDraft"
           @move="handleMove"
+          @move-folder-to="handleMoveTo('folder', $event)"
+          @move-note-to="handleMoveTo('note', $event)"
+          @note-renamed="emit('note-renamed', $event)"
           @plugins-folder="emit('plugins-folder', $event)"
-          @rename-folder="emit('rename-folder', $event)"
+          @plugins-note="emit('plugins-note', $event)"
           @select-folder="selectFolder"
           @select-note="emit('select-note', $event)"
           @toggle-folder="toggleFolder"
@@ -383,6 +668,7 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
   font-family: monospace;
   font-size: 11px;
   line-height: 16px;
+  white-space: nowrap;
   color: rgb(var(--v-theme-on-surface-variant));
   background: color-mix(in srgb, rgb(var(--v-theme-on-surface)) 8%, transparent);
   border-radius: var(--v-style-radius-full);
@@ -466,6 +752,62 @@ async function handleMove(payload: NotesTreeMove): Promise<void> {
   margin: 0;
   padding: var(--v-style-spacing-3);
   text-align: center;
+}
+
+.notes-tree-row {
+  display: flex;
+  gap: var(--v-style-spacing-1);
+  align-items: center;
+  min-width: 0;
+  min-height: 32px;
+  padding-inline-end: var(--v-style-spacing-1);
+  border-radius: var(--v-style-radius-md);
+}
+
+.notes-tree-row-selected {
+  color: rgb(var(--v-theme-primary));
+  background: color-mix(in srgb, rgb(var(--v-theme-primary)) 10%, transparent);
+  box-shadow: inset 3px 0 0 rgb(var(--v-theme-primary));
+}
+
+.notes-tree-toggle-spacer {
+  flex-shrink: 0;
+  width: 24px;
+}
+
+/* 草稿行编辑态图标与 28px 输入框垂直居中对齐，错误行换行时仍贴住输入框。 */
+.notes-draft-inline-icon {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-block-start: 5px;
+}
+
+.notes-tree-select {
+  display: flex;
+  flex: 1;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--v-style-radius-sm);
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:focus-visible {
+    outline: 2px solid rgb(var(--v-theme-primary));
+    outline-offset: -2px;
+  }
 }
 
 .notes-browser-hint {

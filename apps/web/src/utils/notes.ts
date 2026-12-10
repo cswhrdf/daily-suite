@@ -27,6 +27,12 @@ export interface NotesTreeMove {
   orderedIds: number[]
 }
 
+/** 右键「移动到…」只给出目标容器，完整同级顺序由容器按现有数据补齐。 */
+export interface NotesTreeMoveTarget {
+  id: number
+  parentId: number | null
+}
+
 function byPosition(left: Folder, right: Folder): number {
   return left.position - right.position || left.id - right.id
 }

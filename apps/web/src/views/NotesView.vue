@@ -19,10 +19,8 @@ import AppInlineError from '@/components/shared/AppInlineError.vue'
 import { useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
-import { isFolderParentInvalid } from '@/utils/notes'
 
 interface FolderDraft {
-  id: number | null
   name: string
   parentId: number | null
 }
@@ -41,19 +39,18 @@ const draftTitle = ref('')
 const draftContent = ref('')
 const draftFolderId = ref<number | null>(null)
 const savedSnapshot = ref('')
-const attempted = ref(false)
+const titleEditToken = ref(0)
 const saving = ref(false)
 const deleting = ref(false)
-const noteDeleteOpen = ref(false)
+const noteDeleteTarget = ref<Note | null>(null)
 const folderDraft = ref<FolderDraft | null>(null)
 const folderAttempted = ref(false)
-const folderCycleWarning = ref(false)
 const folderSaving = ref(false)
 const folderDeleteTarget = ref<Folder | null>(null)
 const folderDeleting = ref(false)
 const folderNameInput = ref<{ focus: () => void } | null>(null)
 const folderPluginTarget = ref<Folder | null>(null)
-const notePluginsOpen = ref(false)
+const notePluginTarget = ref<Note | null>(null)
 const editorRef = ref<InstanceType<typeof NoteSourceEditor> | null>(null)
 const viewModes = [
   { value: 'edit', icon: 'mdi-pencil-outline', label: 'notes.editor.view.edit' },
@@ -71,11 +68,6 @@ const folderDialogOpen = computed({
     }
   },
 })
-const folderDialogTitle = computed(() =>
-  folderDraft.value?.id === null || folderDraft.value?.id === undefined
-    ? t('notes.folders.createTitle')
-    : t('notes.folders.editTitle'),
-)
 const folderParentItems = computed(() => [
   { title: t('notes.folders.root'), value: null },
   ...store.flatFolders.map(({ folder, depth }) => ({
@@ -94,13 +86,7 @@ const editorKey = computed(() =>
 )
 const editorReady = computed(() => Boolean(editorRef.value?.isReady))
 const dirty = computed(() => formSnapshot() !== savedSnapshot.value)
-const selectedNoteTitle = computed(() => {
-  if (isCreating.value) {
-    return t('notes.editor.createTitle')
-  }
-  return store.activeDetail?.title ?? store.byId(store.activeNoteId ?? -1)?.title ?? ''
-})
-/** 文档头面包屑：全部笔记 → 文件夹链（沿 parent_id 上溯）→ 当前笔记名。 */
+/** 文档头面包屑只到文件夹层级：全部笔记 → 文件夹链（沿 parent_id 上溯）。 */
 const breadcrumbItems = computed<string[]>(() => {
   const foldersById = new Map(store.folders.map((folder) => [folder.id, folder]))
   const chain: string[] = []
@@ -113,7 +99,7 @@ const breadcrumbItems = computed<string[]>(() => {
     chain.unshift(folder.name)
     currentId = folder.parent_id
   }
-  return [t('notes.folders.all'), ...chain, selectedNoteTitle.value]
+  return [t('notes.folders.all'), ...chain]
 })
 const saveStatusLabel = computed(() =>
   dirty.value ? t('notes.editor.status.unsaved') : t('notes.editor.status.saved'),
@@ -131,11 +117,6 @@ function runToolbarCommand(command: ToolbarCommand): void {
   editorRef.value?.runCommand(command)
 }
 
-/** 菜单项的 disabled 只影响样式，点击仍会触发；保存中不允许打开删除确认。 */
-function requestDeleteNote(): void {
-  noteDeleteOpen.value = !saving.value
-}
-
 function formSnapshot(): string {
   return JSON.stringify({
     title: draftTitle.value,
@@ -146,7 +127,6 @@ function formSnapshot(): string {
 
 function resetBaseline(): void {
   savedSnapshot.value = formSnapshot()
-  attempted.value = false
 }
 
 function applyNote(note: Note): void {
@@ -161,18 +141,37 @@ function applyDetail(detail: NoteDetail): void {
   applyNote(detail)
 }
 
+interface SavedBaseline {
+  title: string
+  content: string
+  folderId: number | null
+}
+
+/** 只推进指定字段的保存基线，其余未保存状态原样保留。 */
+function advanceBaseline(patch: Partial<SavedBaseline>): void {
+  if (!hasDraft.value || savedSnapshot.value === '') {
+    return
+  }
+  const baseline = JSON.parse(savedSnapshot.value) as SavedBaseline
+  savedSnapshot.value = JSON.stringify({ ...baseline, ...patch })
+}
+
 function handleNoteMoved(note: Note): void {
   if (isCreating.value || !hasDraft.value || store.activeNoteId !== note.id) {
     return
   }
   draftFolderId.value = note.folder_id
   // 只推进位置基线，标题与正文的未保存状态必须原样保留。
-  const baseline = JSON.parse(savedSnapshot.value) as {
-    title: string
-    content: string
-    folderId: number | null
+  advanceBaseline({ folderId: note.folder_id })
+}
+
+/** 侧栏行内改名只 PATCH 标题：当前笔记同步标题并推进标题基线。 */
+function handleNoteRenamed(note: Note): void {
+  if (isCreating.value || !hasDraft.value || store.activeNoteId !== note.id) {
+    return
   }
-  savedSnapshot.value = JSON.stringify({ ...baseline, folderId: note.folder_id })
+  draftTitle.value = note.title
+  advanceBaseline({ title: note.title })
 }
 
 function showFailure(error: unknown): void {
@@ -183,15 +182,15 @@ async function loadInitial(): Promise<void> {
   await Promise.allSettled([store.fetchFolders(), store.fetchNotes()])
 }
 
-function startCreate(): void {
+function startCreate(folderId: number | null = store.filters.folder): void {
   store.clearDetail()
   browserOpen.value = false
-  notePluginsOpen.value = false
+  notePluginTarget.value = null
   isCreating.value = true
   createRevision.value += 1
   draftTitle.value = ''
   draftContent.value = ''
-  draftFolderId.value = store.filters.folder
+  draftFolderId.value = folderId
   hasDraft.value = true
   resetBaseline()
 }
@@ -200,7 +199,7 @@ async function selectNote(id: number): Promise<void> {
   isCreating.value = false
   hasDraft.value = false
   browserOpen.value = false
-  notePluginsOpen.value = false
+  notePluginTarget.value = null
   const detail = await execute(() => store.fetchDetail(id))
   if (detail !== undefined) {
     applyDetail(detail)
@@ -234,8 +233,13 @@ function openFromQuery(): void {
 }
 
 async function handlePluginsSaved(): Promise<void> {
+  const noteTarget = notePluginTarget.value
   folderPluginTarget.value = null
-  notePluginsOpen.value = false
+  notePluginTarget.value = null
+  // 笔记级配置只影响目标笔记本身：配置的不是当前打开笔记时不刷新详情，避免切走当前笔记。
+  if (noteTarget !== null && (isCreating.value || noteTarget.id !== store.activeNoteId)) {
+    return
+  }
   const id = store.activeNoteId
   if (id === null) {
     return
@@ -252,9 +256,10 @@ async function saveNote(): Promise<void> {
   if (saving.value || !hasDraft.value || (!isCreating.value && !dirty.value)) {
     return
   }
-  attempted.value = true
   const title = draftTitle.value.trim()
   if (title === '') {
+    // 标题只在侧栏维护：把草稿行重新拉回编辑态并提示，不提交保存。
+    titleEditToken.value += 1
     return
   }
   const id = store.activeNoteId
@@ -295,17 +300,22 @@ async function saveNote(): Promise<void> {
   }
 }
 
+/** 删除确认与插件面板都支持任意目标笔记，不要求它是当前激活笔记。 */
 async function deleteNote(): Promise<void> {
-  const id = store.activeNoteId
-  if (id === null || deleting.value) {
+  const target = noteDeleteTarget.value
+  if (target === null || deleting.value) {
     return
   }
+  const wasActive = !isCreating.value && store.activeNoteId === target.id
   deleting.value = true
   try {
-    if (await store.remove(id)) {
-      noteDeleteOpen.value = false
-      hasDraft.value = false
-      isCreating.value = false
+    if (await store.remove(target.id)) {
+      noteDeleteTarget.value = null
+      // 只有删掉当前打开的笔记才清空草稿；删其他笔记时正文区保持原样。
+      if (wasActive) {
+        hasDraft.value = false
+        isCreating.value = false
+      }
       snackbar.success(t('notes.feedback.removed'))
     }
   } catch (error: unknown) {
@@ -316,15 +326,8 @@ async function deleteNote(): Promise<void> {
 }
 
 function openCreateFolder(parentId: number | null = null): void {
-  folderDraft.value = { id: null, name: '', parentId }
+  folderDraft.value = { name: '', parentId }
   folderAttempted.value = false
-  folderCycleWarning.value = false
-}
-
-function openRenameFolder(folder: Folder): void {
-  folderDraft.value = { id: folder.id, name: folder.name, parentId: folder.parent_id }
-  folderAttempted.value = false
-  folderCycleWarning.value = false
 }
 
 function setFolderParent(parentId: number | null): void {
@@ -333,7 +336,6 @@ function setFolderParent(parentId: number | null): void {
     return
   }
   draft.parentId = parentId
-  folderCycleWarning.value = isFolderParentInvalid(store.folders, draft.id, parentId)
 }
 
 async function saveFolder(): Promise<void> {
@@ -346,24 +348,14 @@ async function saveFolder(): Promise<void> {
   if (name === '') {
     return
   }
-  folderCycleWarning.value = isFolderParentInvalid(store.folders, draft.id, draft.parentId)
-  if (folderCycleWarning.value) {
-    return
-  }
   folderSaving.value = true
-  const input = { name, parent_id: draft.parentId }
   try {
-    const folder =
-      draft.id === null
-        ? await store.createFolder(input)
-        : await store.updateFolder(draft.id, input)
+    const folder = await store.createFolder({ name, parent_id: draft.parentId })
     if (folder === undefined) {
       return
     }
     folderDraft.value = null
-    snackbar.success(
-      draft.id === null ? t('notes.feedback.folderCreated') : t('notes.feedback.folderUpdated'),
-    )
+    snackbar.success(t('notes.feedback.folderCreated'))
   } catch (error: unknown) {
     showFailure(error)
   } finally {
@@ -425,13 +417,19 @@ onMounted(() => {
         v-if="!smAndDown"
         :creating="isCreating"
         :dirty="dirty"
+        :draft-title="draftTitle"
+        :saving="saving"
+        :title-edit-token="titleEditToken"
         @create-folder="openCreateFolder"
         @create-note="startCreate"
         @delete-folder="folderDeleteTarget = $event"
+        @delete-note="noteDeleteTarget = $event"
         @note-moved="handleNoteMoved"
+        @note-renamed="handleNoteRenamed"
         @plugins-folder="folderPluginTarget = $event"
-        @rename-folder="openRenameFolder"
+        @plugins-note="notePluginTarget = $event"
         @select-note="selectNote"
+        @update:draft-title="draftTitle = $event"
       />
       <v-sheet class="notes-editor-panel" flat :rounded="smAndDown ? '0' : 'lg'">
         <!-- 文档头在移动端常驻，保证无草稿（空态/加载/错误）时也能打开笔记浏览面板。 -->
@@ -463,41 +461,6 @@ onMounted(() => {
               <span aria-hidden="true" class="notes-editor-save-dot" />
               {{ saveStatusLabel }}
             </span>
-            <v-menu location="bottom end">
-              <template #activator="{ props: menuProps }">
-                <v-btn
-                  v-bind="menuProps"
-                  :aria-label="t('notes.editor.more')"
-                  data-test="note-more-menu"
-                  icon="mdi-dots-horizontal"
-                  size="small"
-                  :title="t('notes.editor.more')"
-                  variant="text"
-                />
-              </template>
-              <v-list density="compact">
-                <v-list-item
-                  v-if="!isCreating && store.activeNoteId !== null"
-                  :aria-label="t('notes.editor.plugins')"
-                  class="notes-editor-menu-item"
-                  data-test="note-plugins-open"
-                  prepend-icon="mdi-tune-variant"
-                  :title="t('notes.editor.plugins')"
-                  @click="notePluginsOpen = true"
-                />
-                <v-list-item
-                  v-if="!isCreating"
-                  :aria-label="t('notes.editor.delete')"
-                  base-color="error"
-                  class="notes-editor-menu-item"
-                  data-test="note-delete"
-                  :disabled="saving"
-                  prepend-icon="mdi-delete-outline"
-                  :title="t('notes.editor.delete')"
-                  @click="requestDeleteNote"
-                />
-              </v-list>
-            </v-menu>
             <v-btn-toggle
               v-model="viewMode"
               :aria-label="t('notes.editor.view.label')"
@@ -577,28 +540,6 @@ onMounted(() => {
               @retry="retryDetail"
             />
             <article class="notes-document">
-              <div class="notes-title-field">
-                <input
-                  v-model="draftTitle"
-                  :aria-describedby="
-                    attempted && draftTitle.trim() === '' ? 'note-title-error' : undefined
-                  "
-                  :aria-invalid="attempted && draftTitle.trim() === ''"
-                  :aria-label="t('notes.editor.titleField')"
-                  class="notes-title-input"
-                  data-test="note-title"
-                  :placeholder="t('notes.editor.titlePlaceholder')"
-                  type="text"
-                />
-                <p
-                  v-if="attempted && draftTitle.trim() === ''"
-                  id="note-title-error"
-                  class="notes-title-error"
-                  role="alert"
-                >
-                  {{ t('notes.editor.titleRequired') }}
-                </p>
-              </div>
               <div
                 class="notes-editor-body"
                 :class="{
@@ -642,7 +583,7 @@ onMounted(() => {
           :title="t('notes.editor.emptyTitle')"
         >
           <template #action>
-            <v-btn color="primary" @click="startCreate">{{ t('notes.page.new') }}</v-btn>
+            <v-btn color="primary" @click="startCreate()">{{ t('notes.page.new') }}</v-btn>
           </template>
         </app-empty-state>
       </v-sheet>
@@ -668,20 +609,26 @@ onMounted(() => {
           class="notes-browser-mobile"
           :creating="isCreating"
           :dirty="dirty"
+          :draft-title="draftTitle"
+          :saving="saving"
+          :title-edit-token="titleEditToken"
           @create-folder="openCreateFolder"
           @create-note="startCreate"
           @delete-folder="folderDeleteTarget = $event"
+          @delete-note="noteDeleteTarget = $event"
           @note-moved="handleNoteMoved"
+          @note-renamed="handleNoteRenamed"
           @plugins-folder="folderPluginTarget = $event"
-          @rename-folder="openRenameFolder"
+          @plugins-note="notePluginTarget = $event"
           @select-note="selectNote"
+          @update:draft-title="draftTitle = $event"
         />
       </v-card>
     </v-dialog>
 
     <v-dialog v-model="folderDialogOpen" max-width="520">
       <v-card rounded="lg">
-        <v-card-title>{{ folderDialogTitle }}</v-card-title>
+        <v-card-title>{{ t('notes.folders.createTitle') }}</v-card-title>
         <v-form @submit.prevent="saveFolder">
           <v-card-text>
             <v-text-field
@@ -704,17 +651,6 @@ onMounted(() => {
               :model-value="folderDraft.parentId"
               @update:model-value="setFolderParent"
             />
-            <v-alert
-              v-if="folderCycleWarning"
-              class="mb-4"
-              color="warning"
-              data-test="folder-cycle-warning"
-              density="compact"
-              variant="tonal"
-            >
-              {{ t('notes.folders.cycleWarning') }}
-            </v-alert>
-            <p class="text-caption text-medium-emphasis mb-0">{{ t('notes.folders.cycleHint') }}</p>
           </v-card-text>
           <v-card-actions>
             <v-spacer />
@@ -755,19 +691,24 @@ onMounted(() => {
       </v-card>
     </v-dialog>
 
-    <v-dialog v-model="notePluginsOpen" :fullscreen="smAndDown" max-width="720">
-      <v-card v-if="store.activeNoteId !== null" :rounded="smAndDown ? '0' : 'lg'">
-        <v-card-title>{{ t('plugins.noteTitle', { title: selectedNoteTitle }) }}</v-card-title>
+    <v-dialog
+      :fullscreen="smAndDown"
+      max-width="720"
+      :model-value="notePluginTarget !== null"
+      @update:model-value="notePluginTarget = null"
+    >
+      <v-card v-if="notePluginTarget !== null" :rounded="smAndDown ? '0' : 'lg'">
+        <v-card-title>{{ t('plugins.noteTitle', { title: notePluginTarget.title }) }}</v-card-title>
         <v-card-text>
           <plugin-config-panel
-            :scope-id="store.activeNoteId"
+            :scope-id="notePluginTarget.id"
             scope-type="note"
             @saved="handlePluginsSaved"
           />
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" @click="notePluginsOpen = false">
+          <v-btn variant="text" @click="notePluginTarget = null">
             {{ t('plugins.close') }}
           </v-btn>
         </v-card-actions>
@@ -775,14 +716,20 @@ onMounted(() => {
     </v-dialog>
 
     <app-confirm-dialog
-      v-model="noteDeleteOpen"
       :cancel-text="t('notes.editor.deleteCancel')"
       confirm-data-test="note-delete-confirm"
       :confirm-text="t('notes.editor.deleteConfirm')"
       :loading="deleting"
-      :message="t('notes.editor.deleteMessage', { title: selectedNoteTitle })"
+      :message="
+        noteDeleteTarget === null
+          ? ''
+          : t('notes.editor.deleteMessage', { title: noteDeleteTarget.title })
+      "
+      :model-value="noteDeleteTarget !== null"
       :title="t('notes.editor.deleteTitle')"
+      @cancel="noteDeleteTarget = null"
       @confirm="deleteNote"
+      @update:model-value="noteDeleteTarget = null"
     />
     <app-confirm-dialog
       :cancel-text="t('notes.folders.deleteCancel')"
@@ -889,11 +836,6 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
-/* 菜单项不用 link，以保留 Vuetify 的 Enter / 空格激活；指针样式在此补齐。 */
-.notes-editor-menu-item {
-  cursor: pointer;
-}
-
 .notes-editor-save-label {
   font-weight: 500;
 }
@@ -976,44 +918,6 @@ onMounted(() => {
   }
 }
 
-.notes-title-field {
-  margin-bottom: var(--v-style-spacing-3);
-}
-
-.notes-title-input {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 56px;
-  padding: 0;
-  overflow: hidden;
-  font-family: inherit;
-  font-size: 38px;
-  font-weight: 720;
-  line-height: 1.25;
-  color: rgb(var(--v-theme-on-surface));
-  text-overflow: ellipsis;
-  background: transparent;
-  border: 0;
-  border-radius: var(--v-style-radius-sm);
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-
-  &:focus-visible {
-    outline-color: rgb(var(--v-theme-primary));
-  }
-
-  &[aria-invalid='true'] {
-    color: rgb(var(--v-theme-error));
-  }
-}
-
-.notes-title-error {
-  margin: var(--v-style-spacing-1) 0 0;
-  font-size: 12px;
-  color: rgb(var(--v-theme-error));
-}
-
 .notes-editor-state {
   display: grid;
   flex: 1;
@@ -1073,10 +977,6 @@ onMounted(() => {
 
   .notes-document-error {
     width: calc(100% - 32px);
-  }
-
-  .notes-title-input {
-    font-size: 30px;
   }
 }
 </style>

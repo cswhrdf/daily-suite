@@ -35,6 +35,11 @@ function showSuccess(message: string): void {
   show(message, 'success', 3000)
 }
 
+/** 中性提示：既不是成功也不是失败，例如「没有可导出的内容」。 */
+function showInfo(message: string): void {
+  show(message, 'info', 4000)
+}
+
 /** 成功提示附带一个明确的后续导航动作。 */
 function showSuccessAction(message: string, actionLabel: string, onAction: () => void): void {
   show(message, 'success', 6000)
@@ -63,15 +68,17 @@ function runAction(): void {
   action?.()
 }
 
-/** 全局提示的最小 API：成功、失败回滚与撤销。 */
+/** 全局提示的最小 API：成功、中性、失败回滚与撤销。 */
 export function useSnackbar(): {
   success: typeof showSuccess
+  info: typeof showInfo
   successAction: typeof showSuccessAction
   rollback: typeof showRollbackError
   undo: typeof showUndo
 } {
   return {
     success: showSuccess,
+    info: showInfo,
     successAction: showSuccessAction,
     rollback: showRollbackError,
     undo: showUndo,
