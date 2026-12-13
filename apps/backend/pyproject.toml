@@ -26,7 +26,7 @@ dependencies = [
     "nh3~=0.3.8",
     "packaging~=26.4",
     "pillow~=13.0.0",
-    "psycopg[binary]~=3.3.9",
+    "psycopg[binary]~=3.3.10",
     "pyjwt~=2.15.1",
     # 重复待办的 RRULE 解析：把规则文本展开成下一次实例的起始时刻。
     "python-dateutil~=2.9.0",
