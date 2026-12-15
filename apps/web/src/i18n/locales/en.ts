@@ -502,6 +502,7 @@ const en = {
       all: 'All notes',
       create: 'New root folder',
       createChild: 'New subfolder in “{name}”',
+      createNote: 'New note in “{name}”',
       createTitle: 'New folder',
       expand: 'Expand folder “{name}”',
       collapse: 'Collapse folder “{name}”',

@@ -504,6 +504,7 @@ const zhCN = {
       all: '全部笔记',
       create: '新建根级文件夹',
       createChild: '在“{name}”中新建子文件夹',
+      createNote: '在“{name}”中新建笔记',
       createTitle: '新建文件夹',
       expand: '展开文件夹“{name}”',
       collapse: '折叠文件夹“{name}”',

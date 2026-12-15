@@ -880,6 +880,11 @@ describe('NotesView', () => {
     const { wrapper, store } = await mountView()
     await wrapper.get('[data-test="folder-select-1"]').trigger('click')
     await wrapper.get('[data-test="note-create-browser"]').trigger('click')
+    const draftRow = wrapper.get('[data-test="note-draft-row"]')
+    expect(draftRow.element.parentElement?.getAttribute('data-node-id')).toBe('1')
+    expect(draftRow.element.previousElementSibling?.getAttribute('data-test')).toBe(
+      'notes-tree-folder-1',
+    )
     await wrapper.get('[data-test="note-save"]').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('请输入笔记标题。')

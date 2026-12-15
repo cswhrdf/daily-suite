@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
 import type { Note } from '@/api/notes'
-import NotesTreeInlineTitle from '@/components/notes/NotesTreeInlineTitle.vue'
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
@@ -25,6 +24,7 @@ import { exportFolderZip, exportNoteMarkdown } from '@/utils/notesExport'
 const props = defineProps<{
   creating: boolean
   dirty: boolean
+  draftFolderId: number | null
   draftTitle: string
   saving: boolean
   titleEditToken: number
@@ -58,6 +58,7 @@ const draftInvalid = ref(false)
 const folderDraftParentId = ref<number | null>(null)
 const folderDraftSaving = ref(false)
 const folderDraftFocusToken = ref(0)
+const treeContentRef = ref<HTMLElement | null>(null)
 
 const { error: initialError, loading: initialLoading } = useInitialStates(
   () => store.listRequest,
@@ -81,9 +82,28 @@ const emptyTitle = computed(() =>
 const emptyDescription = computed(() =>
   search.value === '' ? t('notes.list.emptyDescription') : t('notes.list.filteredDescription'),
 )
-const draftLabel = computed(() =>
-  props.draftTitle.trim() === '' ? t('notes.editor.titlePlaceholder') : props.draftTitle,
-)
+/** 展开草稿目标文件夹的整条祖先链，保证新建笔记草稿行在树中可见；根目录无需展开。 */
+function expandDraftFolder(): void {
+  const next = new Set(collapsedFolderIds.value)
+  let changed = false
+  for (const folderId of folderChain(props.draftFolderId)) {
+    if (next.delete(folderId)) {
+      changed = true
+    }
+  }
+  if (changed) {
+    collapsedFolderIds.value = next
+  }
+}
+
+/** 草稿行渲染在目标层级末尾，可能落在滚动区域外；等 DOM 就绪后滚动到可见位置。 */
+function scrollDraftIntoView(): void {
+  void nextTick(() => {
+    treeContentRef.value
+      ?.querySelector('[data-test="note-draft-row"]')
+      ?.scrollIntoView({ block: 'nearest' })
+  })
+}
 
 // 新建草稿出现时直接在侧栏进入标题编辑；保存被空标题拦下时重新进入并提示。
 watch(
@@ -91,8 +111,23 @@ watch(
   (creating) => {
     draftEditing.value = creating
     draftInvalid.value = false
+    if (creating) {
+      expandDraftFolder()
+      scrollDraftIntoView()
+    }
   },
   { immediate: true },
+)
+
+// 新建过程中切换目标文件夹时同样展开祖先链，避免草稿行落在折叠层级里。
+watch(
+  () => props.draftFolderId,
+  () => {
+    if (props.creating) {
+      expandDraftFolder()
+      scrollDraftIntoView()
+    }
+  },
 )
 
 watch(
@@ -460,7 +495,7 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
       :aria-label="t('state.loading')"
       indeterminate
     />
-    <div class="notes-tree-content">
+    <div ref="treeContentRef" class="notes-tree-content">
       <app-inline-error
         v-if="store.foldersRequest.error !== null"
         class="ma-2"
@@ -518,46 +553,8 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
         >
           {{ t('notes.list.filteredTitle') }}
         </p>
-        <div
-          v-if="creating"
-          class="notes-tree-row notes-tree-note-row notes-tree-row-selected notes-tree-draft-row"
-          data-test="note-draft-row"
-        >
-          <span aria-hidden="true" class="notes-tree-toggle-spacer" />
-          <template v-if="draftEditing">
-            <v-icon
-              aria-hidden="true"
-              class="notes-draft-inline-icon"
-              color="primary"
-              icon="mdi-note-text-outline"
-              size="19"
-            />
-            <notes-tree-inline-title
-              :initial-value="draftTitle"
-              :invalid="draftInvalid"
-              :label="t('notes.inlineTitle.draftLabel')"
-              :placeholder="t('notes.editor.titlePlaceholder')"
-              :required-message="t('notes.editor.titleRequired')"
-              test-id="note-draft-title"
-              @cancel="cancelDraftTitle"
-              @commit="commitDraftTitle"
-              @input="draftInvalid = false"
-            />
-          </template>
-          <button
-            v-else
-            class="notes-tree-select"
-            data-test="note-draft-select"
-            type="button"
-            @click="draftEditing = true"
-            @dblclick="draftEditing = true"
-          >
-            <v-icon aria-hidden="true" icon="mdi-note-text-outline" size="19" />
-            <span>{{ draftLabel }}</span>
-          </button>
-        </div>
         <notes-tree-level
-          v-if="rootEntries.length > 0"
+          v-if="rootEntries.length > 0 || creating"
           :key="treeRevision"
           :active-note-id="store.activeNoteId"
           :collapsed-folder-ids="collapsedFolderIds"
@@ -569,6 +566,10 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
           :folder-draft-focus-token="folderDraftFocusToken"
           :folder-draft-parent-id="folderDraftParentId"
           :folder-draft-saving="folderDraftSaving"
+          :note-draft-editing="draftEditing"
+          :note-draft-folder-id="draftFolderId"
+          :note-draft-invalid="draftInvalid"
+          :note-draft-title="draftTitle"
           :parent-id="null"
           :saving="saving"
           :selected-folder-id="store.filters.folder"
@@ -586,6 +587,10 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
           @move="handleMove"
           @move-folder-to="handleMoveTo('folder', $event)"
           @move-note-to="handleMoveTo('note', $event)"
+          @note-draft-cancel="cancelDraftTitle"
+          @note-draft-commit="commitDraftTitle"
+          @note-draft-edit="draftEditing = true"
+          @note-draft-input="draftInvalid = false"
           @note-renamed="emit('note-renamed', $event)"
           @plugins-folder="emit('plugins-folder', $event)"
           @plugins-note="emit('plugins-note', $event)"

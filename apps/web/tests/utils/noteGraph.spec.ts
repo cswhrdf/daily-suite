@@ -1,0 +1,212 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import type { Note } from '@/api/notes'
+import {
+  attributeText,
+  backlinksOf,
+  buildGraph,
+  buildTitleIndex,
+  extractWikilinks,
+  neighbors,
+  parseNoteIdList,
+  parseWikilink,
+} from '@/utils/noteGraph'
+
+import { copyMarkdownNoteFixtures } from '../fixtures/entities'
+import { at } from './data'
+
+beforeEach(() => {
+  void allure.epic('笔记')
+  void allure.feature('utils/noteGraph')
+  void allure.layer('unit')
+  void allure.severity('normal')
+})
+
+function note(id: number, folderId: number | null, title: string, content: string): Note {
+  return {
+    ...at(copyMarkdownNoteFixtures(), 0),
+    id,
+    folder_id: folderId,
+    title,
+    content_md: content,
+  }
+}
+
+describe('wiki 链接语法解析', () => {
+  it('解析普通链接、别名与多竖线取最后并去除首尾空白', () => {
+    expect(parseWikilink('目标')).toEqual({ title: '目标', label: '目标' })
+    expect(parseWikilink('  目标  ')).toEqual({ title: '目标', label: '目标' })
+    expect(parseWikilink('目标|别名')).toEqual({ title: '目标', label: '别名' })
+    expect(parseWikilink(' 目标 | 别名 ')).toEqual({ title: '目标', label: '别名' })
+    expect(parseWikilink('a|b|c')).toEqual({ title: 'a|b', label: 'c' })
+    expect(parseWikilink('目标|')).toEqual({ title: '目标', label: '目标' })
+    expect(parseWikilink('目标|   ')).toEqual({ title: '目标', label: '目标' })
+  })
+
+  it('空原文、非法字符与空标题返回 null', () => {
+    expect(parseWikilink('')).toBeNull()
+    expect(parseWikilink('   ')).toBeNull()
+    expect(parseWikilink('|b')).toBeNull()
+    expect(parseWikilink('[a')).toBeNull()
+    expect(parseWikilink('a]b')).toBeNull()
+    expect(parseWikilink('a\nb')).toBeNull()
+  })
+
+  it('按出现顺序提取链接，跳过非法片段并支持相邻链接', () => {
+    expect(extractWikilinks('前 [[甲]] 与 [[乙|别名]] 后')).toEqual([
+      { title: '甲', label: '甲' },
+      { title: '乙', label: '别名' },
+    ])
+    expect(extractWikilinks('[[甲]][[乙]]')).toEqual([
+      { title: '甲', label: '甲' },
+      { title: '乙', label: '乙' },
+    ])
+    expect(extractWikilinks('[[]] [[|b]] [[a]b]] [[甲]]')).toEqual([{ title: '甲', label: '甲' }])
+  })
+
+  it('空内容、无链接与未闭合链接停止扫描', () => {
+    expect(extractWikilinks('')).toEqual([])
+    expect(extractWikilinks('没有链接')).toEqual([])
+    expect(extractWikilinks('[[甲]] [[乙')).toEqual([{ title: '甲', label: '甲' }])
+    expect(extractWikilinks('[[未闭合')).toEqual([])
+  })
+})
+
+describe('渲染层属性解析', () => {
+  it('attributeText 空值返回空字符串，否则原样返回', () => {
+    expect(attributeText(null)).toBe('')
+    expect(attributeText('')).toBe('')
+    expect(attributeText('标题')).toBe('标题')
+  })
+
+  it('parseNoteIdList 解析逗号分隔候选 ID 并跳过空项', () => {
+    expect(parseNoteIdList(null)).toEqual([])
+    expect(parseNoteIdList('')).toEqual([])
+    expect(parseNoteIdList('   ')).toEqual([])
+    expect(parseNoteIdList('3,4')).toEqual([3, 4])
+    expect(parseNoteIdList('3, 4')).toEqual([3, 4])
+    expect(parseNoteIdList('3,,4')).toEqual([3, 4])
+  })
+})
+
+describe('标题索引与关系图构建', () => {
+  it('构建标题索引时裁剪标题并将重名映射到多个主键', () => {
+    const index = buildTitleIndex([
+      note(1, 2, ' 甲 ', ''),
+      note(2, null, '乙', ''),
+      note(3, 1, '乙', ''),
+    ])
+
+    expect(index.get('甲')).toEqual([1])
+    expect(index.get('乙')).toEqual([2, 3])
+    expect(index.size).toBe(2)
+    expect(buildTitleIndex([]).size).toBe(0)
+  })
+
+  it('全量图谱只保留唯一命中的去重有向边，失效与歧义不建边', () => {
+    const notes = [
+      note(1, 2, '甲', '[[乙]] [[乙]] [[不存在]] [[重名]]'),
+      note(2, 1, '乙', '无链接'),
+      note(3, null, '重名', ''),
+      note(4, null, '重名', ''),
+    ]
+    const graph = buildGraph(notes, { type: 'all' })
+
+    expect(graph.nodes).toEqual([
+      { id: 1, title: '甲', folderId: 2 },
+      { id: 2, title: '乙', folderId: 1 },
+      { id: 3, title: '重名', folderId: null },
+      { id: 4, title: '重名', folderId: null },
+    ])
+    expect(graph.edges).toEqual([{ source: 1, target: 2, title: '乙' }])
+  })
+
+  it('局部图谱按无向跳数裁剪节点与边', () => {
+    const notes = [
+      note(1, null, '甲', '[[乙]]'),
+      note(2, null, '乙', '[[丙]]'),
+      note(3, null, '丙', '[[丁]]'),
+      note(4, null, '丁', ''),
+    ]
+    const oneHop = buildGraph(notes, { type: 'focus', focusId: 2, hops: 1 })
+    expect(oneHop.nodes.map((node) => node.id)).toEqual([1, 2, 3])
+    expect(oneHop.edges).toEqual([
+      { source: 1, target: 2, title: '乙' },
+      { source: 2, target: 3, title: '丙' },
+    ])
+
+    const zeroHop = buildGraph(notes, { type: 'focus', focusId: 2, hops: 0 })
+    expect(zeroHop.nodes.map((node) => node.id)).toEqual([2])
+    expect(zeroHop.edges).toEqual([])
+  })
+
+  it('自环保留为指向自身的边，无链接时边为空', () => {
+    const selfGraph = buildGraph([note(1, null, '甲', '[[甲]]')], { type: 'all' })
+    expect(selfGraph.edges).toEqual([{ source: 1, target: 1, title: '甲' }])
+
+    const focused = buildGraph([note(1, null, '甲', '[[甲]]')], {
+      type: 'focus',
+      focusId: 1,
+      hops: 0,
+    })
+    expect(focused.nodes.map((node) => node.id)).toEqual([1])
+    expect(focused.edges).toEqual([{ source: 1, target: 1, title: '甲' }])
+
+    expect(buildGraph([note(1, null, '甲', '普通正文')], { type: 'all' }).edges).toEqual([])
+  })
+})
+
+describe('反向链接与邻居遍历', () => {
+  it('返回唯一引用目标的其他笔记并排除目标自身', () => {
+    const first = note(1, null, '甲', '[[乙]]')
+    const selfRef = note(2, null, '乙', '[[乙]]')
+    const third = note(3, null, '丙', '前 [[乙|别名]] 后')
+    const plain = note(4, null, '丁', '没有链接')
+
+    expect(backlinksOf([first, selfRef, third, plain], 2)).toEqual([first, third])
+  })
+
+  it('目标不存在、重名标题或指向自身时返回空列表', () => {
+    const notes = [
+      note(1, null, '甲', '[[重名]]'),
+      note(2, null, '重名', ''),
+      note(3, null, '重名', ''),
+    ]
+    expect(backlinksOf(notes, 2)).toEqual([])
+    expect(backlinksOf(notes, 3)).toEqual([])
+    expect(backlinksOf(notes, 99)).toEqual([])
+    expect(backlinksOf([note(1, null, '甲', '[[甲]]')], 1)).toEqual([])
+  })
+
+  it('无向 BFS 覆盖 0 跳、多跳、环、自环与无邻接节点', () => {
+    const chain = {
+      nodes: [],
+      edges: [
+        { source: 1, target: 2, title: '乙' },
+        { source: 2, target: 3, title: '丙' },
+        { source: 3, target: 4, title: '丁' },
+      ],
+    }
+    expect(neighbors(chain, 1, 0)).toEqual(new Set([1]))
+    expect(neighbors(chain, 1, 1)).toEqual(new Set([1, 2]))
+    expect(neighbors(chain, 1, 2)).toEqual(new Set([1, 2, 3]))
+    expect(neighbors(chain, 4, 1)).toEqual(new Set([3, 4]))
+
+    const cycle = {
+      nodes: [],
+      edges: [
+        { source: 1, target: 2, title: '乙' },
+        { source: 2, target: 3, title: '丙' },
+        { source: 3, target: 1, title: '甲' },
+      ],
+    }
+    expect(neighbors(cycle, 1, 10)).toEqual(new Set([1, 2, 3]))
+    expect(neighbors(cycle, 3, 1)).toEqual(new Set([1, 2, 3]))
+
+    const selfLoop = { nodes: [], edges: [{ source: 1, target: 1, title: '甲' }] }
+    expect(neighbors(selfLoop, 1, 2)).toEqual(new Set([1]))
+
+    const isolated = { nodes: [], edges: [] }
+    expect(neighbors(isolated, 7, 2)).toEqual(new Set([7]))
+  })
+})

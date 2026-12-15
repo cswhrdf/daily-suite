@@ -135,6 +135,13 @@ describe('NotesTreeFolderRow', () => {
     wrapper.unmount()
   })
 
+  it('行内「新建笔记」按钮向当前文件夹抛出 create-note', async () => {
+    const { wrapper, folder } = await mountRow()
+    await wrapper.get(`[data-test="folder-create-note-${String(folder.id)}"]`).trigger('click')
+    expect(wrapper.emitted('create-note')).toEqual([[folder.id]])
+    wrapper.unmount()
+  })
+
   it('双击、F2 与右键重命名进入行内编辑，Esc 取消还原', async () => {
     const { wrapper, folder } = await mountRow()
     const input = `[data-test="folder-name-${String(folder.id)}"]`

@@ -1,0 +1,183 @@
+import type { Note } from '@/api/notes'
+
+/** 解析出的 wiki 链接：title 为目标标题，label 为显示文本（无别名时等于标题）。 */
+export interface WikilinkMatch {
+  title: string
+  label: string
+}
+
+/** 读取渲染层属性文本的兜底：空值返回空字符串。 */
+export function attributeText(value: string | null): string {
+  return value ?? ''
+}
+
+/** 解析渲染层写回的候选 ID 列表（逗号分隔）；空值或空白返回空数组。 */
+export function parseNoteIdList(raw: string | null): number[] {
+  if (raw === null || raw.trim() === '') {
+    return []
+  }
+  return raw
+    .split(',')
+    .filter((value) => value.trim() !== '')
+    .map((value) => Number(value.trim()))
+}
+
+/** 解析 `[[...]]` 的内部原文。 */
+export function parseWikilink(raw: string): WikilinkMatch | null {
+  const trimmed = raw.trim()
+  if (trimmed === '' || trimmed.includes('[') || trimmed.includes(']') || trimmed.includes('\n')) {
+    return null
+  }
+  const separator = trimmed.lastIndexOf('|')
+  if (separator === -1) {
+    return { title: trimmed, label: trimmed }
+  }
+  const title = trimmed.slice(0, separator).trim()
+  if (title === '') {
+    return null
+  }
+  const label = trimmed.slice(separator + 1).trim()
+  return { title, label: label === '' ? title : label }
+}
+
+/** 按出现顺序提取正文中全部 wiki 链接；未闭合的 `[[` 直接结束扫描。 */
+export function extractWikilinks(contentMd: string): WikilinkMatch[] {
+  const matches: WikilinkMatch[] = []
+  let cursor = 0
+  while (cursor < contentMd.length) {
+    const open = contentMd.indexOf('[[', cursor)
+    if (open === -1) {
+      break
+    }
+    const close = contentMd.indexOf(']]', open + 2)
+    if (close === -1) {
+      break
+    }
+    const parsed = parseWikilink(contentMd.slice(open + 2, close))
+    if (parsed !== null) {
+      matches.push(parsed)
+    }
+    cursor = close + 2
+  }
+  return matches
+}
+
+/** 标题 → 笔记主键列表；同名标题映射多个 ID，供歧义解析。 */
+export function buildTitleIndex(notes: readonly Note[]): Map<string, readonly number[]> {
+  const index = new Map<string, number[]>()
+  for (const note of notes) {
+    const key = note.title.trim()
+    const existing = index.get(key)
+    if (existing === undefined) {
+      index.set(key, [note.id])
+    } else {
+      existing.push(note.id)
+    }
+  }
+  return index
+}
+
+export interface NoteGraphNode {
+  id: number
+  title: string
+  folderId: number | null
+}
+
+export interface NoteGraphEdge {
+  source: number
+  target: number
+  title: string
+}
+
+export interface NoteGraph {
+  nodes: NoteGraphNode[]
+  edges: NoteGraphEdge[]
+}
+
+export type NoteGraphScope = { type: 'all' } | { type: 'focus'; focusId: number; hops: number }
+
+export function buildGraph(notes: readonly Note[], scope: NoteGraphScope): NoteGraph {
+  const titleIndex = buildTitleIndex(notes)
+  const nodes: NoteGraphNode[] = notes.map((note) => ({
+    id: note.id,
+    title: note.title,
+    folderId: note.folder_id,
+  }))
+  const edges: NoteGraphEdge[] = []
+  const seenEdges = new Set<string>()
+  for (const note of notes) {
+    for (const link of extractWikilinks(note.content_md)) {
+      const ids = titleIndex.get(link.title)
+      if (ids?.length !== 1) {
+        continue
+      }
+      for (const target of ids) {
+        const key = `${String(note.id)}->${String(target)}`
+        if (seenEdges.has(key)) {
+          continue
+        }
+        seenEdges.add(key)
+        edges.push({ source: note.id, target, title: link.title })
+      }
+    }
+  }
+  const graph: NoteGraph = { nodes, edges }
+  if (scope.type === 'all') {
+    return graph
+  }
+  const reachable = neighbors(graph, scope.focusId, scope.hops)
+  return {
+    nodes: nodes.filter((node) => reachable.has(node.id)),
+    edges: edges.filter((edge) => reachable.has(edge.source) && reachable.has(edge.target)),
+  }
+}
+
+/** 返回在正文中唯一引用到目标笔记的笔记列表（按传入顺序，排除目标自身）。 */
+export function backlinksOf(notes: readonly Note[], targetId: number): Note[] {
+  const target = notes.find((note) => note.id === targetId)
+  if (target === undefined) {
+    return []
+  }
+  const targetTitle = target.title.trim()
+  if (notes.filter((note) => note.title.trim() === targetTitle).length !== 1) {
+    return []
+  }
+  return notes.filter(
+    (note) =>
+      note.id !== targetId &&
+      extractWikilinks(note.content_md).some((link) => link.title === targetTitle),
+  )
+}
+
+/** 无向 BFS 返回 startId 在 hops 跳内可达的节点集合（含自身），visited 集合防环。 */
+export function neighbors(graph: NoteGraph, startId: number, hops: number): Set<number> {
+  const adjacency = new Map<number, Set<number>>()
+  const addNeighbor = (from: number, to: number): void => {
+    let linked = adjacency.get(from)
+    if (linked === undefined) {
+      linked = new Set<number>()
+      adjacency.set(from, linked)
+    }
+    linked.add(to)
+  }
+  for (const edge of graph.edges) {
+    addNeighbor(edge.source, edge.target)
+    addNeighbor(edge.target, edge.source)
+  }
+  const visited = new Set<number>([startId])
+  let frontier: number[] = [startId]
+  for (let depth = 0; depth < hops; depth += 1) {
+    const next: number[] = []
+    for (const current of frontier) {
+      for (const neighbor of adjacency.get(current) ?? []) {
+        if (visited.has(neighbor)) {
+          continue
+        }
+        visited.add(neighbor)
+        next.push(neighbor)
+      }
+    }
+    frontier = next
+  }
+  return visited
+}

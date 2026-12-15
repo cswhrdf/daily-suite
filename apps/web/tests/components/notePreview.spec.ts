@@ -38,10 +38,13 @@ afterEach(() => {
 async function mountPreview(
   content: string,
   pluginKeys: readonly string[] = [],
+  noteIndex?: ReadonlyMap<string, readonly number[]>,
 ): Promise<ReturnType<typeof mount<typeof NotePreview>>> {
+  const props =
+    noteIndex === undefined ? { content, pluginKeys } : { content, pluginKeys, noteIndex }
   const wrapper = mount(NotePreview, {
     attachTo: document.body,
-    props: { content, pluginKeys },
+    props,
   })
   await flushPromises()
   return wrapper
@@ -152,6 +155,72 @@ describe('NotePreview', () => {
       '图表渲染失败。',
     ])
     expect(wrapper.find('.note-mermaid-preview svg').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('传入标题索引时渲染互链并触发 open-note 且阻止默认跳转', async () => {
+    const wrapper = await mountPreview('[[目标]]', [], new Map([['目标', [12]]]))
+    const link = wrapper.get('a.note-wikilink')
+    expect(link.attributes('data-note-id')).toBe('12')
+    expect(link.attributes('href')).toBe('/notes?note=12')
+
+    const preventDefault = vi.spyOn(Event.prototype, 'preventDefault')
+    link.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('open-note')).toEqual([[12]])
+    expect(preventDefault).toHaveBeenCalled()
+    preventDefault.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('歧义标题点击触发 ambiguous-title 并携带候选列表', async () => {
+    const wrapper = await mountPreview('[[重名|别名]]', [], new Map([['重名', [3, 4]]]))
+    const link = wrapper.get('a.note-wikilink-ambiguous')
+    expect(link.attributes('data-note-ids')).toBe('3,4')
+    expect(link.attributes('href')).toBeUndefined()
+
+    link.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('ambiguous-title')).toEqual([['重名', [3, 4]]])
+    expect(wrapper.emitted('open-note')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('未传标题索引时降级为失效链接且点击不触发事件', async () => {
+    const wrapper = await mountPreview('[[目标]]')
+    const broken = wrapper.get('span.note-wikilink-broken')
+    expect(broken.text()).toBe('目标')
+
+    broken.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('open-note')).toBeUndefined()
+    expect(wrapper.emitted('ambiguous-title')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('点击非链接正文元素时不触发事件且不抛错', async () => {
+    const wrapper = await mountPreview('**加粗**')
+    const strong = wrapper.get('strong')
+    expect(() => {
+      strong.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    }).not.toThrow()
+    await flushPromises()
+    expect(wrapper.emitted('open-note')).toBeUndefined()
+    expect(wrapper.emitted('ambiguous-title')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('点击缺少 data 属性的链接时携带空标题与空候选列表安全降级', async () => {
+    const wrapper = await mountPreview('纯文本')
+    const preview = wrapper.get('[data-test="note-preview"]').element
+    preview.innerHTML = '<a class="note-wikilink">无属性</a>'
+
+    const anchor = preview.querySelector('a.note-wikilink')
+    expect(anchor).not.toBeNull()
+    anchor?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('open-note')).toBeUndefined()
+    expect(wrapper.emitted('ambiguous-title')).toEqual([['', []]])
     wrapper.unmount()
   })
 

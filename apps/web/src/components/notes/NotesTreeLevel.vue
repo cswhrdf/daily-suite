@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { type DraggableEvent, VueDraggable } from 'vue-draggable-plus'
 
@@ -33,6 +33,10 @@ const props = withDefaults(
     folderDraftFocusToken?: number
     folderDraftParentId?: number | null
     folderDraftSaving?: boolean
+    noteDraftEditing?: boolean
+    noteDraftFolderId?: number | null
+    noteDraftInvalid?: boolean
+    noteDraftTitle?: string
     parentId: number | null
     saving: boolean
     selectedFolderId: number | null
@@ -41,6 +45,10 @@ const props = withDefaults(
     folderDraftFocusToken: 0,
     folderDraftParentId: null,
     folderDraftSaving: false,
+    noteDraftEditing: false,
+    noteDraftFolderId: null,
+    noteDraftInvalid: false,
+    noteDraftTitle: '',
   },
 )
 
@@ -59,6 +67,10 @@ const emit = defineEmits<{
   move: [payload: NotesTreeMove]
   'move-folder-to': [payload: NotesTreeMoveTarget]
   'move-note-to': [payload: NotesTreeMoveTarget]
+  'note-draft-cancel': []
+  'note-draft-commit': [title: string]
+  'note-draft-edit': []
+  'note-draft-input': []
   'note-renamed': [note: Note]
   'plugins-folder': [folder: Folder]
   'plugins-note': [note: Note]
@@ -73,6 +85,9 @@ const { t } = useI18n()
 const store = useNotesStore()
 const localEntries = ref<NotesTreeEntry[]>([])
 const folderDraftEditorRef = ref<InstanceType<typeof NotesTreeInlineTitle> | null>(null)
+const noteDraftLabel = computed(() =>
+  props.noteDraftTitle.trim() === '' ? t('notes.editor.titlePlaceholder') : props.noteDraftTitle,
+)
 
 watch(
   () => props.entries,
@@ -194,7 +209,10 @@ defineExpose({ canMove, finishMove, targetParent })
     v-model="localEntries"
     :animation="180"
     class="notes-tree-level"
-    :class="{ 'notes-tree-level-root': parentId === null }"
+    :class="{
+      'notes-tree-level-root': parentId === null,
+      'notes-tree-level-root-empty': parentId === null && localEntries.length === 0,
+    }"
     :data-parent-id="parentId ?? ''"
     :data-test="parentId === null ? 'notes-tree-root' : `notes-tree-folder-${parentId}`"
     :delay="120"
@@ -246,6 +264,10 @@ defineExpose({ canMove, finishMove, targetParent })
           :folder-draft-focus-token="folderDraftFocusToken"
           :folder-draft-parent-id="folderDraftParentId"
           :folder-draft-saving="folderDraftSaving"
+          :note-draft-editing="noteDraftEditing"
+          :note-draft-folder-id="noteDraftFolderId"
+          :note-draft-invalid="noteDraftInvalid"
+          :note-draft-title="noteDraftTitle"
           :parent-id="entry.folder.id"
           :saving="saving"
           :selected-folder-id="selectedFolderId"
@@ -263,6 +285,10 @@ defineExpose({ canMove, finishMove, targetParent })
           @move="emit('move', $event)"
           @move-folder-to="emit('move-folder-to', $event)"
           @move-note-to="emit('move-note-to', $event)"
+          @note-draft-cancel="emit('note-draft-cancel')"
+          @note-draft-commit="emit('note-draft-commit', $event)"
+          @note-draft-edit="emit('note-draft-edit')"
+          @note-draft-input="emit('note-draft-input')"
           @note-renamed="emit('note-renamed', $event)"
           @plugins-folder="emit('plugins-folder', $event)"
           @plugins-note="emit('plugins-note', $event)"
@@ -287,6 +313,46 @@ defineExpose({ canMove, finishMove, targetParent })
       />
     </div>
   </vue-draggable>
+  <div
+    v-if="creating && noteDraftFolderId === parentId"
+    class="notes-tree-row notes-tree-note-row notes-tree-row-selected"
+    :class="{ 'notes-tree-note-draft-indented': parentId !== null }"
+    data-test="note-draft-row"
+  >
+    <span aria-hidden="true" class="notes-tree-draft-handle-spacer" />
+    <span aria-hidden="true" class="notes-tree-toggle-spacer" />
+    <template v-if="noteDraftEditing">
+      <v-icon
+        aria-hidden="true"
+        class="notes-draft-inline-icon"
+        color="primary"
+        icon="mdi-note-text-outline"
+        size="19"
+      />
+      <notes-tree-inline-title
+        :initial-value="noteDraftTitle"
+        :invalid="noteDraftInvalid"
+        :label="t('notes.inlineTitle.draftLabel')"
+        :placeholder="t('notes.editor.titlePlaceholder')"
+        :required-message="t('notes.editor.titleRequired')"
+        test-id="note-draft-title"
+        @cancel="emit('note-draft-cancel')"
+        @commit="emit('note-draft-commit', $event)"
+        @input="emit('note-draft-input')"
+      />
+    </template>
+    <button
+      v-else
+      class="notes-tree-select"
+      data-test="note-draft-select"
+      type="button"
+      @click="emit('note-draft-edit')"
+      @dblclick="emit('note-draft-edit')"
+    >
+      <v-icon aria-hidden="true" icon="mdi-note-text-outline" size="19" />
+      <span>{{ noteDraftLabel }}</span>
+    </button>
+  </div>
 </template>
 
 <style scoped lang="scss">
@@ -296,8 +362,13 @@ defineExpose({ canMove, finishMove, targetParent })
 }
 
 .notes-tree-level-root {
-  min-height: 100%;
   padding-inline-start: 0;
+}
+
+/* 根级只有在空列表时才占满高度作为拖放目标；有内容时按内容高度，
+   让草稿行紧邻现有条目，而不是被挤到滚动视图的最底部。 */
+.notes-tree-level-root-empty {
+  min-height: 100%;
 }
 
 /* 草稿文件夹行与正式行同高、同内边距，仅用 primary 底色标记正在新建。 */
@@ -316,7 +387,9 @@ defineExpose({ canMove, finishMove, targetParent })
   box-shadow: inset 3px 0 0 rgb(var(--v-theme-primary));
 }
 
-/* 占位对齐正式行的拖拽柄与折叠按钮，保证草稿名称与已有文件夹名左对齐。 */
+/* 占位对齐正式行的拖拽柄与折叠按钮，保证草稿名称与已有文件夹名、笔记标题左对齐。
+   笔记草稿行同样要补拖拽柄占位：正式笔记行首是 18px 的拖拽柄，缺了它草稿图标与标题
+   会整体左移 22px（18px 柄 + 4px 间距），看起来像落在父文件夹层级。 */
 .notes-tree-draft-handle-spacer {
   flex-shrink: 0;
   width: 18px;
@@ -331,5 +404,69 @@ defineExpose({ canMove, finishMove, targetParent })
   flex-shrink: 0;
   align-self: flex-start;
   margin-block-start: 5px;
+}
+
+/* 笔记草稿行沿用侧栏正式笔记行的行高、高亮与整行可选交互。 */
+.notes-tree-row {
+  display: flex;
+  gap: var(--v-style-spacing-1);
+  align-items: center;
+  min-width: 0;
+  min-height: 32px;
+  padding-inline-end: var(--v-style-spacing-1);
+  border-radius: var(--v-style-radius-md);
+}
+
+/* 嵌套层的笔记草稿行与同层条目对齐，根级保持无左缩进。
+   草稿行是 vue-draggable 的兄弟节点，不继承层级的 padding，
+   需用外边距整体右移，让高亮框与文字一起对齐到子层级的笔记行。 */
+.notes-tree-note-draft-indented {
+  margin-inline-start: var(--v-style-spacing-4);
+}
+
+.notes-tree-row-selected {
+  color: rgb(var(--v-theme-primary));
+  background: color-mix(in srgb, rgb(var(--v-theme-primary)) 10%, transparent);
+  box-shadow: inset 3px 0 0 rgb(var(--v-theme-primary));
+}
+
+.notes-tree-toggle-spacer {
+  flex-shrink: 0;
+  width: 24px;
+}
+
+/* 草稿行编辑态图标与 28px 输入框垂直居中对齐，错误行换行时仍贴住输入框。 */
+.notes-draft-inline-icon {
+  flex-shrink: 0;
+  align-self: flex-start;
+  margin-block-start: 5px;
+}
+
+.notes-tree-select {
+  display: flex;
+  flex: 1;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--v-style-radius-sm);
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &:focus-visible {
+    outline: 2px solid rgb(var(--v-theme-primary));
+    outline-offset: -2px;
+  }
 }
 </style>

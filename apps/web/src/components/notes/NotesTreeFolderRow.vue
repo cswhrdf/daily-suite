@@ -207,6 +207,14 @@ async function commitRename(value: string): Promise<void> {
         </button>
         <div class="notes-tree-actions">
           <v-btn
+            :aria-label="t('notes.folders.createNote', { name: folder.name })"
+            :data-test="`folder-create-note-${folder.id}`"
+            icon="mdi-note-plus-outline"
+            size="small"
+            variant="text"
+            @click.stop="emit('create-note', folder.id)"
+          />
+          <v-btn
             :aria-label="t('notes.folders.createChild', { name: folder.name })"
             :data-test="`folder-create-child-${folder.id}`"
             icon="mdi-plus"

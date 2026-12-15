@@ -10,21 +10,29 @@ import {
   configureHtmlMarkdown,
   configureMathMarkdown,
   configureMermaidMarkdown,
+  configureWikilinkMarkdown,
   PLUGIN_KEY_HTML_STYLE,
   PLUGIN_KEY_MATH,
   PLUGIN_KEY_MERMAID,
   sanitizeNoteHtml,
 } from '@/components/notes/extensions'
+import { attributeText, parseNoteIdList } from '@/utils/noteGraph'
 
 import 'katex/dist/katex.min.css'
 
 const props = withDefaults(
   defineProps<{
     content: string
+    noteIndex?: ReadonlyMap<string, readonly number[]>
     pluginKeys?: readonly string[]
   }>(),
-  { pluginKeys: () => [] },
+  { noteIndex: () => new Map<string, readonly number[]>(), pluginKeys: () => [] },
 )
+
+const emit = defineEmits<{
+  'open-note': [id: number]
+  'ambiguous-title': [title: string, candidates: number[]]
+}>()
 
 let nextDiagramId = 0
 
@@ -45,6 +53,7 @@ const renderedHtml = computed(() => {
     html: enabled.has(PLUGIN_KEY_HTML_STYLE),
     linkify: true,
   })
+  configureWikilinkMarkdown(parser, (title) => props.noteIndex.get(title))
   if (enabled.has(PLUGIN_KEY_MATH)) {
     configureMathMarkdown(parser)
   }
@@ -81,6 +90,24 @@ function hydrateStaticPlugins(root: HTMLElement): void {
     .forEach((element) => {
       element.innerHTML = sanitizeNoteHtml(element.dataset['source'] ?? '')
     })
+}
+
+function onWikilinkClick(event: MouseEvent): void {
+  const anchor = (event.target as Element).closest('a.note-wikilink')
+  if (anchor === null) {
+    return
+  }
+  event.preventDefault()
+  const noteId = anchor.getAttribute('data-note-id')
+  if (noteId !== null) {
+    emit('open-note', Number(noteId))
+    return
+  }
+  emit(
+    'ambiguous-title',
+    attributeText(anchor.getAttribute('data-note-title')),
+    parseNoteIdList(anchor.getAttribute('data-note-ids')),
+  )
 }
 
 function prepareMermaidTargets(root: HTMLElement, revision: number): MermaidTarget[] {
@@ -150,6 +177,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events, vuejs-accessibility/no-static-element-interactions -- 根节点用事件委托接管预览内互链点击，锚点本身已可键盘聚焦激活 -->
   <div
     ref="previewElement"
     :aria-label="t('notes.editor.view.previewLabel')"
@@ -157,6 +185,7 @@ onBeforeUnmount(() => {
     data-test="note-preview"
     role="document"
     tabindex="0"
+    @click="onWikilinkClick"
   />
 </template>
 
@@ -215,6 +244,22 @@ onBeforeUnmount(() => {
   :deep(.note-mermaid-preview) {
     margin-block: var(--v-style-spacing-3);
     overflow-x: auto;
+  }
+
+  :deep(a.note-wikilink) {
+    color: rgb(var(--v-theme-primary));
+    text-decoration: none;
+    border-bottom: 1px dashed currentcolor;
+    cursor: pointer;
+  }
+
+  :deep(.note-wikilink-ambiguous) {
+    color: rgb(var(--v-theme-warning));
+  }
+
+  :deep(span.note-wikilink-broken) {
+    color: rgb(var(--v-theme-error));
+    border-bottom: 1px dashed currentcolor;
   }
 }
 

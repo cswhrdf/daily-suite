@@ -53,8 +53,13 @@ function entries(): NotesTreeEntry[] {
 function mountLevel(
   entriesValue: NotesTreeEntry[] = entries(),
   overrides: Partial<{
+    creating: boolean
     folderDraftParentId: number | null
     folderDraftSaving: boolean
+    noteDraftEditing: boolean
+    noteDraftFolderId: number | null
+    noteDraftInvalid: boolean
+    noteDraftTitle: string
   }> = {},
 ): ReturnType<typeof mount<typeof NotesTreeLevel>> {
   return mount(NotesTreeLevel, {
@@ -120,6 +125,7 @@ describe('NotesTreeLevel', () => {
     await wrapper.get('[data-test="note-select-2"]').trigger('click')
     await wrapper.get('[data-test="folder-toggle-1"]').trigger('click')
     await wrapper.get('[data-test="folder-create-child-1"]').trigger('click')
+    await wrapper.get('[data-test="folder-create-note-1"]').trigger('click')
     wrapper.findComponent(VueDraggable).vm.$emit('start')
     wrapper.findComponent(VueDraggable).vm.$emit('end', {
       from: element({ parentId: '' }),
@@ -132,6 +138,7 @@ describe('NotesTreeLevel', () => {
     expect(wrapper.emitted('select-note')).toEqual([[2]])
     expect(wrapper.emitted('toggle-folder')).toEqual([[1]])
     expect(wrapper.emitted('create-folder')).toEqual([[1]])
+    expect(wrapper.emitted('create-note')).toEqual([[1]])
     wrapper.unmount()
   })
 
@@ -159,6 +166,65 @@ describe('NotesTreeLevel', () => {
     wrapper.unmount()
   })
 
+  it('仅在目标文件夹层级条目之后渲染笔记草稿行，并转发编辑事件', async () => {
+    const wrapper = mountLevel(entries(), {
+      creating: true,
+      noteDraftFolderId: 1,
+      noteDraftEditing: true,
+      noteDraftTitle: '未命名',
+    })
+    expect(wrapper.findAll('[data-test="note-draft-row"]')).toHaveLength(1)
+    const row = wrapper.get('[data-test="note-draft-row"]')
+    expect(row.element.parentElement?.getAttribute('data-node-id')).toBe('1')
+    expect(row.classes()).toContain('notes-tree-note-draft-indented')
+    // 草稿行必须先补拖拽柄占位：正式笔记行首是 18px 拖拽柄，缺了它草稿图标与标题
+    // 会整体左移 22px，看起来像落在父文件夹层级。
+    expect(row.element.firstElementChild?.className).toBe('notes-tree-draft-handle-spacer')
+    expect(row.element.children[1]?.className).toBe('notes-tree-toggle-spacer')
+    expect(row.element.previousElementSibling?.getAttribute('data-test')).toBe(
+      'notes-tree-folder-1',
+    )
+
+    const input = wrapper.get('[data-test="note-draft-title"]')
+    await input.setValue('  草稿笔记  ')
+    expect(wrapper.emitted('note-draft-input')).toBeTruthy()
+    await input.trigger('keydown.enter')
+    expect(wrapper.emitted('note-draft-commit')).toEqual([['草稿笔记']])
+    await input.trigger('keydown.esc')
+    expect(wrapper.emitted('note-draft-cancel')).toHaveLength(1)
+
+    await wrapper.setProps({ noteDraftEditing: false })
+    const select = wrapper.get('[data-test="note-draft-select"]')
+    expect(select.text()).toContain('未命名')
+    await select.trigger('click')
+    expect(wrapper.emitted('note-draft-edit')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('根目录新建在根层级条目之后渲染草稿行，目标不匹配或未新建时不渲染', () => {
+    const root = mountLevel(entries(), { creating: true, noteDraftFolderId: null })
+    expect(root.findAll('[data-test="note-draft-row"]')).toHaveLength(1)
+    expect(root.get('[data-test="note-draft-row"]').classes()).not.toContain(
+      'notes-tree-note-draft-indented',
+    )
+    const rootRow = root.get('[data-test="note-draft-row"]')
+    expect(rootRow.element.firstElementChild?.className).toBe('notes-tree-draft-handle-spacer')
+    expect(
+      root
+        .get('[data-test="note-draft-row"]')
+        .element.previousElementSibling?.getAttribute('data-test'),
+    ).toBe('notes-tree-root')
+    root.unmount()
+
+    const mismatch = mountLevel(entries(), { creating: true, noteDraftFolderId: 2 })
+    expect(mismatch.find('[data-test="note-draft-row"]').exists()).toBe(false)
+    mismatch.unmount()
+
+    const idle = mountLevel(entries(), { creating: false, noteDraftFolderId: null })
+    expect(idle.find('[data-test="note-draft-row"]').exists()).toBe(false)
+    idle.unmount()
+  })
+
   it('嵌套层向根节点转发全部树操作', () => {
     const wrapper = mountLevel()
     const levels = wrapper.findAllComponents(NotesTreeLevel)
@@ -180,6 +246,10 @@ describe('NotesTreeLevel', () => {
     nested.vm.$emit('move', move)
     nested.vm.$emit('move-folder-to', { id: 2, parentId: null })
     nested.vm.$emit('move-note-to', { id: 2, parentId: null })
+    nested.vm.$emit('note-draft-cancel')
+    nested.vm.$emit('note-draft-commit', '草稿')
+    nested.vm.$emit('note-draft-edit')
+    nested.vm.$emit('note-draft-input')
     nested.vm.$emit('note-renamed', note)
     nested.vm.$emit('plugins-folder', folder)
     nested.vm.$emit('plugins-note', note)
@@ -200,6 +270,10 @@ describe('NotesTreeLevel', () => {
     expect(wrapper.emitted('move')).toEqual([[move]])
     expect(wrapper.emitted('move-folder-to')).toEqual([[{ id: 2, parentId: null }]])
     expect(wrapper.emitted('move-note-to')).toEqual([[{ id: 2, parentId: null }]])
+    expect(wrapper.emitted('note-draft-cancel')).toHaveLength(1)
+    expect(wrapper.emitted('note-draft-commit')).toEqual([['草稿']])
+    expect(wrapper.emitted('note-draft-edit')).toHaveLength(1)
+    expect(wrapper.emitted('note-draft-input')).toHaveLength(1)
     expect(wrapper.emitted('note-renamed')).toEqual([[note]])
     expect(wrapper.emitted('plugins-folder')).toEqual([[folder]])
     expect(wrapper.emitted('plugins-note')).toEqual([[note]])
