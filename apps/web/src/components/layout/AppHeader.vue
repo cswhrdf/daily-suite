@@ -66,7 +66,7 @@ const pageTitle = computed(() => {
   </v-app-bar>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .app-header-brand {
   display: flex;
   gap: 10px;

@@ -129,7 +129,7 @@ defineExpose({ focus, getMarkdown, isReady, runCommand, setContent })
   </div>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 /* 外层容器承担卡片外观：边框、圆角、焦点环都落在这里，CodeMirror 主题只管正文。 */
 .note-source-editor {
   display: flex;

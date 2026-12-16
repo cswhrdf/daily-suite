@@ -57,6 +57,10 @@
   font-size: 0.875rem;
 }
 
+.calendar-month-surface-mobile .fc .fc-daygrid-day-number {
+  padding: 8px;
+}
+
 /* 非本月日期保留弱化层次，但不用透明度衰减，以免文字对比度低于 WCAG AA。 */
 .calendar-surface .fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-top {
   opacity: 1;
@@ -106,10 +110,6 @@
 
 .calendar-surface .fc .fc-highlight {
   border-radius: var(--v-style-radius-sm);
-}
-
-.calendar-month-surface-mobile .fc .fc-daygrid-day-number {
-  padding: 8px;
 }
 
 .calendar-item-block {
@@ -193,13 +193,18 @@
   white-space: nowrap;
 }
 
-.calendar-time-surface .fc-timegrid-event .calendar-item-block-title {
-  overflow-wrap: anywhere;
+.calendar-item-block-completed .calendar-item-block-title {
+  text-decoration: line-through;
+}
+
+.calendar-item-block-meta .calendar-item-block-title {
+  font-size: 0.95rem;
   white-space: normal;
 }
 
-.calendar-item-block-completed .calendar-item-block-title {
-  text-decoration: line-through;
+.calendar-time-surface .fc-timegrid-event .calendar-item-block-title {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .calendar-item-block-inline-time {
@@ -244,11 +249,6 @@
 .calendar-item-block-meta .calendar-item-block-body {
   display: grid;
   gap: 5px;
-}
-
-.calendar-item-block-meta .calendar-item-block-title {
-  font-size: 0.95rem;
-  white-space: normal;
 }
 
 .calendar-item-block-kind {

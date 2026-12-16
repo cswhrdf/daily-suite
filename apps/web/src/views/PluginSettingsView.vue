@@ -21,7 +21,7 @@ const { t } = useI18n()
   </section>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .plugin-settings-header {
   margin-bottom: 24px;
 

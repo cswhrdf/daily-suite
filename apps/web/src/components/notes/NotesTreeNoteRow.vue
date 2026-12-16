@@ -292,7 +292,7 @@ async function commitRename(value: string): Promise<void> {
   </v-menu>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .notes-tree-row {
   display: flex;
   gap: var(--v-style-spacing-1);

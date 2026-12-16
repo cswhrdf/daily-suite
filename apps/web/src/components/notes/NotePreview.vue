@@ -189,7 +189,7 @@ onBeforeUnmount(() => {
   />
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .note-preview {
   min-height: 420px;
   padding: var(--v-style-spacing-5) 0 64px;
@@ -202,65 +202,68 @@ onBeforeUnmount(() => {
     outline: 2px solid rgb(var(--v-theme-primary));
     outline-offset: 2px;
   }
+}
 
-  > :deep(*:first-child) {
-    margin-top: 0;
-  }
+/* 以下 :deep() 规则必须保持在顶层，不能写进 .note-preview 的嵌套规则里：
+   Vue 的 scoped 转换不会合并嵌套父选择器，嵌套写法会多注入一层 [data-v-*]，
+   导致匹配不到 v-html 渲染出的 Markdown 子节点。 */
+.note-preview > :deep(*:first-child) {
+  margin-top: 0;
+}
 
-  :deep(h1),
-  :deep(h2),
-  :deep(h3) {
-    margin-block: 1.5em 0.5em;
-    line-height: 1.35;
-  }
+.note-preview :deep(h1),
+.note-preview :deep(h2),
+.note-preview :deep(h3) {
+  margin-block: 1.5em 0.5em;
+  line-height: 1.35;
+}
 
-  :deep(p) {
-    margin-block: 0.75em;
-  }
+.note-preview :deep(p) {
+  margin-block: 0.75em;
+}
 
-  :deep(ul),
-  :deep(ol) {
-    padding-inline-start: var(--v-style-spacing-6);
-  }
+.note-preview :deep(ul),
+.note-preview :deep(ol) {
+  padding-inline-start: var(--v-style-spacing-6);
+}
 
-  :deep(blockquote) {
-    padding-left: var(--v-style-spacing-4);
-    border-left: 3px solid rgb(var(--v-theme-primary));
-  }
+.note-preview :deep(blockquote) {
+  padding-left: var(--v-style-spacing-4);
+  border-left: 3px solid rgb(var(--v-theme-primary));
+}
 
-  :deep(pre) {
-    padding: var(--v-style-spacing-3);
-    overflow-x: auto;
-    color: rgb(var(--v-theme-on-surface));
-    background: rgb(var(--v-theme-on-surface), 0.06);
-    border-radius: var(--v-style-radius-md);
-  }
+.note-preview :deep(pre) {
+  padding: var(--v-style-spacing-3);
+  overflow-x: auto;
+  color: rgb(var(--v-theme-on-surface));
+  background: rgb(var(--v-theme-on-surface), 0.06);
+  border-radius: var(--v-style-radius-md);
+}
 
-  :deep(img),
-  :deep(svg) {
-    max-width: 100%;
-  }
+.note-preview :deep(img),
+.note-preview :deep(svg) {
+  max-width: 100%;
+}
 
-  :deep(.note-mermaid-preview) {
-    margin-block: var(--v-style-spacing-3);
-    overflow-x: auto;
-  }
+.note-preview :deep(.note-mermaid-preview) {
+  margin-block: var(--v-style-spacing-3);
+  overflow-x: auto;
+}
 
-  :deep(a.note-wikilink) {
-    color: rgb(var(--v-theme-primary));
-    text-decoration: none;
-    border-bottom: 1px dashed currentcolor;
-    cursor: pointer;
-  }
+.note-preview :deep(a.note-wikilink) {
+  color: rgb(var(--v-theme-primary));
+  text-decoration: none;
+  border-bottom: 1px dashed currentcolor;
+  cursor: pointer;
+}
 
-  :deep(.note-wikilink-ambiguous) {
-    color: rgb(var(--v-theme-warning));
-  }
+.note-preview :deep(.note-wikilink-ambiguous) {
+  color: rgb(var(--v-theme-warning));
+}
 
-  :deep(span.note-wikilink-broken) {
-    color: rgb(var(--v-theme-error));
-    border-bottom: 1px dashed currentcolor;
-  }
+.note-preview :deep(span.note-wikilink-broken) {
+  color: rgb(var(--v-theme-error));
+  border-bottom: 1px dashed currentcolor;
 }
 
 @media (width <= 600px) {

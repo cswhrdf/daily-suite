@@ -607,7 +607,7 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
   </section>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .notes-browser {
   display: flex;
   flex-direction: column;

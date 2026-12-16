@@ -752,7 +752,7 @@ onMounted(() => {
   </section>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .notes-workspace {
   display: grid;
   grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);

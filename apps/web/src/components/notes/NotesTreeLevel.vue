@@ -355,7 +355,7 @@ defineExpose({ canMove, finishMove, targetParent })
   </div>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .notes-tree-level {
   min-height: 28px;
   padding-inline-start: var(--v-style-spacing-4);

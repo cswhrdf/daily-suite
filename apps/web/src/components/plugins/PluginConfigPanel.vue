@@ -192,7 +192,7 @@ watch(
   </div>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .plugin-config-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(180px, 240px);

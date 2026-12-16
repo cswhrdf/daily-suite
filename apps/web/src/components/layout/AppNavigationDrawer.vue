@@ -72,7 +72,7 @@ function isActive(item: NavItem): boolean {
   </v-navigation-drawer>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .nav-rail {
   display: flex;
   flex-direction: column;
@@ -81,7 +81,7 @@ function isActive(item: NavItem): boolean {
 }
 
 .nav-item {
-  // 竖栏只用 token 底色表达状态，先关掉 Vuetify 自带的 currentColor 叠加，避免双重着色。
+  /* 竖栏只用 token 底色表达状态，先关掉 Vuetify 自带的 currentColor 叠加，避免双重着色。 */
   --v-activated-opacity: 0;
   --v-hover-opacity: 0;
 
@@ -89,7 +89,7 @@ function isActive(item: NavItem): boolean {
   gap: 2px;
   width: 100%;
 
-  // stacked 会带来 72px 的固定高与最小宽，竖栏只有 64 宽，这里改回内容自适应。
+  /* stacked 会带来 72px 的固定高与最小宽，竖栏只有 64 宽，这里改回内容自适应。 */
   height: auto;
   min-width: 0;
   min-height: 52px;

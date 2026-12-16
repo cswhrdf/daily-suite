@@ -283,6 +283,14 @@ defineExpose({ changeStatus })
   outline-offset: 3px;
 }
 
+.todo-list-item-description {
+  display: block;
+  margin: 4px 0 10px 40px;
+  color: rgb(var(--v-theme-on-surface-variant));
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+
 .todo-list-item-body:hover .todo-list-item-description {
   color: rgb(var(--v-theme-on-surface));
 }
@@ -290,14 +298,6 @@ defineExpose({ changeStatus })
 .todo-list-item-done .todo-list-item-title {
   color: rgb(var(--v-theme-on-surface-variant));
   text-decoration: line-through;
-}
-
-.todo-list-item-description {
-  display: block;
-  margin: 4px 0 10px 40px;
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-size: 14px;
-  white-space: pre-wrap;
 }
 
 .todo-list-item-meta {

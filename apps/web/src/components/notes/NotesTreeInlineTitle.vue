@@ -134,7 +134,7 @@ defineExpose({ focus })
   </div>
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 .notes-inline-title {
   display: flex;
   flex: 1;
