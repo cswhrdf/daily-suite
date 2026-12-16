@@ -31,7 +31,6 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'create-folder': [parentId: number | null]
   'create-note': [folderId: number | null]
   'delete-folder': [folder: Folder]
   'delete-note': [note: Note]
@@ -55,6 +54,8 @@ const moving = ref(false)
 const treeRevision = ref(0)
 const draftEditing = ref(false)
 const draftInvalid = ref(false)
+// 根级草稿的 parentId 为 null，与「无草稿」冲突，必须另用一个开关区分。
+const folderDraftOpen = ref(false)
 const folderDraftParentId = ref<number | null>(null)
 const folderDraftSaving = ref(false)
 const folderDraftFocusToken = ref(0)
@@ -75,6 +76,8 @@ const searchedNotes = computed(() =>
   ),
 )
 const draggingDisabled = computed(() => moving.value || search.value !== '')
+/** 顶部两个新建入口共用的目标文件夹：与筛选一致，落在当前选中文件夹，未选中则落在根目录。 */
+const createTargetFolderId = computed(() => store.filters.folder)
 const rootEntries = computed(() => rootTreeEntries())
 const emptyTitle = computed(() =>
   search.value === '' ? t('notes.list.emptyTitle') : t('notes.list.filteredTitle'),
@@ -169,6 +172,7 @@ function toggleFolder(folderId: number): void {
     next.add(folderId)
     // 折叠目标文件夹会让草稿行随子层级卸载，同步收起草稿避免留下不可见状态。
     if (folderDraftParentId.value === folderId && !folderDraftSaving.value) {
+      folderDraftOpen.value = false
       folderDraftParentId.value = null
     }
   }
@@ -383,15 +387,14 @@ function cancelDraftTitle(): void {
   draftInvalid.value = false
 }
 
-/** 根级文件夹仍走弹窗；子文件夹改为行内草稿，先展开目标文件夹保证草稿行可见。 */
+/** 根级与子文件夹统一走行内草稿：子文件夹先展开，保证草稿行在树中可见。 */
 function handleCreateFolder(parentId: number | null): void {
-  if (parentId === null) {
-    emit('create-folder', null)
-    return
+  if (parentId !== null) {
+    const next = new Set(collapsedFolderIds.value)
+    next.delete(parentId)
+    collapsedFolderIds.value = next
   }
-  const next = new Set(collapsedFolderIds.value)
-  next.delete(parentId)
-  collapsedFolderIds.value = next
+  folderDraftOpen.value = true
   folderDraftParentId.value = parentId
 }
 
@@ -399,11 +402,12 @@ function cancelFolderDraft(): void {
   if (folderDraftSaving.value) {
     return
   }
+  folderDraftOpen.value = false
   folderDraftParentId.value = null
 }
 
 /** 行内草稿提交：成功后收起草稿行并提示，失败保留输入并把焦点交还输入框。 */
-async function commitFolderDraft(parentId: number, name: string): Promise<void> {
+async function commitFolderDraft(parentId: number | null, name: string): Promise<void> {
   if (folderDraftSaving.value) {
     return
   }
@@ -415,6 +419,7 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
       failed = true
       return
     }
+    folderDraftOpen.value = false
     folderDraftParentId.value = null
     snackbar.success(t('notes.feedback.folderCreated'))
   } catch (error: unknown) {
@@ -464,31 +469,35 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
             </template>
           </v-text-field>
         </div>
-        <v-btn
-          :aria-label="t('notes.folders.create')"
-          color="on-surface-variant"
-          data-test="folder-create"
-          icon="mdi-folder-plus-outline"
-          size="small"
-          :title="t('notes.folders.create')"
-          variant="text"
-          @click="emit('create-folder', null)"
-        />
       </div>
       <p v-if="search !== ''" class="notes-browser-search-hint">
         {{ t('notes.browser.searchDragDisabled') }}
       </p>
-      <button
-        class="notes-browser-create"
-        data-test="note-create-browser"
-        :title="t('notes.browser.createNote')"
-        type="button"
-        @click="emit('create-note', store.filters.folder)"
-      >
-        <v-icon aria-hidden="true" icon="mdi-plus" size="18" />
-        <span class="notes-browser-create-label">{{ t('notes.browser.createNote') }}</span>
-        <span class="notes-browser-shortcut">{{ t('notes.browser.newNoteShortcut') }}</span>
-      </button>
+      <!-- 两个新建入口并排等宽、同高同圆角同配色，目标都落在当前选中的文件夹。 -->
+      <div class="notes-browser-create-row">
+        <button
+          class="notes-browser-create"
+          data-test="note-create-browser"
+          :title="t('notes.browser.createNote')"
+          type="button"
+          @click="emit('create-note', createTargetFolderId)"
+        >
+          <v-icon aria-hidden="true" icon="mdi-note-plus-outline" size="18" />
+          <span class="notes-browser-create-label">{{ t('notes.browser.createNote') }}</span>
+          <span class="notes-browser-shortcut">{{ t('notes.browser.newNoteShortcut') }}</span>
+        </button>
+        <button
+          :aria-label="t('notes.browser.createFolder')"
+          class="notes-browser-create"
+          data-test="folder-create"
+          :title="t('notes.browser.createFolder')"
+          type="button"
+          @click="handleCreateFolder(createTargetFolderId)"
+        >
+          <v-icon aria-hidden="true" icon="mdi-folder-plus-outline" size="18" />
+          <span class="notes-browser-create-label">{{ t('notes.browser.createFolder') }}</span>
+        </button>
+      </div>
     </div>
     <v-progress-linear
       v-if="store.listRequest.status === 'refreshing'"
@@ -541,7 +550,7 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
             >
               {{ t('notes.list.clear') }}
             </v-btn>
-            <v-btn v-else color="primary" @click="emit('create-note', store.filters.folder)">
+            <v-btn v-else color="primary" @click="emit('create-note', createTargetFolderId)">
               {{ t('notes.page.new') }}
             </v-btn>
           </template>
@@ -554,7 +563,7 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
           {{ t('notes.list.filteredTitle') }}
         </p>
         <notes-tree-level
-          v-if="rootEntries.length > 0 || creating"
+          v-if="rootEntries.length > 0 || creating || folderDraftOpen"
           :key="treeRevision"
           :active-note-id="store.activeNoteId"
           :collapsed-folder-ids="collapsedFolderIds"
@@ -564,6 +573,7 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
           :dragging="dragging"
           :entries="rootEntries"
           :folder-draft-focus-token="folderDraftFocusToken"
+          :folder-draft-open="folderDraftOpen"
           :folder-draft-parent-id="folderDraftParentId"
           :folder-draft-saving="folderDraftSaving"
           :note-draft-editing="draftEditing"
@@ -607,7 +617,7 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
   </section>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 .notes-browser {
   display: flex;
   flex-direction: column;
@@ -685,11 +695,20 @@ async function commitFolderDraft(parentId: number, name: string): Promise<void> 
   color: rgb(var(--v-theme-on-surface-variant));
 }
 
-.notes-browser-create {
+/* 两个新建入口并排等宽，窄侧栏下各占一半。 */
+.notes-browser-create-row {
   display: flex;
   gap: var(--v-style-spacing-2);
+  align-items: stretch;
+}
+
+/* 新建笔记与新建文件夹共用同一套样式：同高、同圆角、同内边距、同配色、等宽。 */
+.notes-browser-create {
+  display: flex;
+  flex: 1;
+  gap: var(--v-style-spacing-2);
   align-items: center;
-  width: 100%;
+  min-width: 0;
   min-height: 32px;
   padding-inline: var(--v-style-spacing-3);
   font: inherit;

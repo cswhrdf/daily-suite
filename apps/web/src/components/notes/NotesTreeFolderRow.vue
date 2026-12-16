@@ -80,6 +80,12 @@ function toggleFolder(): void {
   emit('toggle', props.folder.id)
 }
 
+/** 单击文件夹名：选中该文件夹并切换展开/折叠；双击与 F2 仍保留重命名入口。 */
+function toggleOrSelect(): void {
+  emit('select', props.folder.id)
+  emit('toggle', props.folder.id)
+}
+
 function requestCreateFolder(): void {
   closeMenu()
   emit('create-folder', props.folder.id)
@@ -194,7 +200,7 @@ async function commitRename(value: string): Promise<void> {
           class="notes-tree-select"
           :data-test="`folder-select-${folder.id}`"
           type="button"
-          @click="emit('select', folder.id)"
+          @click="toggleOrSelect"
           @dblclick="startRename"
           @keydown.f2.prevent="startRename"
         >
@@ -217,7 +223,7 @@ async function commitRename(value: string): Promise<void> {
           <v-btn
             :aria-label="t('notes.folders.createChild', { name: folder.name })"
             :data-test="`folder-create-child-${folder.id}`"
-            icon="mdi-plus"
+            icon="mdi-folder-plus-outline"
             size="small"
             variant="text"
             @click.stop="emit('create-folder', folder.id)"
@@ -236,7 +242,7 @@ async function commitRename(value: string): Promise<void> {
     <v-list class="notes-tree-menu" density="compact" role="menu">
       <v-list-item
         :data-test="`folder-menu-toggle-${folder.id}`"
-        :prepend-icon="collapsed ? 'mdi-unfold-more-horizontal' : 'mdi-fold-more-horizontal'"
+        :prepend-icon="collapsed ? 'mdi-unfold-more-horizontal' : 'mdi-unfold-less-horizontal'"
         role="menuitem"
         :title="toggleActionTitle"
         @click="toggleFolder"
@@ -330,7 +336,7 @@ async function commitRename(value: string): Promise<void> {
   </v-menu>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 .notes-tree-row {
   display: flex;
   gap: var(--v-style-spacing-1);

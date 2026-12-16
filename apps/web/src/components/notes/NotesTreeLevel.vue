@@ -31,6 +31,7 @@ const props = withDefaults(
     dragging: boolean
     entries: readonly NotesTreeEntry[]
     folderDraftFocusToken?: number
+    folderDraftOpen?: boolean
     folderDraftParentId?: number | null
     folderDraftSaving?: boolean
     noteDraftEditing?: boolean
@@ -43,6 +44,7 @@ const props = withDefaults(
   }>(),
   {
     folderDraftFocusToken: 0,
+    folderDraftOpen: false,
     folderDraftParentId: null,
     folderDraftSaving: false,
     noteDraftEditing: false,
@@ -63,7 +65,7 @@ const emit = defineEmits<{
   'export-folder': [folder: Folder]
   'export-note': [note: Note]
   'folder-draft-cancel': []
-  'folder-draft-commit': [parentId: number, name: string]
+  'folder-draft-commit': [parentId: number | null, name: string]
   move: [payload: NotesTreeMove]
   'move-folder-to': [payload: NotesTreeMoveTarget]
   'move-note-to': [payload: NotesTreeMoveTarget]
@@ -111,15 +113,12 @@ function isCollapsed(folderId: number): boolean {
   return props.collapsedFolderIds.has(folderId) && !props.dragging
 }
 
-/** 草稿行只属于某个具体文件夹层级，根层级（parentId 为 null）不允许行内创建。 */
+/** 草稿行只属于目标层级：根级（parentId 为 null）与子文件夹一样允许行内创建。 */
 function submitFolderDraft(name: string): void {
-  if (props.parentId === null) {
-    return
-  }
   emit('folder-draft-commit', props.parentId, name)
 }
 
-function forwardFolderDraftCommit(draftParentId: number, name: string): void {
+function forwardFolderDraftCommit(draftParentId: number | null, name: string): void {
   emit('folder-draft-commit', draftParentId, name)
 }
 
@@ -180,8 +179,9 @@ defineExpose({ canMove, finishMove, targetParent })
 
 <template>
   <div
-    v-if="folderDraftParentId !== null && folderDraftParentId === parentId"
+    v-if="folderDraftOpen && folderDraftParentId === parentId"
     class="notes-tree-row notes-tree-draft-row"
+    :class="{ 'notes-tree-folder-draft-indented': parentId !== null }"
     data-test="folder-draft-row"
   >
     <span aria-hidden="true" class="notes-tree-draft-handle-spacer" />
@@ -262,6 +262,7 @@ defineExpose({ canMove, finishMove, targetParent })
           :dragging="dragging"
           :entries="entry.folderEntries"
           :folder-draft-focus-token="folderDraftFocusToken"
+          :folder-draft-open="folderDraftOpen"
           :folder-draft-parent-id="folderDraftParentId"
           :folder-draft-saving="folderDraftSaving"
           :note-draft-editing="noteDraftEditing"
@@ -355,7 +356,7 @@ defineExpose({ canMove, finishMove, targetParent })
   </div>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 .notes-tree-level {
   min-height: 28px;
   padding-inline-start: var(--v-style-spacing-4);
@@ -378,13 +379,17 @@ defineExpose({ canMove, finishMove, targetParent })
   align-items: center;
   min-width: 0;
   min-height: 32px;
-
-  /* 与同级子项列表的左缩进一致，草稿名对齐新建后的文件夹行。 */
-  padding-inline: var(--v-style-spacing-4) var(--v-style-spacing-1);
+  padding-inline-end: var(--v-style-spacing-1);
   color: rgb(var(--v-theme-primary));
   background: color-mix(in srgb, rgb(var(--v-theme-primary)) 10%, transparent);
   border-radius: var(--v-style-radius-md);
   box-shadow: inset 3px 0 0 rgb(var(--v-theme-primary));
+}
+
+/* 嵌套层的文件夹草稿行与同级子项列表的左缩进一致，草稿名对齐新建后的文件夹行；
+   根级草稿行保持无左缩进，与根级文件夹行对齐。 */
+.notes-tree-folder-draft-indented {
+  padding-inline-start: var(--v-style-spacing-4);
 }
 
 /* 占位对齐正式行的拖拽柄与折叠按钮，保证草稿名称与已有文件夹名、笔记标题左对齐。

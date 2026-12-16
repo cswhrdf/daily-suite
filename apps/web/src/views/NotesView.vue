@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
@@ -20,11 +20,6 @@ import { useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
 
-interface FolderDraft {
-  name: string
-  parentId: number | null
-}
-
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
 const route = useRoute()
@@ -43,12 +38,8 @@ const titleEditToken = ref(0)
 const saving = ref(false)
 const deleting = ref(false)
 const noteDeleteTarget = ref<Note | null>(null)
-const folderDraft = ref<FolderDraft | null>(null)
-const folderAttempted = ref(false)
-const folderSaving = ref(false)
 const folderDeleteTarget = ref<Folder | null>(null)
 const folderDeleting = ref(false)
-const folderNameInput = ref<{ focus: () => void } | null>(null)
 const folderPluginTarget = ref<Folder | null>(null)
 const notePluginTarget = ref<Note | null>(null)
 const editorRef = ref<InstanceType<typeof NoteSourceEditor> | null>(null)
@@ -60,21 +51,6 @@ const viewModes = [
 type ViewMode = (typeof viewModes)[number]['value']
 const viewMode = ref<ViewMode>('edit')
 
-const folderDialogOpen = computed({
-  get: () => folderDraft.value !== null,
-  set: (open: boolean) => {
-    if (!open && !folderSaving.value) {
-      folderDraft.value = null
-    }
-  },
-})
-const folderParentItems = computed(() => [
-  { title: t('notes.folders.root'), value: null },
-  ...store.flatFolders.map(({ folder, depth }) => ({
-    title: `${'　'.repeat(depth)}${folder.name}`,
-    value: folder.id,
-  })),
-])
 const enabledPluginKeys = computed(() =>
   Object.entries(store.activeDetail?.resolved_plugins ?? {})
     .filter(([, enabled]) => enabled)
@@ -106,12 +82,6 @@ const saveStatusLabel = computed(() =>
 )
 const draftLines = computed(() => draftContent.value.split('\n').length)
 const draftChars = computed(() => draftContent.value.length)
-
-watch(folderDialogOpen, (open) => {
-  if (open) {
-    void nextTick(() => folderNameInput.value?.focus())
-  }
-})
 
 function runToolbarCommand(command: ToolbarCommand): void {
   editorRef.value?.runCommand(command)
@@ -325,44 +295,6 @@ async function deleteNote(): Promise<void> {
   }
 }
 
-function openCreateFolder(parentId: number | null = null): void {
-  folderDraft.value = { name: '', parentId }
-  folderAttempted.value = false
-}
-
-function setFolderParent(parentId: number | null): void {
-  const draft = folderDraft.value
-  if (draft === null) {
-    return
-  }
-  draft.parentId = parentId
-}
-
-async function saveFolder(): Promise<void> {
-  const draft = folderDraft.value
-  if (draft === null || folderSaving.value) {
-    return
-  }
-  folderAttempted.value = true
-  const name = draft.name.trim()
-  if (name === '') {
-    return
-  }
-  folderSaving.value = true
-  try {
-    const folder = await store.createFolder({ name, parent_id: draft.parentId })
-    if (folder === undefined) {
-      return
-    }
-    folderDraft.value = null
-    snackbar.success(t('notes.feedback.folderCreated'))
-  } catch (error: unknown) {
-    showFailure(error)
-  } finally {
-    folderSaving.value = false
-  }
-}
-
 async function deleteFolder(): Promise<void> {
   const target = folderDeleteTarget.value
   if (target === null || folderDeleting.value) {
@@ -421,7 +353,6 @@ onMounted(() => {
         :draft-title="draftTitle"
         :saving="saving"
         :title-edit-token="titleEditToken"
-        @create-folder="openCreateFolder"
         @create-note="startCreate"
         @delete-folder="folderDeleteTarget = $event"
         @delete-note="noteDeleteTarget = $event"
@@ -614,7 +545,6 @@ onMounted(() => {
           :draft-title="draftTitle"
           :saving="saving"
           :title-edit-token="titleEditToken"
-          @create-folder="openCreateFolder"
           @create-note="startCreate"
           @delete-folder="folderDeleteTarget = $event"
           @delete-note="noteDeleteTarget = $event"
@@ -625,45 +555,6 @@ onMounted(() => {
           @select-note="selectNote"
           @update:draft-title="draftTitle = $event"
         />
-      </v-card>
-    </v-dialog>
-
-    <v-dialog v-model="folderDialogOpen" max-width="520">
-      <v-card rounded="lg">
-        <v-card-title>{{ t('notes.folders.createTitle') }}</v-card-title>
-        <v-form @submit.prevent="saveFolder">
-          <v-card-text>
-            <v-text-field
-              v-if="folderDraft !== null"
-              ref="folderNameInput"
-              v-model="folderDraft.name"
-              data-test="folder-name"
-              :error-messages="
-                folderAttempted && folderDraft.name.trim() === ''
-                  ? [t('notes.folders.nameRequired')]
-                  : []
-              "
-              :label="t('notes.folders.name')"
-            />
-            <v-select
-              v-if="folderDraft !== null"
-              data-test="folder-parent"
-              :items="folderParentItems"
-              :label="t('notes.folders.parent')"
-              :model-value="folderDraft.parentId"
-              @update:model-value="setFolderParent"
-            />
-          </v-card-text>
-          <v-card-actions>
-            <v-spacer />
-            <v-btn :disabled="folderSaving" variant="text" @click="folderDialogOpen = false">
-              {{ t('notes.folders.cancel') }}
-            </v-btn>
-            <v-btn color="primary" :loading="folderSaving" type="submit">
-              {{ t('notes.folders.save') }}
-            </v-btn>
-          </v-card-actions>
-        </v-form>
       </v-card>
     </v-dialog>
 

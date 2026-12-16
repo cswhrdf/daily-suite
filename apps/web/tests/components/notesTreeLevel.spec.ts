@@ -54,6 +54,7 @@ function mountLevel(
   entriesValue: NotesTreeEntry[] = entries(),
   overrides: Partial<{
     creating: boolean
+    folderDraftOpen: boolean
     folderDraftParentId: number | null
     folderDraftSaving: boolean
     noteDraftEditing: boolean
@@ -136,20 +137,24 @@ describe('NotesTreeLevel', () => {
     expect(wrapper.emitted('drag-end')).toBeUndefined()
     expect(wrapper.emitted('select-folder')).toEqual([[1]])
     expect(wrapper.emitted('select-note')).toEqual([[2]])
-    expect(wrapper.emitted('toggle-folder')).toEqual([[1]])
+    // 单击文件夹名会同时选中并切换折叠，因此 toggle 由文件夹名单击与箭头单击各触发一次。
+    expect(wrapper.emitted('toggle-folder')).toEqual([[1], [1]])
     expect(wrapper.emitted('create-folder')).toEqual([[1]])
     expect(wrapper.emitted('create-note')).toEqual([[1]])
     wrapper.unmount()
   })
 
   it('仅在目标文件夹层级渲染草稿行，并向上转发提交与取消', async () => {
-    const wrapper = mountLevel(entries(), { folderDraftParentId: 1 })
+    const wrapper = mountLevel(entries(), { folderDraftOpen: true, folderDraftParentId: 1 })
     expect(wrapper.findAll('[data-test="folder-draft-row"]')).toHaveLength(1)
     expect(
       wrapper
         .get('[data-test="folder-draft-row"]')
         .element.parentElement?.getAttribute('data-node-id'),
     ).toBe('1')
+    expect(wrapper.get('[data-test="folder-draft-row"]').classes()).toContain(
+      'notes-tree-folder-draft-indented',
+    )
 
     const input = wrapper.get('[data-test="folder-draft-title"]')
     await input.setValue('  子目录  ')
@@ -159,10 +164,25 @@ describe('NotesTreeLevel', () => {
     await input.trigger('keydown.esc')
     expect(wrapper.emitted('folder-draft-cancel')).toHaveLength(1)
 
-    await wrapper.setProps({ folderDraftParentId: null })
+    // 关闭草稿开关后，即使父级仍然匹配也不再渲染草稿行。
+    await wrapper.setProps({ folderDraftOpen: false })
     expect(wrapper.find('[data-test="folder-draft-row"]').exists()).toBe(false)
-    await wrapper.setProps({ folderDraftParentId: 3 })
+    await wrapper.setProps({ folderDraftOpen: true, folderDraftParentId: 3 })
     expect(wrapper.find('[data-test="folder-draft-row"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('根级新建文件夹同样渲染无缩进草稿行，并按根级父级提交', async () => {
+    const wrapper = mountLevel(entries(), { folderDraftOpen: true, folderDraftParentId: null })
+    const rows = wrapper.findAll('[data-test="folder-draft-row"]')
+    expect(rows).toHaveLength(1)
+    const row = at(rows, 0)
+    expect(row.classes()).not.toContain('notes-tree-folder-draft-indented')
+
+    const input = wrapper.get('[data-test="folder-draft-title"]')
+    await input.setValue('  根目录  ')
+    await input.trigger('keydown.enter')
+    expect(wrapper.emitted('folder-draft-commit')).toEqual([[null, '根目录']])
     wrapper.unmount()
   })
 

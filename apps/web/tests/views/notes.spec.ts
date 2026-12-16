@@ -237,15 +237,6 @@ function select(wrapper: VueWrapper, testId: string): VueWrapper<VSelect> {
   return component
 }
 
-async function submitFolder(): Promise<void> {
-  const form = document.querySelector('form')
-  if (form === null) {
-    throw new Error('找不到文件夹表单')
-  }
-  form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  await flushPromises()
-}
-
 async function clickDocument(testId: string): Promise<void> {
   const element = document.querySelector(`[data-test="${testId}"]`)
   if (!(element instanceof HTMLElement)) {
@@ -692,7 +683,10 @@ describe('NotesView', () => {
 
     await wrapper.get('[data-test="folder-toggle-1"]').trigger('click')
     await wrapper.get('[data-test="folder-toggle-2"]').trigger('click')
+    // 单击文件夹名同时选中并切换折叠：选中 folder 1 后它被折叠，再展开以继续查看内容。
     await wrapper.get('[data-test="folder-select-1"]').trigger('click')
+    expect(wrapper.find('[data-test="note-select-2"]').exists()).toBe(false)
+    await wrapper.get('[data-test="folder-toggle-1"]').trigger('click')
     expect(wrapper.find('[data-test="note-select-2"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="note-select-1"]').exists()).toBe(true)
     expect(mocks.listPage).toHaveBeenCalledTimes(1)
@@ -792,23 +786,35 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('侧栏头部提供标题与计数，新建为整行按钮，搜索提示就地显示且底部提示仅非搜索态出现', async () => {
+  it('侧栏头部提供标题与计数，新建笔记与新建文件夹并排，搜索提示就地显示且底部提示仅非搜索态出现', async () => {
     const { wrapper } = await mountView()
     const header = wrapper.get('.notes-browser-header')
     expect(header.get('h2').text()).toBe('笔记')
     expect(header.text()).toContain('共 3 篇')
 
-    // 搜索框内嵌弱化，右侧补快捷键提示；新建文件夹入口保留为次级图标。
+    // 搜索框内嵌弱化，右侧补快捷键提示；搜索行只保留搜索框本身。
     expect(wrapper.get('.notes-browser-search').text()).toContain('Ctrl K')
-    expect(wrapper.find('[data-test="folder-create"]').exists()).toBe(true)
+    expect(wrapper.find('.notes-browser-search-row [data-test="folder-create"]').exists()).toBe(
+      false,
+    )
 
-    // 新建笔记是侧栏唯一主操作：整行按钮 + 左侧加号 + 右侧快捷键提示。
+    // 新建笔记是主操作：左侧笔记图标 + 文案 + 右侧快捷键提示。
     const create = wrapper.get('[data-test="note-create-browser"]')
     expect(create.element.tagName).toBe('BUTTON')
     expect(create.classes()).toContain('notes-browser-create')
-    expect(create.find('.mdi-plus').exists()).toBe(true)
+    expect(create.find('.mdi-note-plus-outline').exists()).toBe(true)
     expect(create.text()).toContain('新建笔记')
     expect(create.text()).toContain('Ctrl N')
+
+    // 新建文件夹与新建笔记并排等宽、同配色，用文件夹图标。
+    const folderCreate = wrapper.get('[data-test="folder-create"]')
+    expect(folderCreate.element.tagName).toBe('BUTTON')
+    expect(folderCreate.classes()).toContain('notes-browser-create')
+    expect(folderCreate.classes()).not.toContain('notes-browser-create-secondary')
+    expect(folderCreate.find('.mdi-folder-plus-outline').exists()).toBe(true)
+    expect(folderCreate.text()).toContain('新建文件夹')
+    expect(folderCreate.text()).not.toContain('Ctrl N')
+    expect(folderCreate.element.parentElement).toBe(create.element.parentElement)
 
     // 非搜索态：只显示底部拖拽提示，不显示输入框下方的就地提示。
     expect(wrapper.get('.notes-browser-hint').text()).toContain('拖动笔记或文件夹')
@@ -988,12 +994,50 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
+  it('顶部新建文件夹与新建笔记共用目标，落在当前选中的文件夹下', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="folder-select-1"]').trigger('click')
+    await wrapper.get('[data-test="folder-create"]').trigger('click')
+
+    // 草稿行出现在选中文件夹层级，紧随该层级列表之前。
+    const draftRow = wrapper.get('[data-test="folder-draft-row"]')
+    expect(draftRow.element.parentElement?.getAttribute('data-node-id')).toBe('1')
+    expect(draftRow.element.nextElementSibling?.getAttribute('data-test')).toBe(
+      'notes-tree-folder-1',
+    )
+
+    const created: Folder = {
+      ...at(folderFixtures, 0),
+      id: 5,
+      name: '子目录',
+      parent_id: 1,
+      position: 1,
+    }
+    mocks.createFolder.mockResolvedValueOnce(created)
+    const draftInput = wrapper.get('[data-test="folder-draft-title"]')
+    await draftInput.setValue('  子目录  ')
+    await draftInput.trigger('keydown.enter')
+    await flushPromises()
+    expect(mocks.createFolder).toHaveBeenCalledWith({ name: '子目录', parent_id: 1 })
+    expect(wrapper.find('[data-test="folder-draft-row"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="folder-select-5"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('文件夹新建后可在侧栏内联重命名，移动到… 会禁用自身与后代', async () => {
     const { wrapper } = await mountView()
+    // 根级新建文件夹与新建笔记统一走行内草稿：不再弹窗，草稿行出现在根层级。
     await wrapper.get('[data-test="folder-create"]').trigger('click')
-    await submitFolder()
-    expect(document.body.textContent).toContain('请输入文件夹名称。')
-    await fillField(wrapper, 'folder-name', '  归档  ')
+    expect(wrapper.find('[data-test="folder-draft-row"]').exists()).toBe(true)
+    expect(document.querySelector('[data-test="folder-name"]')).toBeNull()
+
+    const draftInput = wrapper.get('[data-test="folder-draft-title"]')
+    await draftInput.trigger('keydown.enter')
+    await flushPromises()
+    expect(mocks.createFolder).not.toHaveBeenCalled()
+    const draftError = wrapper.get('[data-test="folder-draft-title-error"]')
+    expect(draftError.text()).toBe('请输入文件夹名称。')
+
     const created: Folder = {
       ...at(folderFixtures, 0),
       id: 4,
@@ -1001,9 +1045,13 @@ describe('NotesView', () => {
       position: 2,
     }
     mocks.createFolder.mockResolvedValueOnce(created)
-    await submitFolder()
+    await draftInput.setValue('  归档  ')
+    await draftInput.trigger('keydown.enter')
+    await flushPromises()
     expect(mocks.createFolder).toHaveBeenCalledWith({ name: '归档', parent_id: null })
     expect(useSnackbarState().state.message).toBe('文件夹已创建。')
+    expect(wrapper.find('[data-test="folder-draft-row"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="folder-select-4"]').exists()).toBe(true)
 
     await openFolderMenu(wrapper, 1)
     await clickDocument('folder-menu-rename-1')
@@ -1081,6 +1129,9 @@ describe('NotesView', () => {
   it('删除选中文件夹后调整筛选与详情并刷新，接口失败时保留目标', async () => {
     const { wrapper, store } = await mountView()
     await wrapper.get('[data-test="folder-select-2"]').trigger('click')
+    await flushPromises()
+    // 单击文件夹名会同时切换折叠，重新展开后才能点到其内的笔记。
+    await wrapper.get('[data-test="folder-toggle-2"]').trigger('click')
     await flushPromises()
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()

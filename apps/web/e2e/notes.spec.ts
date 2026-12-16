@@ -14,7 +14,8 @@ const NOTE_EDITOR = '[data-test="note-markdown-editor"]'
 const NOTE_SAVE = '[data-test="note-save"]'
 const NOTE_BREADCRUMB = '[data-test="note-breadcrumb"]'
 const FOLDER_CREATE = '[data-test="folder-create"]'
-const FOLDER_NAME = '[data-test="folder-name"] input'
+// 根级新建文件夹与新建笔记统一走行内草稿，名称在侧栏草稿行里输入。
+const FOLDER_DRAFT_TITLE = '[data-test="folder-draft-title"]'
 const NOTES_TREE_ROOT = '[data-test="notes-tree-root"]'
 
 /** 通过真实登录接口建立会话，并等待路由守卫回到首页。 */
@@ -150,21 +151,23 @@ function rootNodes(page: Page): Locator {
 /** 新建唯一命名的根级文件夹，返回后端真实主键（用于拼装子容器与菜单选择器）。 */
 async function createFolder(page: Page, name: string): Promise<number> {
   await page.locator(FOLDER_CREATE).click()
-  await page.locator(FOLDER_NAME).fill(name)
+  const draftInput = page.locator(FOLDER_DRAFT_TITLE)
+  await expect(draftInput).toBeVisible()
+  await draftInput.fill(name)
 
   const createResponse = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' &&
       new URL(response.url()).pathname === '/api/folders/',
   )
-  await page.getByRole('button', { name: '保存文件夹', exact: true }).click()
+  await draftInput.press('Enter')
   expect((await createResponse).ok()).toBe(true)
 
   await expect(page.getByText('文件夹已创建。', { exact: true })).toBeVisible()
   const select = folderSelect(page, name)
   await expect(select).toBeVisible()
-  // 等弹窗关闭动画结束，避免遮罩拦截随后点击新建笔记按钮。
-  await expect(page.locator(FOLDER_NAME)).toHaveCount(0)
+  // 等草稿行收起，避免它拦截随后对侧栏按钮的点击。
+  await expect(page.locator(FOLDER_DRAFT_TITLE)).toHaveCount(0)
 
   const testId = (await select.getAttribute('data-test')) ?? ''
   const id = Number(testId.replace('folder-select-', ''))
