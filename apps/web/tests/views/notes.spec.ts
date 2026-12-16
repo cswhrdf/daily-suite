@@ -1,6 +1,6 @@
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { VSelect, VTextField } from 'vuetify/components'
+import { VDialog, VSelect, VTextField } from 'vuetify/components'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -1376,6 +1376,113 @@ describe('NotesView', () => {
       at(copyMarkdownNoteFixtures(), 1).content_md,
     )
     expect(router.currentRoute.value.query['note']).toBe('2')
+    wrapper.unmount()
+  })
+
+  it('预览接收标题索引，互链点击经 replace 更新深链并打开目标笔记', async () => {
+    // 笔记 2 正文引用笔记 1（项目决策记录），构造唯一标题的互链。
+    const notes = copyMarkdownNoteFixtures()
+    notes[1] = { ...at(notes, 1), content_md: '参考 [[项目决策记录]]。' }
+    mocks.listPage.mockResolvedValueOnce(notes)
+    const { wrapper, router, store } = await mountView()
+    await wrapper.get('[data-test="note-select-2"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="note-view-preview"]').trigger('click')
+    await flushPromises()
+
+    // 预览拿到 store 的标题索引，能解析「项目决策记录」到笔记 1。
+    const noteIndex = wrapper.findComponent(NotePreview).props('noteIndex') as Map<string, number[]>
+    expect(noteIndex.get('项目决策记录')).toEqual([1])
+    expect(store.titleIndex).toBe(noteIndex)
+
+    // 点击互链不整页跳转，而是 replace 深链，由 watch 选中目标笔记。
+    wrapper.findComponent(NotePreview).vm.$emit('open-note', 1)
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.query['note']).toBe('1')
+      expect(mocks.get).toHaveBeenLastCalledWith(1)
+    })
+    wrapper.unmount()
+  })
+
+  it('歧义标题弹出选择器，点选候选用 replace 跳转', async () => {
+    const { wrapper, router } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="note-view-split"]').trigger('click')
+    await flushPromises()
+
+    wrapper.findComponent(NotePreview).vm.$emit('ambiguous-title', '项目决策记录', [1, 3])
+    await flushPromises()
+    expect(document.querySelector('[data-test="ambiguous-select-1"]')).not.toBeNull()
+    expect(document.querySelector('[data-test="ambiguous-select-3"]')).not.toBeNull()
+    expect(wrapper.text()).toContain('项目决策记录')
+
+    // 点击遮罩/ESC 关闭：v-dialog 自身 emit update:modelValue，清空候选。
+    const openDialog = wrapper.findAllComponents(VDialog).find((item) => item.props('modelValue'))
+    openDialog?.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(document.querySelector('[data-test="ambiguous-select-1"]')).toBeNull()
+
+    // 重新打开并点选候选跳转。
+    wrapper.findComponent(NotePreview).vm.$emit('ambiguous-title', '项目决策记录', [1, 3])
+    await flushPromises()
+    await clickDocument('ambiguous-select-3')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.query['note']).toBe('3')
+      expect(mocks.get).toHaveBeenLastCalledWith(3)
+    })
+    wrapper.unmount()
+  })
+
+  it('反向链接入口仅在存在时显示，计数准确并可点击跳转', async () => {
+    // 默认夹具正文没有互链：入口不渲染。
+    const plain = await mountView()
+    await plain.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    expect(plain.wrapper.find('[data-test="note-backlinks"]').exists()).toBe(false)
+    plain.wrapper.unmount()
+
+    // 笔记 2 引用笔记 1：打开笔记 1 后显示「反向链接 1」。
+    const notes = copyMarkdownNoteFixtures()
+    notes[1] = { ...at(notes, 1), content_md: '参考 [[项目决策记录]]。' }
+    mocks.listPage.mockResolvedValueOnce(notes)
+    const { wrapper, router } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+
+    const entry = wrapper.get('[data-test="note-backlinks"]')
+    expect(entry.text()).toContain('反向链接 1')
+    expect(entry.find('.mdi-link-variant').exists()).toBe(true)
+
+    // 关闭按钮收起对话框。
+    await entry.trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-test="backlink-select-2"]')?.textContent).toContain(
+      '会议清单',
+    )
+    await clickDocument('backlinks-close')
+    expect(wrapper.findAllComponents(VDialog).some((item) => item.props('modelValue'))).toBe(false)
+
+    // 点击遮罩/ESC 关闭：v-dialog 自身 emit update:modelValue。
+    await entry.trigger('click')
+    await flushPromises()
+    const openDialog = wrapper.findAllComponents(VDialog).find((item) => item.props('modelValue'))
+    openDialog?.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(wrapper.findAllComponents(VDialog).some((item) => item.props('modelValue'))).toBe(false)
+
+    // 对话框内容 teleport 到 body，从 document 查找列表项并点击跳转。
+    await entry.trigger('click')
+    await flushPromises()
+    const item = document.querySelector('[data-test="backlink-select-2"]')
+    if (!(item instanceof HTMLElement)) {
+      throw new Error('找不到反向链接列表项')
+    }
+    item.click()
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.query['note']).toBe('2')
+      expect(mocks.get).toHaveBeenLastCalledWith(2)
+    })
     wrapper.unmount()
   })
 })

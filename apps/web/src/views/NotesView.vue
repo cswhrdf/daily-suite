@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import type { ApiError } from '@/api/errors'
@@ -23,6 +23,7 @@ import { useNotesStore } from '@/stores/notes'
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
 const route = useRoute()
+const router = useRouter()
 const store = useNotesStore()
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
@@ -82,6 +83,15 @@ const saveStatusLabel = computed(() =>
 )
 const draftLines = computed(() => draftContent.value.split('\n').length)
 const draftChars = computed(() => draftContent.value.length)
+const backlinks = computed(() => {
+  const id = store.activeNoteId
+  return id === null ? [] : (store.backlinksById.get(id) ?? [])
+})
+const backlinkCount = computed(() => backlinks.value.length)
+const backlinksOpen = ref(false)
+const ambiguousTitle = ref('')
+const ambiguousCandidates = ref<number[]>([])
+const ambiguousOpen = computed(() => ambiguousCandidates.value.length > 0)
 
 function runToolbarCommand(command: ToolbarCommand): void {
   editorRef.value?.runCommand(command)
@@ -200,6 +210,27 @@ function openFromQuery(): void {
   if (Number.isInteger(id) && id > 0 && store.byId(id) !== undefined) {
     void selectNote(id)
   }
+}
+
+/** 互链跳转：只替换 ?note= 深链，交由 watch 完成选中，不污染历史栈。 */
+function openNote(id: number): void {
+  void router.replace({ query: { note: String(id) } })
+}
+
+function showAmbiguousCandidates(title: string, candidates: number[]): void {
+  ambiguousTitle.value = title
+  ambiguousCandidates.value = candidates
+}
+
+function pickAmbiguousCandidate(id: number): void {
+  ambiguousCandidates.value = []
+  ambiguousTitle.value = ''
+  openNote(id)
+}
+
+function openBacklinkTarget(id: number): void {
+  backlinksOpen.value = false
+  openNote(id)
 }
 
 async function handlePluginsSaved(): Promise<void> {
@@ -383,6 +414,19 @@ onMounted(() => {
                 <span class="notes-editor-crumb">{{ item }}</span>
               </template>
             </div>
+            <v-btn
+              v-if="backlinkCount > 0"
+              :aria-label="t('notes.editor.backlinks', { count: backlinkCount })"
+              color="primary"
+              data-test="note-backlinks"
+              prepend-icon="mdi-link-variant"
+              size="small"
+              :title="t('notes.editor.backlinks', { count: backlinkCount })"
+              variant="text"
+              @click="backlinksOpen = true"
+            >
+              {{ t('notes.editor.backlinks', { count: backlinkCount }) }}
+            </v-btn>
             <v-spacer />
             <span
               class="notes-editor-save-status"
@@ -492,7 +536,10 @@ onMounted(() => {
                   v-if="viewMode !== 'edit'"
                   class="notes-preview-pane"
                   :content="draftContent"
+                  :note-index="store.titleIndex"
                   :plugin-keys="enabledPluginKeys"
+                  @ambiguous-title="showAmbiguousCandidates"
+                  @open-note="openNote"
                 />
               </div>
             </article>
@@ -605,6 +652,59 @@ onMounted(() => {
             {{ t('plugins.close') }}
           </v-btn>
         </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog
+      :fullscreen="smAndDown"
+      max-width="480"
+      :model-value="backlinksOpen"
+      @update:model-value="backlinksOpen = false"
+    >
+      <v-card :rounded="smAndDown ? '0' : 'lg'">
+        <v-card-title>{{ t('notes.editor.backlinksTitle') }}</v-card-title>
+        <v-card-text>
+          <v-list density="compact">
+            <v-list-item
+              v-for="target in backlinks"
+              :key="target.id"
+              :data-test="`backlink-select-${String(target.id)}`"
+              :title="target.title"
+              @click="openBacklinkTarget(target.id)"
+            />
+          </v-list>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn data-test="backlinks-close" variant="text" @click="backlinksOpen = false">
+            {{ t('notes.editor.backlinksClose') }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog
+      :fullscreen="smAndDown"
+      max-width="480"
+      :model-value="ambiguousOpen"
+      @update:model-value="ambiguousCandidates = []"
+    >
+      <v-card :rounded="smAndDown ? '0' : 'lg'">
+        <v-card-title>{{
+          t('notes.editor.ambiguousTitle', { title: ambiguousTitle })
+        }}</v-card-title>
+        <v-card-text>
+          <p class="notes-editor-ambiguous-hint">{{ t('notes.editor.ambiguousHint') }}</p>
+          <v-list density="compact">
+            <v-list-item
+              v-for="id in ambiguousCandidates"
+              :key="id"
+              :data-test="`ambiguous-select-${String(id)}`"
+              :title="store.byId(id)?.title ?? String(id)"
+              @click="pickAmbiguousCandidate(id)"
+            />
+          </v-list>
+        </v-card-text>
       </v-card>
     </v-dialog>
 
@@ -738,6 +838,15 @@ onMounted(() => {
   font-family: monospace;
   font-size: 11px;
   opacity: 0.75;
+}
+
+.notes-editor-backlinks {
+  flex-shrink: 0;
+}
+
+.notes-editor-ambiguous-hint {
+  margin-block: 0 var(--v-style-spacing-2);
+  color: rgb(var(--v-theme-on-surface-variant));
 }
 
 .notes-editor-format-bar {

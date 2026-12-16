@@ -572,6 +572,11 @@ const en = {
         previewLabel: 'Read-only Markdown preview',
         diagramError: 'Diagram rendering failed.',
       },
+      backlinks: 'Backlinks {count}',
+      backlinksTitle: 'Notes linking to this one',
+      backlinksClose: 'Close',
+      ambiguousTitle: 'Multiple notes match “{title}”',
+      ambiguousHint: 'Choose the note to open.',
       commands: {
         bold: 'Bold',
         italic: 'Italic',

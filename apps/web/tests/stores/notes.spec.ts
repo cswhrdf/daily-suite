@@ -375,4 +375,50 @@ describe('notes store', () => {
     await expect(store.removeFolder(2)).rejects.toMatchObject({ message: '文件夹删除失败' })
     expect(store.mutationPendingIds.has('folder:2')).toBe(false)
   })
+
+  it('标题索引与反向链接随列表构建，无关筛选保持引用相等，正文变更后失效', async () => {
+    const store = useNotesStore()
+    await store.fetchNotes()
+
+    const firstIndex = store.titleIndex
+    const firstBacklinks = store.backlinksById
+    expect(firstIndex.get('项目决策记录')).toEqual([1])
+    expect(firstIndex.get('会议清单')).toEqual([2])
+    expect(firstIndex.get('阅读摘记')).toEqual([3])
+    // 夹具正文没有互链，反向链接索引为空。
+    expect(firstBacklinks.size).toBe(0)
+
+    // 无关状态（筛选）变化时，缓存引用保持相等，即不重算。
+    store.filters = { folder: 2, search: '决策' }
+    expect(store.titleIndex).toBe(firstIndex)
+    expect(store.backlinksById).toBe(firstBacklinks)
+
+    // 正文变更后缓存失效：笔记 2 引用笔记 1，笔记 1 出现一条反向链接。
+    store.itemsById = {
+      '1': at(copyMarkdownNoteFixtures(), 0),
+      '2': {
+        ...at(copyMarkdownNoteFixtures(), 1),
+        content_md: '参考 [[项目决策记录]] 与 [[会议清单]]。',
+      },
+      '3': at(copyMarkdownNoteFixtures(), 2),
+    }
+    expect(store.titleIndex).not.toBe(firstIndex)
+    expect(store.backlinksById).not.toBe(firstBacklinks)
+    expect(store.backlinksById.get(1)?.map((note) => note.id)).toEqual([2])
+    // 自引用不形成反向链接；笔记 2 引用自身标题，键缺失。
+    expect(store.backlinksById.get(2)).toBeUndefined()
+  })
+
+  it('重名标题只映射到多个主键且不建立反向链接', async () => {
+    const store = useNotesStore()
+    const notes = copyMarkdownNoteFixtures()
+    notes[1] = { ...at(notes, 1), content_md: '参考 [[项目决策记录]]。' }
+    const duplicated = { ...at(notes, 2), id: 4, title: '项目决策记录' }
+    mocks.list.mockResolvedValueOnce([...notes, duplicated])
+    await store.fetchNotes()
+    expect(store.titleIndex.get('项目决策记录')).toEqual([1, 4])
+    // 标题重名时按约定不建立反向链接，避免指向歧义。
+    expect(store.backlinksById.get(1)).toBeUndefined()
+    expect(store.backlinksById.get(4)).toBeUndefined()
+  })
 })

@@ -573,6 +573,11 @@ const zhCN = {
         previewLabel: '只读 Markdown 预览',
         diagramError: '图表渲染失败。',
       },
+      backlinks: '反向链接 {count}',
+      backlinksTitle: '引用此篇的笔记',
+      backlinksClose: '关闭',
+      ambiguousTitle: '标题“{title}”对应多篇笔记',
+      ambiguousHint: '请选择要打开的笔记。',
       commands: {
         bold: '加粗',
         italic: '斜体',

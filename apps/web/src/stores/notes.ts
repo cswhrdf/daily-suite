@@ -34,6 +34,7 @@ import {
   removeKeysFrom,
   upsertInto,
 } from '@/utils/normalize'
+import { backlinksOf, buildTitleIndex } from '@/utils/noteGraph'
 import { buildFolderTree, flattenFolderTree } from '@/utils/notes'
 
 const CREATE_NOTE_KEY = 'note:create'
@@ -93,6 +94,22 @@ export const useNotesStore = defineStore('notes', () => {
   )
   const folderTree = computed(() => buildFolderTree(orderedFolders.value))
   const flatFolders = computed(() => flattenFolderTree(folderTree.value))
+  /** 标题 → 主键列表的索引，互链渲染解析标题用；仅依赖 ordered，筛选变化不触发重算。 */
+  const titleIndex = computed(() => buildTitleIndex(ordered.value))
+  /**
+   * 每篇笔记的反向链接列表（正文唯一引用该笔记标题、且标题唯一的笔记）；
+   * 只收录有反向链接的笔记，无反链时键缺失，读取方用 `get(id) ?? []` 兜底。
+   */
+  const backlinksById = computed(() => {
+    const index = new Map<number, Note[]>()
+    for (const note of ordered.value) {
+      const links = backlinksOf(ordered.value, note.id)
+      if (links.length > 0) {
+        index.set(note.id, links)
+      }
+    }
+    return index
+  })
 
   function upsertMany(notes: readonly Note[]): void {
     const next = upsertInto({ items: itemsById.value, ids: ids.value }, notes, (note) =>
@@ -339,6 +356,8 @@ export const useNotesStore = defineStore('notes', () => {
     orderedFolders,
     folderTree,
     flatFolders,
+    titleIndex,
+    backlinksById,
     fetchFolders,
     fetchNotes,
     fetchDetail,
