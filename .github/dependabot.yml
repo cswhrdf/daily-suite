@@ -9,7 +9,11 @@
 #
 # 策略：
 #   - 每周一次，集中在周一，便于一次性评审；
-#   - patch/minor 合并成一个 PR（减少 PR 噪音），major 单独开 PR 强制人工评估；
+#   - 每个生态内按更新类型分组，同类更新合并到同一个 PR（减少 PR 噪音）：
+#       * minor + patch 归为一组（自动合并候选）；
+#       * major 归为一组（强制人工评估，不自动合并）；
+#       * 漏洞驱动的 security updates 归为一组（不受 target-branch 影响，指向 main，人工评审）；
+#   - Dependabot 无法跨生态合并 PR，uv / npm / github-actions 仍各占独立 PR；
 #   - open-pull-requests-limit 设小，避免依赖更新淹没业务 PR。
 #
 # 分支策略（聚合后再同步）：
@@ -40,8 +44,16 @@ updates:
       prefix: "chore(backend)"
     groups:
       backend-minor-patch:
+        applies-to: version-updates
         patterns: ["*"]
         update-types: ["minor", "patch"]
+      backend-major:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["major"]
+      backend-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   # ---------- 前端：npm（pnpm workspace 根，锁文件同样走 npm 生态） ----------
   - package-ecosystem: "npm"
@@ -58,8 +70,16 @@ updates:
       prefix: "chore(web)"
     groups:
       web-minor-patch:
+        applies-to: version-updates
         patterns: ["*"]
         update-types: ["minor", "patch"]
+      web-major:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["major"]
+      web-security:
+        applies-to: security-updates
+        patterns: ["*"]
     ignore:
       # vue-tsc 与 typescript 版本强绑定，跨 major 升级需人工验证后再放开。
       - dependency-name: "typescript"
@@ -80,5 +100,13 @@ updates:
       prefix: "chore(ci)"
     groups:
       actions-minor-patch:
+        applies-to: version-updates
         patterns: ["*"]
         update-types: ["minor", "patch"]
+      actions-major:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["major"]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]

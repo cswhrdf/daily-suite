@@ -12,7 +12,7 @@
 | `security.yml`（Security Scan） | 推送 `main`、依赖或 `docker/**` 变更的 PR、每周一 03:00 UTC、手动 | Trivy `fs`（漏洞 + secret + IaC）与 `image`（镜像列表由 `base-images` job 从 `backend.Dockerfile`、`caddy.Dockerfile` 的 `FROM` 行派生，不含 compose 中的 nginx）、gitleaks 扫完整 git 历史；命中即失败 |
 | `dependency-review.yml` | PR → `main` | 只看本 PR 新引入／升级的依赖，`high` 及以上阻断；豁免写在 `.github/dependency-review-config.yml`。public 免费，私有仓库需 GitHub Code Security |
 | `dependabot-auto-approve.yml` | `dependabot[bot]` 的 PR → `main` | 读兼容性评分：评分 ≥ 阈值且非 major 时自动 approve 并开启 squash auto-merge，其余保持人工审核 |
-| `dependabot.yml` | 每周一 04:00（Asia/Shanghai） | 更新 uv（`/apps/backend`）、npm（`/`，覆盖 pnpm workspace）、github-actions（`/`）；minor + patch 分组，major 单独开 PR；typescript 的 major 暂忽略 |
+| `dependabot.yml` | 每周一 04:00（Asia/Shanghai） | 更新 uv（`/apps/backend`）、npm（`/`，覆盖 pnpm workspace）、github-actions（`/`）；同一生态内 minor + patch、major、security updates 各自归并成一个 PR（跨生态无法合并）；typescript 的 major 暂忽略 |
 | `renovate.json`（Renovate App） | 每周一 05:00 前（Asia/Shanghai） | 只启用 `dockerfile` manager：`docker:pinDigests` 把 `docker/backend.Dockerfile` 与 `docker/caddy.Dockerfile` 的 `FROM` 固定为 `tag@sha256:<digest>` 并持续更新 digest（caddy 的 builder 与 runtime 两个 `FROM` 都包含）；不改 npm／pip／actions；`docker-compose.yml` 不在覆盖范围（其 nginx 镜像也不参与 Trivy 镜像扫描）；PR 需人工评审（不会被 Dependabot 自动审批命中） |
 
 ## Secrets / Variables
