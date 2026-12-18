@@ -30,7 +30,7 @@ beforeEach(() => {
 })
 
 describe('受保护业务路由', () => {
-  it.each(['/todos', '/calendar'])(
+  it.each(['/todos', '/calendar', '/notes/graph'])(
     '未登录直接访问 %s 时先恢复会话，失败后保留原地址跳登录',
     async (path) => {
       await router.push(path)

@@ -42,6 +42,12 @@ const routes: RouteRecordRaw[] = [
         },
       },
       {
+        path: 'notes/graph',
+        name: 'notes-graph',
+        component: () => import('../views/NotesGraphView.vue'),
+        meta: { requiresAuth: true, title: 'nav.notesGraph' },
+      },
+      {
         path: 'calendar',
         name: 'calendar',
         component: () => import('../views/CalendarView.vue'),

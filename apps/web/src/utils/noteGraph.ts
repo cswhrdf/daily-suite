@@ -181,3 +181,38 @@ export function neighbors(graph: NoteGraph, startId: number, hops: number): Set<
   }
   return visited
 }
+
+/** 无向 BFS 距离：返回 startId 到各可达节点的跳数（含自身 0）。 */
+export function hopsFrom(graph: NoteGraph, startId: number): Map<number, number> {
+  const adjacency = new Map<number, Set<number>>()
+  const addNeighbor = (from: number, to: number): void => {
+    let linked = adjacency.get(from)
+    if (linked === undefined) {
+      linked = new Set<number>()
+      adjacency.set(from, linked)
+    }
+    linked.add(to)
+  }
+  for (const edge of graph.edges) {
+    addNeighbor(edge.source, edge.target)
+    addNeighbor(edge.target, edge.source)
+  }
+  const distance = new Map<number, number>([[startId, 0]])
+  let frontier: number[] = [startId]
+  let depth = 0
+  while (frontier.length > 0) {
+    depth += 1
+    const next: number[] = []
+    for (const current of frontier) {
+      for (const neighbor of adjacency.get(current) ?? []) {
+        if (distance.has(neighbor)) {
+          continue
+        }
+        distance.set(neighbor, depth)
+        next.push(neighbor)
+      }
+    }
+    frontier = next
+  }
+  return distance
+}

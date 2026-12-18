@@ -233,6 +233,16 @@ function openBacklinkTarget(id: number): void {
   openNote(id)
 }
 
+/** 跳转到关系图谱：有当前笔记时带上焦点，否则由图谱页回退到列表第一篇。 */
+function openGraph(): void {
+  const id = store.activeNoteId
+  if (id !== null) {
+    void router.push({ path: '/notes/graph', query: { note: String(id) } })
+  } else {
+    void router.push('/notes/graph')
+  }
+}
+
 async function handlePluginsSaved(): Promise<void> {
   const noteTarget = notePluginTarget.value
   folderPluginTarget.value = null
@@ -427,6 +437,16 @@ onMounted(() => {
             >
               {{ t('notes.editor.backlinks', { count: backlinkCount }) }}
             </v-btn>
+            <v-btn
+              v-if="!isCreating && store.activeNoteId !== null"
+              :aria-label="t('notes.graph.open')"
+              data-test="note-graph-open"
+              icon="mdi-graph-outline"
+              size="small"
+              :title="t('notes.graph.open')"
+              variant="text"
+              @click="openGraph"
+            />
             <v-spacer />
             <span
               class="notes-editor-save-status"
@@ -563,6 +583,16 @@ onMounted(() => {
         >
           <template #action>
             <v-btn color="primary" @click="startCreate()">{{ t('notes.page.new') }}</v-btn>
+            <v-btn
+              v-if="!smAndDown"
+              class="ml-2"
+              data-test="note-graph-empty"
+              prepend-icon="mdi-graph-outline"
+              variant="text"
+              @click="openGraph"
+            >
+              {{ t('notes.graph.title') }}
+            </v-btn>
           </template>
         </app-empty-state>
       </v-sheet>

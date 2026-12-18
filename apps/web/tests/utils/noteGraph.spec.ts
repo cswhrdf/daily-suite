@@ -7,6 +7,7 @@ import {
   buildGraph,
   buildTitleIndex,
   extractWikilinks,
+  hopsFrom,
   neighbors,
   parseNoteIdList,
   parseWikilink,
@@ -208,5 +209,59 @@ describe('反向链接与邻居遍历', () => {
 
     const isolated = { nodes: [], edges: [] }
     expect(neighbors(isolated, 7, 2)).toEqual(new Set([7]))
+  })
+})
+
+describe('跳数计算 hopsFrom', () => {
+  it('连通图按无向 BFS 返回焦点到各可达节点的跳数', () => {
+    const graph = {
+      nodes: [],
+      edges: [
+        { source: 1, target: 2, title: '乙' },
+        { source: 2, target: 3, title: '丙' },
+        { source: 3, target: 4, title: '丁' },
+      ],
+    }
+    expect(hopsFrom(graph, 1)).toEqual(
+      new Map([
+        [1, 0],
+        [2, 1],
+        [3, 2],
+        [4, 3],
+      ]),
+    )
+  })
+
+  it('环、双向边与自环不会重复访问节点', () => {
+    const graph = {
+      nodes: [],
+      edges: [
+        { source: 1, target: 2, title: '乙' },
+        { source: 2, target: 1, title: '甲' },
+        { source: 2, target: 2, title: '乙' },
+        { source: 2, target: 3, title: '丙' },
+        { source: 3, target: 1, title: '甲' },
+      ],
+    }
+    expect(hopsFrom(graph, 1)).toEqual(
+      new Map([
+        [1, 0],
+        [2, 1],
+        [3, 1],
+      ]),
+    )
+  })
+
+  it('断开节点不进入结果，空图或焦点不在图中仍返回焦点 0 跳', () => {
+    const graph = {
+      nodes: [],
+      edges: [{ source: 1, target: 2, title: '乙' }],
+    }
+    const disconnected = hopsFrom(graph, 3)
+    expect(disconnected).toEqual(new Map([[3, 0]]))
+    expect(disconnected.has(1)).toBe(false)
+    expect(disconnected.has(2)).toBe(false)
+
+    expect(hopsFrom({ nodes: [], edges: [] }, 9)).toEqual(new Map([[9, 0]]))
   })
 })

@@ -9,6 +9,10 @@ import vuetify from 'vite-plugin-vuetify'
 // 联调 Prism mock：pnpm run dev:mock（--mode mock，target http://127.0.0.1:4010）
 // 也可用 VITE_API_PROXY_TARGET 显式覆盖 target。
 export default defineConfig(({ mode }) => ({
+  // 开发服务器（5400）与 E2E mock 服务器（5401）可能并行运行，不能共用默认的
+  // node_modules/.vite，否则后启动的 Vite 重新优化依赖会覆盖缓存，让先启动的
+  // 服务器仍按旧 hash 请求依赖，浏览器报 504 Outdated Optimize Dep。
+  cacheDir: mode === 'mock' ? 'node_modules/.vite-mock' : 'node_modules/.vite',
   plugins: [
     vue(),
     vuetify({

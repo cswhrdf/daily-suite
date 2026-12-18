@@ -121,7 +121,10 @@ interface MountedView {
 async function makeRouter(initialPath = '/notes'): Promise<Router> {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/notes', component: { template: '<div />' } }],
+    routes: [
+      { path: '/notes', component: { template: '<div />' } },
+      { path: '/notes/graph', component: { template: '<div />' } },
+    ],
   })
   await router.push(initialPath)
   await router.isReady()
@@ -1484,5 +1487,37 @@ describe('NotesView', () => {
       expect(mocks.get).toHaveBeenLastCalledWith(2)
     })
     wrapper.unmount()
+  })
+
+  it('文档头图谱入口按当前笔记跳转图谱页', async () => {
+    const { wrapper, router } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+
+    const entry = wrapper.get('[data-test="note-graph-open"]')
+    expect(entry.attributes('aria-label')).toBe('打开关系图谱')
+    expect(entry.find('.mdi-graph-outline').exists()).toBe(true)
+
+    await entry.trigger('click')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/notes/graph')
+      expect(router.currentRoute.value.query['note']).toBe('1')
+    })
+    wrapper.unmount()
+  })
+
+  it('新建态隐藏图谱入口，空态提供次级图谱入口', async () => {
+    const { wrapper } = await mountView()
+
+    // 新建态没有当前笔记，文档头不渲染图谱入口。
+    await wrapper.get('[data-test="note-create-browser"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="note-graph-open"]').exists()).toBe(false)
+    wrapper.unmount()
+
+    // 未打开笔记时（空态）桌面端提供次级图谱入口。
+    const empty = await mountView()
+    expect(empty.wrapper.find('[data-test="note-graph-empty"]').exists()).toBe(true)
+    empty.wrapper.unmount()
   })
 })

@@ -446,4 +446,48 @@ test.describe('笔记', () => {
       }
     }
   })
+
+  test('互链点击跳转目标、反向链接计数与图谱节点可达', async ({ page }) => {
+    await loginAndOpenNotes(page)
+    const titleA = uniqueTitle('互链A')
+    const titleB = uniqueTitle('互链B')
+
+    try {
+      // 先建被引用的 B，再建 A 引用 B 的标题。
+      await createNote(page, titleB, '被引用的笔记正文')
+      const editor = await startCreate(page, titleA)
+      await editor.click()
+      await editor.pressSequentially(`参考 [[${titleB}]]`)
+      await saveNewNote(page, titleA)
+
+      // 重新打开 A 切到预览，点击互链跳转到 B（URL 出现 ?note=）。
+      await reopenNote(page, titleA)
+      await page.locator('[data-test="note-view-preview"]').click()
+      await expect(page.locator('a.note-wikilink').first()).toBeVisible()
+      await page.locator('a.note-wikilink').first().click()
+      await expect(page).toHaveURL(/\/notes\?note=\d+$/)
+
+      // B 的文档头出现「反向链接 1」入口。
+      await expect(page.locator('[data-test="note-backlinks"]')).toBeVisible()
+      await expect(page.locator('[data-test="note-backlinks"]')).toContainText('反向链接 1')
+
+      // 图谱页展示画布与键盘可达清单，从清单点击反向链接跳转笔记页深链。
+      await page.locator('[data-test="note-graph-open"]').click()
+      await expect(page).toHaveURL(/\/notes\/graph\?note=\d+$/)
+      await expect(page.locator('[data-test="notes-graph-canvas"]')).toBeVisible()
+      const bypassTarget = page
+        .locator('[data-test^="graph-bypass-"]')
+        .filter({ hasText: titleA })
+        .first()
+      await expect(bypassTarget).toBeVisible()
+      await bypassTarget.click()
+      await expect(page).toHaveURL(/\/notes\?note=\d+$/)
+    } finally {
+      if (!page.isClosed()) {
+        await reloadNotes(page)
+        await deleteNoteIfPresent(page, titleA).catch(() => undefined)
+        await deleteNoteIfPresent(page, titleB).catch(() => undefined)
+      }
+    }
+  })
 })

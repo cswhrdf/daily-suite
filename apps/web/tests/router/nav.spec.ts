@@ -124,7 +124,7 @@ describe('collectNavItems', () => {
 })
 
 describe('应用路由 meta', () => {
-  it('真实路由注册四个导航子项与独立设置页，并保留登录页的公开边界', () => {
+  it('真实路由注册四个导航子项与两个独立页面，并保留登录页的公开边界', () => {
     const layout = router.options.routes.find((route) => route.path === '/')
     const login = router.options.routes.find((route) => route.path === '/login')
 
@@ -172,6 +172,15 @@ describe('应用路由 meta', () => {
         dynamicImport: true,
       },
       {
+        name: 'notes-graph',
+        path: 'notes/graph',
+        title: 'nav.notesGraph',
+        icon: undefined,
+        showInNav: undefined,
+        requiresAuth: true,
+        dynamicImport: true,
+      },
+      {
         name: 'calendar',
         path: 'calendar',
         title: 'nav.calendar',
@@ -204,7 +213,7 @@ describe('应用路由 meta', () => {
 
   it('执行业务页面的懒加载并解析出组件', async () => {
     const layout = router.options.routes.find((route) => route.path === '/')
-    const lazyRoutes = ['todos', 'calendar', 'plugin-settings'].map((name) => {
+    const lazyRoutes = ['todos', 'calendar', 'plugin-settings', 'notes-graph'].map((name) => {
       const route = layout?.children?.find((child) => child.name === name)
       expect(route?.component).toBeTypeOf('function')
       return route?.component as () => Promise<{ default: object }>
@@ -212,7 +221,7 @@ describe('应用路由 meta', () => {
 
     const modules = await Promise.all(lazyRoutes.map((load) => load()))
 
-    expect(modules).toHaveLength(3)
+    expect(modules).toHaveLength(4)
     for (const module of modules) {
       expect(module.default).toBeTypeOf('object')
     }
