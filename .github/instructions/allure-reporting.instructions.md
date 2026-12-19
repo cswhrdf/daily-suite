@@ -50,9 +50,11 @@ Allure 的 Suites 树顶层**不是**由 `epic` 决定的。结果里的 `parent
 | `gate` | 质量门禁 |
 
 **CI 门禁结果**（覆盖率、依赖审计）不是测试用例，CI 在门禁步骤之后调用
-`scripts/write-allure-gate-result.mjs` 生成一条 `framework=gate` 的结果文件，并把
-pnpm audit 的 JSON 与 vitest 的 `coverage-summary.json` / `lcov.info` 作为附件复制进
-结果目录，因此同样随 artifact 上传、被重写脚本归入「质量门禁」顶层。
+`scripts/write-allure-gate-result.mjs`（前端）或 `scripts/write_allure_gate_result.py`
+（后端）生成一条 `framework=gate` 的结果文件，并把原始报告作为附件复制进结果目录：
+后端是 `coverage.json`（覆盖率）与 `pip-audit` 的 `requirements.ci.txt` / 审计输出，
+前端是 pnpm audit 的 JSON 与 vitest 的 `coverage-summary.json` / `lcov.info`，
+因此同样随 artifact 上传、被重写脚本归入「质量门禁」顶层。
 
 **顶层顺序**：Allure 3 的 Suites 树按结果 `start` 升序排列顶层节点；`start` 完全
 相同时顺序由报告内部的分组与哈希决定，**既不按文件名字典序、也不按文件读取顺序**，
@@ -165,8 +167,11 @@ test.beforeEach(async () => {
 
 ## 6. CI 数据流（结果怎么产出、怎么合并）
 
-- `backend.yml`：`uv run pytest --alluredir=allure-results --clean-alluredir`，上传
-  `backend-allure-results` 产物。
+- `backend.yml`：`uv run pytest --alluredir=allure-results --clean-alluredir`；覆盖率与
+  `pip-audit` 两个门禁步骤再各调一次 `scripts/write_allure_gate_result.py` 追加
+  `framework=gate` 结果并附带原始报告；`backend-allure-results` 产物在**作业末尾**上传
+  （带 `if: always()`），确保两个门禁结果都进同一份产物——顺序不能改回 pytest 之后就传，
+  否则 `pip-audit` 失败不会出现在报告里。
 - `frontend.yml`：vitest 经 `vite.config.ts` 里注册的 `allure-vitest/reporter` 写
   `apps/web/allure-results`；playwright 经 `playwright.config.ts` 里注册的
   `allure-playwright` 写同一目录；覆盖率与 `pnpm audit` 两个门禁步骤再各调一次

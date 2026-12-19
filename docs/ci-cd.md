@@ -6,7 +6,7 @@
 
 | Workflow | 触发 | 作用 |
 | --- | --- | --- |
-| `backend.yml`（Backend CI） | 改动 `apps/backend/**` 的推送（`main`）／PR，可手动 | `uv sync --locked --all-groups` → `ruff check` → `ruff format --check` → `mypy`（strict）→ `pytest`（100% 覆盖率门禁，产出 Allure 结果）→ `pip-audit`（OSV，`--strict` 有洞即拦）→ `bandit`（medium 及以上）→ `deptry`（硬门禁）；附带 `postgres:19-alpine` service 容器 |
+| `backend.yml`（Backend CI） | 改动 `apps/backend/**` 的推送（`main`）／PR，可手动 | `uv sync --locked --all-groups` → `ruff check` → `ruff format --check` → `mypy`（strict）→ `pytest`（100% 覆盖率门禁，产出 Allure 结果）→ `pip-audit`（OSV，`--strict` 有洞即拦，产出 Allure 门禁结果）→ `bandit`（medium 及以上）→ `deptry`（硬门禁）；末尾上传 `backend-allure-results`；附带 `postgres:19-alpine` service 容器 |
 | `frontend.yml`（Frontend CI） | 改动 `apps/web/**`、锁文件、根 `package.json` 的推送（`main`）／PR，可手动 | 仓库根 `pnpm install --frozen-lockfile` → eslint → stylelint → vue-tsc → vitest（覆盖率 100% 硬门禁，产出 Allure 结果）→ Playwright E2E（默认启用）→ `pnpm audit --audit-level=high` |
 | `report.yml`（Allure Report） | Backend CI／Frontend CI 运行结束后（`workflow_run`），可手动 | 下载前后端 `allure-results` → 合并到同一目录 → `allure generate`（Allure 3，Node 运行时，无需 Java）→ 上传 `allure-report` artifact（保留 30 天）。上游失败也出报告，被取消的运行不处理 |
 | `security.yml`（Security Scan） | 推送 `main`、依赖或 `docker/**` 变更的 PR、每周一 03:00 UTC、手动 | Trivy `fs`（漏洞 + secret + IaC）与 `image`（镜像列表由 `base-images` job 从 `backend.Dockerfile`、`caddy.Dockerfile` 的 `FROM` 行派生，不含 compose 中的 nginx）、gitleaks 扫完整 git 历史；命中即失败 |
