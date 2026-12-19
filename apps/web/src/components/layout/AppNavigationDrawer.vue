@@ -34,7 +34,12 @@ const { t } = useI18n()
           type="button"
           @click="emit('action', item.action)"
         />
-        <v-list-item v-else color="primary" :title="t(item.title)" :to="item.to" />
+        <v-list-item
+          v-else
+          color="primary"
+          :title="t(item.title)"
+          v-bind="item.to ? { to: item.to } : {}"
+        />
       </template>
     </v-list>
   </v-navigation-drawer>

@@ -44,8 +44,7 @@ function openQuickAdd(type: QuickAddType): void {
     />
     <v-btn
       :aria-label="t('globalSearch.open')"
-      :icon="mdAndUp ? undefined : 'mdi-magnify'"
-      :prepend-icon="mdAndUp ? 'mdi-magnify' : undefined"
+      v-bind="mdAndUp ? { prependIcon: 'mdi-magnify' } : { icon: 'mdi-magnify' }"
       variant="text"
       @click="searchOpen = true"
     >

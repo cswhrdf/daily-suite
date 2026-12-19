@@ -113,7 +113,7 @@ defineExpose({ changeStatus })
         {{ todo.title }}
       </button>
       <v-chip
-        :color="todo.priority === 'high' ? 'secondary' : undefined"
+        v-bind="todo.priority === 'high' ? { color: 'secondary' } : {}"
         size="small"
         :variant="todo.priority === 'high' ? 'tonal' : 'outlined'"
       >
@@ -143,7 +143,7 @@ defineExpose({ changeStatus })
       </span>
       <span class="todo-list-item-meta">
         <v-chip
-          :color="todo.status === 'done' ? 'success' : undefined"
+          v-bind="todo.status === 'done' ? { color: 'success' } : {}"
           size="small"
           variant="text"
           @click.stop

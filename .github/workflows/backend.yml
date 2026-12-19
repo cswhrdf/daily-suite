@@ -84,7 +84,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup uv（启用锁文件缓存）
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           # 与 docker/backend.Dockerfile 中使用的 uv 版本保持一致。
           version: "0.13.7"
@@ -117,15 +117,6 @@ jobs:
           uv run python ../../scripts/write_allure_gate_result.py "后端覆盖率（pytest）" "$PYTEST_EXIT" allure-results coverage.json
           exit "$PYTEST_EXIT"
 
-      - name: 上传 Allure 结果
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: backend-allure-results
-          path: apps/backend/allure-results
-          if-no-files-found: warn
-          retention-days: 14
-
       - name: 导出锁文件依赖清单（供审计）
         run: uv export --locked --all-groups --no-hashes --no-emit-project -o requirements.ci.txt
 
@@ -133,7 +124,18 @@ jobs:
         # OSV 在 GitHub Actions 网络下稳定；需要私有漏洞库时改用其他 --vulnerability-service。
         # --strict：任意已知漏洞（不分等级）都判失败，属最严格的“有洞即拦”策略；
         # 若遇到无法修复的间接依赖，用 --ignore-vuln <ID> 显式豁免并在 PR 里写明原因。
-        run: uv run pip-audit --vulnerability-service osv --strict -r requirements.ci.txt
+        # set +e 先接住审计退出码，再把它写成一条 framework=gate 的 Allure 结果
+        # （有洞即 status=failed，最终由 allurerc.mjs 的 qualityGate 统一判定），
+        # 最后用原始退出码退出，保持「有洞即拦」的硬门禁语义。
+        # 审计输出先落 pip-audit-report.txt 再 cat 回日志：日志里保留可读输出，
+        # 同时把输出与 requirements.ci.txt 作为附件写进 Allure 结果，避免失败在报告里“看不见”。
+        run: |
+          set +e
+          uv run pip-audit --vulnerability-service osv --strict -r requirements.ci.txt > pip-audit-report.txt 2>&1
+          AUDIT_EXIT=$?
+          cat pip-audit-report.txt
+          uv run python ../../scripts/write_allure_gate_result.py "后端依赖审计（pip-audit）" "$AUDIT_EXIT" allure-results requirements.ci.txt pip-audit-report.txt
+          exit "$AUDIT_EXIT"
 
       - name: bandit（ci 组，静态安全检查）
         # 只扫应用代码目录，不扫 tests（测试里 assert/凭据字面量属正常写法）。
@@ -153,3 +155,15 @@ jobs:
         # deptry 依赖一致性检查：误报已通过 pyproject.toml 的
         # [tool.deptry.per_rule_ignores] 收敛，作为硬门禁（失败即阻断）。
         run: uv run deptry .
+
+      - name: 上传 Allure 结果
+        # 放在作业末尾：pytest 覆盖率与 pip-audit 两个门禁结果都写进同一份产物。
+        # if: always()：前面任一步（pytest / pip-audit / deptry 等）失败导致后续步骤被跳过时，
+        # 仍要把已产出的结果传上去，否则报告里就看不到失败项。
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-allure-results
+          path: apps/backend/allure-results
+          if-no-files-found: warn
+          retention-days: 14
