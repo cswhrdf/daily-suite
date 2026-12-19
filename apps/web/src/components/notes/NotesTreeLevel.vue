@@ -55,6 +55,7 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
+  'backlinks-note': [note: Note]
   'create-folder': [parentId: number | null]
   'create-note': [folderId: number]
   'delete-folder': [folder: Folder]
@@ -66,6 +67,7 @@ const emit = defineEmits<{
   'export-note': [note: Note]
   'folder-draft-cancel': []
   'folder-draft-commit': [parentId: number | null, name: string]
+  'graph-note': [note: Note]
   move: [payload: NotesTreeMove]
   'move-folder-to': [payload: NotesTreeMoveTarget]
   'move-note-to': [payload: NotesTreeMoveTarget]
@@ -272,6 +274,7 @@ defineExpose({ canMove, finishMove, targetParent })
           :parent-id="entry.folder.id"
           :saving="saving"
           :selected-folder-id="selectedFolderId"
+          @backlinks-note="emit('backlinks-note', $event)"
           @create-folder="emit('create-folder', $event)"
           @create-note="emit('create-note', $event)"
           @delete-folder="emit('delete-folder', $event)"
@@ -283,6 +286,7 @@ defineExpose({ canMove, finishMove, targetParent })
           @export-note="emit('export-note', $event)"
           @folder-draft-cancel="emit('folder-draft-cancel')"
           @folder-draft-commit="forwardFolderDraftCommit"
+          @graph-note="emit('graph-note', $event)"
           @move="emit('move', $event)"
           @move-folder-to="emit('move-folder-to', $event)"
           @move-note-to="emit('move-note-to', $event)"
@@ -304,9 +308,11 @@ defineExpose({ canMove, finishMove, targetParent })
         :dirty="dirty"
         :note="entry.note"
         :saving="saving"
+        @backlinks-note="emit('backlinks-note', $event)"
         @delete-note="emit('delete-note', $event)"
         @duplicate-note="emit('duplicate-note', $event)"
         @export-note="emit('export-note', $event)"
+        @graph-note="emit('graph-note', $event)"
         @move-note-to="emit('move-note-to', $event)"
         @plugins-note="emit('plugins-note', $event)"
         @rename-saved="emit('note-renamed', $event)"

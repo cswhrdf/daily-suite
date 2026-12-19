@@ -1515,9 +1515,52 @@ describe('NotesView', () => {
     expect(wrapper.find('[data-test="note-graph-open"]').exists()).toBe(false)
     wrapper.unmount()
 
-    // 未打开笔记时（空态）桌面端提供次级图谱入口。
+    // 未打开笔记时（空态）桌面端提供次级图谱入口，点击进入全部笔记图谱。
     const empty = await mountView()
     expect(empty.wrapper.find('[data-test="note-graph-empty"]').exists()).toBe(true)
+    await empty.wrapper.get('[data-test="note-graph-empty"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(empty.router.currentRoute.value.path).toBe('/notes/graph')
+      expect(empty.router.currentRoute.value.query['note']).toBeUndefined()
+    })
     empty.wrapper.unmount()
+  })
+
+  it('侧栏右键菜单可直接打开目标笔记的反向链接与图谱', async () => {
+    const notes = copyMarkdownNoteFixtures()
+    notes[1] = { ...at(notes, 1), content_md: '参考 [[项目决策记录]]。' }
+    mocks.listPage.mockResolvedValueOnce(notes)
+    const { wrapper, router, store } = await mountView()
+
+    await openNoteMenu(wrapper, 1)
+    await clickDocument('note-menu-backlinks-1')
+    expect(document.querySelector('[data-test="backlink-select-2"]')?.textContent).toContain(
+      '会议清单',
+    )
+    // 仅查看反向链接，不切换当前笔记与草稿。
+    expect(store.activeNoteId).toBeNull()
+    await clickDocument('backlinks-close')
+
+    await openNoteMenu(wrapper, 2)
+    await clickDocument('note-menu-graph-2')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/notes/graph')
+      expect(router.currentRoute.value.query['note']).toBe('2')
+    })
+    wrapper.unmount()
+  })
+
+  it('向源码编辑器传递当前笔记的去重标题列表', async () => {
+    const notes = copyMarkdownNoteFixtures()
+    notes[1] = { ...at(notes, 1), title: at(notes, 0).title }
+    mocks.listPage.mockResolvedValueOnce(notes)
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.findComponent(NoteSourceEditor).props('noteTitles')).toEqual([
+      ...new Set(notes.map((note) => note.title.trim())),
+    ])
+    wrapper.unmount()
   })
 })

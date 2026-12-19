@@ -12,6 +12,20 @@ interface MockTransaction {
   selection?: { anchor: number; head?: number }
 }
 
+interface MockPluginView {
+  state: { doc: { toString: () => string } }
+}
+
+interface MockPluginUpdate {
+  docChanged: boolean
+  state: { doc: { toString: () => string } }
+}
+
+export interface MockPluginInstance {
+  decorations: unknown
+  update: (update: MockPluginUpdate) => void
+}
+
 export const codeMirrorMockState: {
   highlightSpec: unknown
   themeSpec: unknown
@@ -25,6 +39,20 @@ export const codeMirrorMockState: {
 export const codeMirrorCommandMocks = {
   redo: vi.fn(),
   undo: vi.fn(),
+}
+
+export const codeMirrorExtensionMocks: {
+  autocompleteConfig: unknown
+  pluginClass: (new (view: MockPluginView) => MockPluginInstance) | null
+  pluginSpec: { decorations?: (plugin: MockPluginInstance) => unknown } | null
+  decorationMarks: { class?: string }[]
+  decorationSets: unknown[]
+} = {
+  autocompleteConfig: null,
+  pluginClass: null,
+  pluginSpec: null,
+  decorationMarks: [],
+  decorationSets: [],
 }
 
 export class MockEditorView {
@@ -93,9 +121,40 @@ class MockCompartment {
 }
 
 export const viewModule = {
+  Decoration: {
+    mark: (spec: { class?: string }) => {
+      codeMirrorExtensionMocks.decorationMarks.push(spec)
+      return {
+        spec,
+        range: (from: number, to: number) => ({ from, to, spec }),
+      }
+    },
+    set: (ranges: unknown[], sort: boolean) => {
+      const value = { ranges, sort }
+      codeMirrorExtensionMocks.decorationSets.push(value)
+      return value
+    },
+  },
   EditorView: MockEditorView,
   keymap: { of: (bindings: unknown[]) => ({ bindings }) },
   lineNumbers: () => 'lineNumbers',
+  ViewPlugin: {
+    fromClass: (
+      cls: new (view: MockPluginView) => MockPluginInstance,
+      spec: { decorations?: (plugin: MockPluginInstance) => unknown },
+    ) => {
+      codeMirrorExtensionMocks.pluginClass = cls
+      codeMirrorExtensionMocks.pluginSpec = spec
+      return { viewPlugin: { cls, spec } }
+    },
+  },
+}
+
+export const autocompleteModule = {
+  autocompletion: (config: unknown) => {
+    codeMirrorExtensionMocks.autocompleteConfig = config
+    return { autocompletion: config }
+  },
 }
 
 export const stateModule = {
@@ -156,4 +215,7 @@ export function resetCodeMirrorMock(): void {
   codeMirrorMockState.view = null
   codeMirrorCommandMocks.redo.mockReset()
   codeMirrorCommandMocks.undo.mockReset()
+  codeMirrorExtensionMocks.autocompleteConfig = null
+  codeMirrorExtensionMocks.decorationMarks = []
+  codeMirrorExtensionMocks.decorationSets = []
 }

@@ -530,6 +530,8 @@ const en = {
       folderLabel: 'More actions for folder “{name}”',
       open: 'Open note',
       rename: 'Rename',
+      backlinks: 'Backlinks',
+      openGraph: 'Open graph',
       moveTo: 'Move to…',
       duplicate: 'Duplicate',
       plugins: 'Plugin settings',

@@ -31,9 +31,11 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'backlinks-note': [note: Note]
   'create-note': [folderId: number | null]
   'delete-folder': [folder: Folder]
   'delete-note': [note: Note]
+  'graph-note': [note: Note]
   'note-moved': [note: Note]
   'note-renamed': [note: Note]
   'plugins-folder': [folder: Folder]
@@ -583,6 +585,7 @@ async function commitFolderDraft(parentId: number | null, name: string): Promise
           :parent-id="null"
           :saving="saving"
           :selected-folder-id="store.filters.folder"
+          @backlinks-note="emit('backlinks-note', $event)"
           @create-folder="handleCreateFolder"
           @create-note="emit('create-note', $event)"
           @delete-folder="emit('delete-folder', $event)"
@@ -594,6 +597,7 @@ async function commitFolderDraft(parentId: number | null, name: string): Promise
           @export-note="handleExportNote"
           @folder-draft-cancel="cancelFolderDraft"
           @folder-draft-commit="commitFolderDraft"
+          @graph-note="emit('graph-note', $event)"
           @move="handleMove"
           @move-folder-to="handleMoveTo('folder', $event)"
           @move-note-to="handleMoveTo('note', $event)"

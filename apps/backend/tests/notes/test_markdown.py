@@ -100,6 +100,40 @@ def test_extract_plain_text_ignores_html_only_fragment() -> None:
     assert extract_plain_text("<script>alert(1)</script>") == ""
 
 
+def test_extract_plain_text_parses_wikilinks_for_search() -> None:
+    text = extract_plain_text(
+        "见 [[目标笔记]]、[[目标|别名]]、[[同名|同名]]、[[空|]]，以及 [[无标题|]] 后文"
+    )
+
+    assert "目标笔记" in text
+    assert "目标 别名" in text
+    assert "同名" in text
+    assert "同名 同名" not in text
+    assert "空" in text
+    assert "无标题" in text
+    assert "[[]" not in text
+    assert "]]" not in text
+    assert "后文" in text
+
+
+def test_extract_plain_text_keeps_malformed_or_unclosed_wikilinks() -> None:
+    assert extract_plain_text("[[]][[a[b]][[|别名]]") == "[[]][[a[b]][[|别名]]"
+    assert extract_plain_text("前文 [[未闭合") == "前文 [[未闭合"
+
+
+def test_extract_plain_text_handles_multiple_wikilinks_after_invalid_fragment() -> None:
+    assert extract_plain_text("[[坏[值]] 与 [[有效]]") == "[[坏[值]] 与 有效"
+    assert extract_plain_text("[[有效]]") == "有效"
+
+
+def test_extract_plain_text_keeps_wikilink_syntax_in_code_and_math() -> None:
+    text = extract_plain_text("`[[行内]]` 与 $[[公式]]$\n\n```\n[[代码块]]\n```")
+
+    assert "[[行内]]" in text
+    assert "[[公式]]" in text
+    assert "[[代码块]]" in text
+
+
 def test_sanitize_html_keeps_whitelisted_tags_attributes_and_classes() -> None:
     cleaned = sanitize_html(
         '<p class="note">文字</p>'

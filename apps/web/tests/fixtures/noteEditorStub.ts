@@ -8,6 +8,7 @@ export const NoteSourceEditorStub = defineComponent({
   props: {
     content: { type: String, required: true },
     disabled: { type: Boolean, default: false },
+    noteTitles: { type: Array, default: () => [] },
   },
   emits: ['save', 'update:content'],
   setup(props, { expose }) {

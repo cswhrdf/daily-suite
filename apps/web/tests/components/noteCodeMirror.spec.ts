@@ -1,13 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createNoteCodeMirror, type NoteCodeMirrorOptions } from '@/components/notes/noteCodeMirror'
+import {
+  createNoteCodeMirror,
+  wikilinkRanges,
+  type NoteCodeMirrorOptions,
+} from '@/components/notes/noteCodeMirror'
 
 import {
   codeMirrorCommandMocks,
+  codeMirrorExtensionMocks,
   codeMirrorMockState,
   resetCodeMirrorMock,
 } from '../fixtures/codeMirrorMock'
 
+vi.mock('@codemirror/autocomplete', async () => {
+  const mocks = await import('../fixtures/codeMirrorMock')
+  return mocks.autocompleteModule
+})
 vi.mock('@codemirror/commands', async () => {
   const mocks = await import('../fixtures/codeMirrorMock')
   return mocks.commandsModule
@@ -102,6 +111,7 @@ function mockUpdate(options: {
 function mountAdapter(
   disabled = false,
   onCursor?: (line: number, col: number) => void,
+  getNoteTitles?: () => readonly string[],
 ): {
   onChange: ReturnType<typeof vi.fn<(content: string) => void>>
   onSave: ReturnType<typeof vi.fn<() => void>>
@@ -123,7 +133,44 @@ function mountAdapter(
   if (onCursor !== undefined) {
     options.onCursor = onCursor
   }
+  if (getNoteTitles !== undefined) {
+    options.getNoteTitles = getNoteTitles
+  }
   return { onChange, onSave, options, view: createNoteCodeMirror(options) }
+}
+
+interface CompletionOption {
+  label: string
+  apply: (view: unknown, completion: unknown, from: number, to: number) => void
+}
+
+interface CompletionResultLike {
+  from: number
+  options: CompletionOption[]
+  filter: boolean
+}
+
+function completionSource(): (context: unknown) => CompletionResultLike | null {
+  const config = codeMirrorExtensionMocks.autocompleteConfig as {
+    override: ((context: unknown) => CompletionResultLike | null)[]
+  }
+  const source = config.override[0]
+  if (source === undefined) {
+    throw new Error('未配置补全源')
+  }
+  return source
+}
+
+function completionContext(text: string, pos = text.length): unknown {
+  return {
+    pos,
+    state: {
+      doc: {
+        lineAt: (target: number) => ({ from: text.lastIndexOf('\n', target - 1) + 1 }),
+      },
+      sliceDoc: (from: number, to: number) => text.slice(from, to),
+    },
+  }
 }
 
 beforeEach(() => {
@@ -171,6 +218,12 @@ describe('CodeMirror 适配层', () => {
     expect(serializedHighlight).toContain('--v-theme-secondary')
     expect(serializedTheme).not.toMatch(/#[0-9a-fA-F]{3,8}/)
     expect(serializedHighlight).not.toMatch(/#[0-9a-fA-F]{3,8}/)
+    const theme = codeMirrorMockState.themeSpec as Record<string, Record<string, string>>
+    expect(theme['.cm-wikilink']).toEqual({
+      color: 'rgb(var(--v-theme-primary))',
+      textDecoration: 'underline',
+      textUnderlineOffset: '2px',
+    })
   })
 
   it('用次级底色区分编辑区、聚焦不画外框并显示右对齐行号槽', () => {
@@ -223,6 +276,107 @@ describe('CodeMirror 适配层', () => {
     expect(() => {
       cursorListener(mockUpdate({ selectionSet: true, head: 2, lineFrom: 0, lineNumber: 1 }))
     }).not.toThrow()
+  })
+
+  it('扫描 [[ 语法区间：支持别名、跨行、未闭合与嵌套括号', () => {
+    expect(wikilinkRanges('')).toEqual([])
+    expect(wikilinkRanges('普通文本')).toEqual([])
+    expect(wikilinkRanges('甲 [[乙]] 丙')).toEqual([{ from: 2, to: 7 }])
+    expect(wikilinkRanges('[[乙|别名]]')).toEqual([{ from: 0, to: 8 }])
+    expect(wikilinkRanges('第一行\n[[乙]]')).toEqual([{ from: 4, to: 9 }])
+    expect(wikilinkRanges('前 [[未闭合\n后')).toEqual([{ from: 2, to: 7 }])
+    expect(wikilinkRanges('[[a[[b]]')).toEqual([{ from: 3, to: 8 }])
+  })
+
+  it('语法高亮插件为 wikilink 生成装饰，并在文档变化时刷新', () => {
+    const pluginClass = codeMirrorExtensionMocks.pluginClass
+    const pluginSpec = codeMirrorExtensionMocks.pluginSpec
+    if (pluginClass === null || pluginSpec?.decorations === undefined) {
+      throw new Error('缺少 wikilink 高亮插件')
+    }
+    const viewFor = (text: string): { state: { doc: { toString: () => string } } } => ({
+      state: { doc: { toString: () => text } },
+    })
+    const instance = new pluginClass(viewFor('前 [[甲]] 后'))
+    expect(instance.decorations).toEqual({
+      ranges: [{ from: 2, to: 7, spec: { class: 'cm-wikilink' } }],
+      sort: true,
+    })
+    expect(pluginSpec.decorations(instance)).toBe(instance.decorations)
+
+    const unchanged = instance.decorations
+    instance.update({ docChanged: false, state: viewFor('后').state })
+    expect(instance.decorations).toBe(unchanged)
+    instance.update({ docChanged: true, state: viewFor('[[乙]]').state })
+    expect(instance.decorations).toEqual({
+      ranges: [{ from: 0, to: 5, spec: { class: 'cm-wikilink' } }],
+      sort: true,
+    })
+    expect(codeMirrorExtensionMocks.decorationMarks).toContainEqual({ class: 'cm-wikilink' })
+  })
+
+  it('在 [[ 后按笔记标题补全，并在文档与选区中写入闭合括号', () => {
+    mountAdapter(false, undefined, () => [' 项目决策记录 ', '', '项目决策记录', '会议清单'])
+    const source = completionSource()
+
+    expect(source(completionContext('参考 [[项目'))).toEqual({
+      from: 5,
+      filter: false,
+      options: [
+        expect.objectContaining({
+          label: '项目决策记录',
+          apply: expect.any(Function) as unknown,
+        }),
+      ],
+    })
+    expect(source(completionContext('普通文本'))).toBeNull()
+    expect(source(completionContext('[[不存在'))).toBeNull()
+
+    const result = source(completionContext('参考 [['))
+    if (result === null) {
+      throw new Error('未返回补全结果')
+    }
+    expect(result.from).toBe(5)
+    expect(result.options.map((option) => option.label)).toEqual(['项目决策记录', '会议清单'])
+
+    const option = result.options[0]
+    if (option === undefined) {
+      throw new Error('缺少补全项')
+    }
+    const transactions: unknown[] = []
+    const applyView = {
+      state: {
+        sliceDoc: (from: number, to: number) => '参考 [['.slice(from, to),
+      },
+      dispatch: (transaction: unknown) => {
+        transactions.push(transaction)
+      },
+    }
+    option.apply(applyView, option, 5, 7)
+    expect(transactions[0]).toEqual({
+      changes: { from: 5, to: 7, insert: '项目决策记录]]' },
+      selection: { anchor: 13 },
+    })
+
+    const closingView = {
+      state: {
+        sliceDoc: () => ']]',
+      },
+      dispatch: (transaction: unknown) => {
+        transactions.push(transaction)
+      },
+    }
+    option.apply(closingView, option, 2, 4)
+    expect(transactions[1]).toEqual({
+      changes: { from: 2, to: 4, insert: '项目决策记录' },
+      selection: { anchor: 8 },
+    })
+  })
+
+  it('缺省标题候选或未处于 [[ 语法中时不返回补全项', () => {
+    mountAdapter()
+    const source = completionSource()
+    expect(source(completionContext('[[项目'))).toBeNull()
   })
 
   it('把文本变更、选区、历史、禁用与销毁操作映射到编辑器实例', () => {

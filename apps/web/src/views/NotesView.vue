@@ -83,11 +83,19 @@ const saveStatusLabel = computed(() =>
 )
 const draftLines = computed(() => draftContent.value.split('\n').length)
 const draftChars = computed(() => draftContent.value.length)
+const backlinksNoteId = ref<number | null>(null)
 const backlinks = computed(() => {
-  const id = store.activeNoteId
+  const id = backlinksNoteId.value ?? store.activeNoteId
   return id === null ? [] : (store.backlinksById.get(id) ?? [])
 })
-const backlinkCount = computed(() => backlinks.value.length)
+const backlinkCount = computed(() => {
+  const id = store.activeNoteId
+  return id === null ? 0 : (store.backlinksById.get(id)?.length ?? 0)
+})
+/** 供编辑器 `[[` 补全的唯一标题列表；空白与重名在补全源内统一清洗。 */
+const noteTitles = computed<string[]>(() => [
+  ...new Set(store.ordered.map((note) => note.title.trim())),
+])
 const backlinksOpen = ref(false)
 const ambiguousTitle = ref('')
 const ambiguousCandidates = ref<number[]>([])
@@ -233,14 +241,27 @@ function openBacklinkTarget(id: number): void {
   openNote(id)
 }
 
-/** 跳转到关系图谱：有当前笔记时带上焦点，否则由图谱页回退到列表第一篇。 */
-function openGraph(): void {
-  const id = store.activeNoteId
+/** 跳转到关系图谱：有笔记 ID 时带焦点，否则进入全部笔记视图。 */
+function openGraphFor(id: number | null): void {
   if (id !== null) {
     void router.push({ path: '/notes/graph', query: { note: String(id) } })
   } else {
     void router.push('/notes/graph')
   }
+}
+
+function openGraph(): void {
+  openGraphFor(store.activeNoteId)
+}
+
+function openGraphForNote(note: Note): void {
+  openGraphFor(note.id)
+}
+
+/** 打开指定笔记的反向链接列表；传 null 时由 activeNoteId 兜底。 */
+function openBacklinks(noteId: number | null): void {
+  backlinksNoteId.value = noteId
+  backlinksOpen.value = true
 }
 
 async function handlePluginsSaved(): Promise<void> {
@@ -394,9 +415,11 @@ onMounted(() => {
         :draft-title="draftTitle"
         :saving="saving"
         :title-edit-token="titleEditToken"
+        @backlinks-note="openBacklinks($event.id)"
         @create-note="startCreate"
         @delete-folder="folderDeleteTarget = $event"
         @delete-note="noteDeleteTarget = $event"
+        @graph-note="openGraphForNote"
         @note-moved="handleNoteMoved"
         @note-renamed="handleNoteRenamed"
         @plugins-folder="folderPluginTarget = $event"
@@ -433,7 +456,7 @@ onMounted(() => {
               size="small"
               :title="t('notes.editor.backlinks', { count: backlinkCount })"
               variant="text"
-              @click="backlinksOpen = true"
+              @click="openBacklinks(store.activeNoteId)"
             >
               {{ t('notes.editor.backlinks', { count: backlinkCount }) }}
             </v-btn>
@@ -550,6 +573,7 @@ onMounted(() => {
                   v-model:content="draftContent"
                   class="notes-editor-pane"
                   :disabled="saving || deleting"
+                  :note-titles="noteTitles"
                   @save="saveNote"
                 />
                 <note-preview
@@ -622,9 +646,11 @@ onMounted(() => {
           :draft-title="draftTitle"
           :saving="saving"
           :title-edit-token="titleEditToken"
+          @backlinks-note="openBacklinks($event.id)"
           @create-note="startCreate"
           @delete-folder="folderDeleteTarget = $event"
           @delete-note="noteDeleteTarget = $event"
+          @graph-note="openGraphForNote"
           @note-moved="handleNoteMoved"
           @note-renamed="handleNoteRenamed"
           @plugins-folder="folderPluginTarget = $event"

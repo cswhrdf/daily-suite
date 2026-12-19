@@ -531,6 +531,8 @@ const zhCN = {
       folderLabel: '文件夹“{name}”的更多操作',
       open: '打开笔记',
       rename: '重命名',
+      backlinks: '反向链接',
+      openGraph: '打开图谱',
       moveTo: '移动到…',
       duplicate: '复制副本',
       plugins: '插件设置',

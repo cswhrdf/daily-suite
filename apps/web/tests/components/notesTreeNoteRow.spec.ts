@@ -140,6 +140,8 @@ describe('NotesTreeNoteRow', () => {
     expect(items.map((item) => item.getAttribute('data-test'))).toEqual([
       `note-menu-open-${id}`,
       `note-menu-rename-${id}`,
+      `note-menu-backlinks-${id}`,
+      `note-menu-graph-${id}`,
       `note-menu-move-${id}`,
       `note-menu-duplicate-${id}`,
       `note-menu-plugins-${id}`,
@@ -153,6 +155,14 @@ describe('NotesTreeNoteRow', () => {
 
     await clickDocument(`note-menu-open-${id}`)
     expect(wrapper.emitted('select')).toEqual([[note.id]])
+
+    await openMenu(wrapper)
+    await clickDocument(`note-menu-backlinks-${id}`)
+    expect(wrapper.emitted('backlinks-note')).toEqual([[note]])
+
+    await openMenu(wrapper)
+    await clickDocument(`note-menu-graph-${id}`)
+    expect(wrapper.emitted('graph-note')).toEqual([[note]])
 
     await openMenu(wrapper)
     await clickDocument(`note-menu-duplicate-${id}`)

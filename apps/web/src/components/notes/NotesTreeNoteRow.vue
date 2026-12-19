@@ -17,9 +17,11 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  'backlinks-note': [note: Note]
   'delete-note': [note: Note]
   'duplicate-note': [note: Note]
   'export-note': [note: Note]
+  'graph-note': [note: Note]
   'move-note-to': [payload: NotesTreeMoveTarget]
   'plugins-note': [note: Note]
   'rename-saved': [note: Note]
@@ -78,6 +80,16 @@ function openNote(): void {
 function requestPlugins(): void {
   closeMenu()
   emit('plugins-note', props.note)
+}
+
+function requestBacklinks(): void {
+  closeMenu()
+  emit('backlinks-note', props.note)
+}
+
+function requestGraph(): void {
+  closeMenu()
+  emit('graph-note', props.note)
 }
 
 function requestDuplicate(): void {
@@ -234,6 +246,20 @@ async function commitRename(value: string): Promise<void> {
         </template>
       </v-list-item>
       <v-divider />
+      <v-list-item
+        :data-test="`note-menu-backlinks-${note.id}`"
+        prepend-icon="mdi-link-variant"
+        role="menuitem"
+        :title="t('notes.contextMenu.backlinks')"
+        @click="requestBacklinks"
+      />
+      <v-list-item
+        :data-test="`note-menu-graph-${note.id}`"
+        prepend-icon="mdi-graph-outline"
+        role="menuitem"
+        :title="t('notes.contextMenu.openGraph')"
+        @click="requestGraph"
+      />
       <v-list-item
         append-icon="mdi-chevron-right"
         :data-test="`note-menu-move-${note.id}`"

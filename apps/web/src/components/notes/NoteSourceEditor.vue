@@ -10,8 +10,9 @@ const props = withDefaults(
   defineProps<{
     content: string
     disabled?: boolean
+    noteTitles?: readonly string[]
   }>(),
-  { disabled: false },
+  { disabled: false, noteTitles: () => [] },
 )
 
 const emit = defineEmits<{
@@ -79,6 +80,7 @@ onMounted(() => {
     ariaLabel: t('notes.editor.content'),
     content: props.content,
     disabled: props.disabled,
+    getNoteTitles: () => props.noteTitles,
     onChange: (content) => {
       if (!syncingContent) {
         emit('update:content', content)

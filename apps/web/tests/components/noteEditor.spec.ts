@@ -74,6 +74,14 @@ describe('NoteSourceEditor', () => {
     expect(view?.destroy).toHaveBeenCalledOnce()
   })
 
+  it('把笔记标题候选通过 getter 传给补全源，缺省时返回空列表', async () => {
+    const { wrapper } = await mountEditor()
+    expect(noteCodeMirrorMockState.options?.getNoteTitles?.()).toEqual([])
+    await wrapper.setProps({ noteTitles: ['项目决策记录', '会议清单'] })
+    expect(noteCodeMirrorMockState.options?.getNoteTitles?.()).toEqual(['项目决策记录', '会议清单'])
+    wrapper.unmount()
+  })
+
   it('格式命令使用当前选区，历史命令交给 CodeMirror history', async () => {
     const { vm, wrapper } = await mountEditor('正文')
     const view = noteCodeMirrorMockState.view

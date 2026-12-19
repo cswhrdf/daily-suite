@@ -1,8 +1,22 @@
+import {
+  autocompletion,
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+} from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, redo, undo } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { markdown } from '@codemirror/lang-markdown'
 import { Compartment, EditorState } from '@codemirror/state'
-import { EditorView, keymap, lineNumbers } from '@codemirror/view'
+import {
+  Decoration,
+  EditorView,
+  keymap,
+  lineNumbers,
+  ViewPlugin,
+  type DecorationSet,
+  type ViewUpdate,
+} from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 
 import type { MarkdownEdit, MarkdownSelection } from '@/components/notes/markdownCommands'
@@ -22,11 +36,20 @@ export interface NoteCodeMirrorOptions {
   ariaLabel: string
   content: string
   disabled: boolean
+  /** 读取候选笔记标题，供 `[[` 补全实时取用；缺省时不提供补全项。 */
+  getNoteTitles?: () => readonly string[]
   onChange: (content: string) => void
   onCursor?: (line: number, col: number) => void
   onSave: () => void
   parent: HTMLElement
 }
+
+export interface WikilinkRange {
+  from: number
+  to: number
+}
+
+const WIKILINK_QUERY_PATTERN = /\[\[([^[\]|\n]*)$/
 
 const noteSourceEditorTheme = EditorView.theme({
   '&': {
@@ -77,6 +100,11 @@ const noteSourceEditorTheme = EditorView.theme({
   '.cm-placeholder': {
     color: 'rgb(var(--v-theme-on-surface-variant))',
   },
+  '.cm-wikilink': {
+    color: 'rgb(var(--v-theme-primary))',
+    textDecoration: 'underline',
+    textUnderlineOffset: '2px',
+  },
 })
 
 const noteHighlightStyle = HighlightStyle.define([
@@ -110,6 +138,104 @@ const noteHighlightStyle = HighlightStyle.define([
   { tag: tags.invalid, color: 'rgb(var(--v-theme-error))' },
 ])
 
+/** 逐行扫描 `[[...]]` 语法块；未闭合的 `[[` 高亮到行尾，嵌套 `[[` 从后一个起点继续。 */
+export function wikilinkRanges(text: string): WikilinkRange[] {
+  const ranges: WikilinkRange[] = []
+  let lineStart = 0
+  for (const line of text.split('\n')) {
+    let cursor = 0
+    while (cursor < line.length) {
+      const open = line.indexOf('[[', cursor)
+      if (open === -1) {
+        break
+      }
+      const close = line.indexOf(']]', open + 2)
+      if (close === -1) {
+        ranges.push({ from: lineStart + open, to: lineStart + line.length })
+        break
+      }
+      if (line.slice(open + 2, close).includes('[')) {
+        cursor = open + 1
+        continue
+      }
+      ranges.push({ from: lineStart + open, to: lineStart + close + 2 })
+      cursor = close + 2
+    }
+    lineStart += line.length + 1
+  }
+  return ranges
+}
+
+function wikilinkDecorations(text: string): DecorationSet {
+  return Decoration.set(
+    wikilinkRanges(text).map((range) =>
+      Decoration.mark({ class: 'cm-wikilink' }).range(range.from, range.to),
+    ),
+    true,
+  )
+}
+
+const wikilinkHighlightPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet
+
+    constructor(view: EditorView) {
+      this.decorations = wikilinkDecorations(view.state.doc.toString())
+    }
+
+    update(update: ViewUpdate): void {
+      if (update.docChanged) {
+        this.decorations = wikilinkDecorations(update.state.doc.toString())
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+)
+
+function applyWikilinkTitle(view: EditorView, title: string, from: number, to: number): void {
+  const hasClosing = view.state.sliceDoc(to, to + 2) === ']]'
+  const insert = hasClosing ? title : `${title}]]`
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: from + insert.length },
+  })
+}
+
+function createWikilinkCompletionSource(
+  getNoteTitles?: () => readonly string[],
+): (context: CompletionContext) => CompletionResult | null {
+  return (context) => {
+    const line = context.state.doc.lineAt(context.pos)
+    const match = WIKILINK_QUERY_PATTERN.exec(context.state.sliceDoc(line.from, context.pos))
+    if (match === null) {
+      return null
+    }
+    const query = match[0].slice(2).toLocaleLowerCase()
+    const seen = new Set<string>()
+    const options: Completion[] = []
+    for (const rawTitle of getNoteTitles?.() ?? []) {
+      const title = rawTitle.trim()
+      if (title === '' || seen.has(title)) {
+        continue
+      }
+      seen.add(title)
+      if (!title.toLocaleLowerCase().includes(query)) {
+        continue
+      }
+      options.push({
+        label: title,
+        apply: (view, _completion, from, to) => {
+          applyWikilinkTitle(view, title, from, to)
+        },
+      })
+    }
+    if (options.length === 0) {
+      return null
+    }
+    return { from: context.pos - match[0].length + 2, options, filter: false }
+  }
+}
+
 /** 建立源码编辑器；颜色全部引用应用主题变量，亮暗切换无需重建实例。 */
 export function createNoteCodeMirror(options: NoteCodeMirrorOptions): NoteCodeMirrorView {
   const editable = new Compartment()
@@ -132,6 +258,11 @@ export function createNoteCodeMirror(options: NoteCodeMirrorOptions): NoteCodeMi
         history(),
         markdown(),
         syntaxHighlighting(noteHighlightStyle),
+        autocompletion({
+          override: [createWikilinkCompletionSource(options.getNoteTitles)],
+          icons: false,
+        }),
+        wikilinkHighlightPlugin,
         noteSourceEditorTheme,
         lineNumbers(),
         EditorView.lineWrapping,
