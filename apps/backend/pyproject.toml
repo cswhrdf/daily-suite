@@ -30,7 +30,7 @@ dependencies = [
     "pyjwt~=2.15.1",
     # 重复待办的 RRULE 解析：把规则文本展开成下一次实例的起始时刻。
     "python-dateutil~=2.9.0",
-    "redis~=8.2.0",
+    "redis~=8.2.1",
     "structlog~=26.1.0",
     "uvicorn[standard]~=0.56.0",
 ]
