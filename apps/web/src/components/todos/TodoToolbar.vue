@@ -79,7 +79,7 @@ function selectPriority(value: unknown): void {
           v-for="timeView in timeViews"
           :key="timeView"
           :aria-pressed="view === timeView"
-          :color="view === timeView ? 'primary' : undefined"
+          v-bind="view === timeView ? { color: 'primary' } : {}"
           :data-test="`todo-view-${timeView}`"
           :variant="view === timeView ? 'tonal' : 'text'"
           @click="emit('update:view', timeView)"
@@ -142,7 +142,7 @@ function selectPriority(value: unknown): void {
         <div :aria-label="t('todos.toolbar.viewMode')" class="todo-toolbar-view-mode" role="group">
           <v-btn
             :aria-pressed="viewMode === 'list'"
-            :color="viewMode === 'list' ? 'primary' : undefined"
+            v-bind="viewMode === 'list' ? { color: 'primary' } : {}"
             data-test="todo-mode-list"
             prepend-icon="mdi-format-list-checkbox"
             :variant="viewMode === 'list' ? 'flat' : 'text'"
@@ -152,7 +152,7 @@ function selectPriority(value: unknown): void {
           </v-btn>
           <v-btn
             :aria-pressed="viewMode === 'board'"
-            :color="viewMode === 'board' ? 'primary' : undefined"
+            v-bind="viewMode === 'board' ? { color: 'primary' } : {}"
             data-test="todo-mode-board"
             prepend-icon="mdi-view-column-outline"
             :variant="viewMode === 'board' ? 'flat' : 'text'"

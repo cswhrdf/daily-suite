@@ -223,7 +223,7 @@ defineExpose({ cancelDiscard, changeAllDay, confirmDiscard, isDirty, requestClos
               data-test="event-edit-ends-at"
               :disabled="saving"
               :error-messages="errors.endsAt"
-              :hint="form.allDay ? t('calendar.edit.endExclusive') : undefined"
+              v-bind="form.allDay ? { hint: t('calendar.edit.endExclusive') } : {}"
               :label="t('calendar.edit.endsAt')"
               persistent-hint
               required

@@ -41,7 +41,13 @@ const { t } = useI18n()
     @click:close="emit('close')"
   >
     <template #append>
-      <v-btn v-if="retry" :color="retryColor" size="small" variant="text" @click="emit('retry')">
+      <v-btn
+        v-if="retry"
+        v-bind="retryColor ? { color: retryColor } : {}"
+        size="small"
+        variant="text"
+        @click="emit('retry')"
+      >
         {{ t('state.retry') }}
       </v-btn>
     </template>

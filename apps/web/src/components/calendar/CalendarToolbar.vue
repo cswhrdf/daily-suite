@@ -84,7 +84,7 @@ const viewLabels = computed<Record<CalendarView, string>>(() => ({
           :key="mode"
           :aria-label="viewLabels[mode]"
           :aria-pressed="view === mode"
-          :color="view === mode ? 'primary' : undefined"
+          v-bind="view === mode ? { color: 'primary' } : {}"
           :data-test="`calendar-view-${mode}`"
           :icon="smAndDown"
           :size="smAndDown ? 'small' : 'default'"
