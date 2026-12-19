@@ -14,6 +14,7 @@ import { useSnackbarState } from '@/composables/useSnackbar'
 import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
+import { useUiStore } from '@/stores/ui'
 import NotesView from '@/views/NotesView.vue'
 
 import {
@@ -338,7 +339,8 @@ describe('NotesView', () => {
     const save = header.get('[data-test="note-save"]')
     expect(save.classes()).toContain('v-btn--variant-flat')
     expect(save.text()).toContain('保存笔记')
-    expect(save.text()).toContain('Ctrl S')
+    expect(save.text()).toContain('Ctrl + S')
+    expect(save.attributes('aria-keyshortcuts')).toBe('Control+S Meta+S')
     expect(wrapper.findAll('.v-btn--variant-flat')).toHaveLength(1)
 
     // 插件与删除已并入侧栏右键菜单，文档头不再有「更多操作」。
@@ -832,7 +834,10 @@ describe('NotesView', () => {
     expect(header.text()).toContain('共 3 篇')
 
     // 搜索框内嵌弱化，右侧补快捷键提示；搜索行只保留搜索框本身。
-    expect(wrapper.get('.notes-browser-search').text()).toContain('Ctrl K')
+    expect(wrapper.get('.notes-browser-search').text()).toContain('Ctrl + K')
+    expect(field(wrapper, 'notes-search').find('input').attributes('aria-keyshortcuts')).toBe(
+      'Control+K Meta+K',
+    )
     expect(wrapper.find('.notes-browser-search-row [data-test="folder-create"]').exists()).toBe(
       false,
     )
@@ -843,7 +848,8 @@ describe('NotesView', () => {
     expect(create.classes()).toContain('notes-browser-create')
     expect(create.find('.mdi-note-plus-outline').exists()).toBe(true)
     expect(create.text()).toContain('新建笔记')
-    expect(create.text()).toContain('Ctrl N')
+    expect(create.text()).toContain('Ctrl + N')
+    expect(create.attributes('aria-keyshortcuts')).toBe('Control+N Meta+N')
 
     // 新建文件夹与新建笔记并排等宽、同配色，用文件夹图标。
     const folderCreate = wrapper.get('[data-test="folder-create"]')
@@ -852,7 +858,7 @@ describe('NotesView', () => {
     expect(folderCreate.classes()).not.toContain('notes-browser-create-secondary')
     expect(folderCreate.find('.mdi-folder-plus-outline').exists()).toBe(true)
     expect(folderCreate.text()).toContain('新建文件夹')
-    expect(folderCreate.text()).not.toContain('Ctrl N')
+    expect(folderCreate.text()).not.toContain('Ctrl + N')
     expect(folderCreate.element.parentElement).toBe(create.element.parentElement)
 
     // 非搜索态：只显示底部拖拽提示，不显示输入框下方的就地提示。
@@ -866,6 +872,64 @@ describe('NotesView', () => {
     expect(searchHint.text()).toContain('搜索时暂不排序')
     expect(searchHint.element.closest('.notes-browser-toolbar')).not.toBeNull()
     wrapper.unmount()
+  })
+
+  it('笔记页 Ctrl/Cmd+N 新建草稿，阻塞浮层打开时拦截但不新建', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.find('[data-test="note-draft-title"]').exists()).toBe(false)
+
+    const create = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      key: 'n',
+    })
+    window.dispatchEvent(create)
+    await flushPromises()
+    expect(create.defaultPrevented).toBe(true)
+    expect(wrapper.find('[data-test="note-draft-title"]').exists()).toBe(true)
+    wrapper.unmount()
+
+    const second = await mountView()
+    const overlay = document.createElement('div')
+    overlay.className = 'v-overlay--active'
+    overlay.innerHTML = '<div role="dialog"></div>'
+    document.body.append(overlay)
+    const blocked = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      key: 'n',
+    })
+    window.dispatchEvent(blocked)
+    await flushPromises()
+    expect(blocked.defaultPrevented).toBe(true)
+    expect(second.wrapper.find('[data-test="note-draft-title"]').exists()).toBe(false)
+    overlay.remove()
+    second.wrapper.unmount()
+  })
+
+  it('笔记页搜索聚焦 token 会聚焦并全选搜索框，移动端无浏览面板时安全忽略', async () => {
+    const { wrapper, store } = await mountView()
+    store.filters.search = '会议'
+    await flushPromises()
+    const input = wrapper.get('[data-test="notes-search"] input').element
+    if (!(input instanceof HTMLInputElement)) {
+      throw new Error('找不到笔记搜索输入框')
+    }
+    useUiStore().requestNotesSearchFocus()
+    await flushPromises()
+    expect(document.activeElement).toBe(input)
+    expect(input.selectionStart).toBe(0)
+    expect(input.selectionEnd).toBe(2)
+    wrapper.unmount()
+
+    display.smAndDown = true
+    const mobile = await mountView()
+    useUiStore().requestNotesSearchFocus()
+    await flushPromises()
+    expect(mobile.wrapper.find('[data-test="notes-search"]').exists()).toBe(false)
+    mobile.wrapper.unmount()
   })
 
   it('首次加载显示骨架，列表与文件夹失败分别展示并支持重试', async () => {

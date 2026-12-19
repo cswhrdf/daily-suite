@@ -20,6 +20,7 @@ import {
   type NotesTreeMoveTarget,
 } from '@/utils/notes'
 import { exportFolderZip, exportNoteMarkdown } from '@/utils/notesExport'
+import { ariaKeyshortcuts, modifierLabel, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = defineProps<{
   creating: boolean
@@ -62,6 +63,7 @@ const folderDraftParentId = ref<number | null>(null)
 const folderDraftSaving = ref(false)
 const folderDraftFocusToken = ref(0)
 const treeContentRef = ref<HTMLElement | null>(null)
+const searchContainer = ref<HTMLElement | null>(null)
 
 const { error: initialError, loading: initialLoading } = useInitialStates(
   () => store.listRequest,
@@ -275,6 +277,15 @@ function updateSearch(value: string | null): void {
   store.filters.search = value ?? ''
 }
 
+/** 聚焦笔记搜索框并全选，供笔记页 Ctrl/Cmd+K 快捷键复用。 */
+function focusSearch(): void {
+  void nextTick(() => {
+    const input = searchContainer.value?.querySelector('input')
+    input?.focus()
+    input?.select()
+  })
+}
+
 function clearFilters(): void {
   store.filters = { folder: null, search: '' }
 }
@@ -434,6 +445,8 @@ async function commitFolderDraft(parentId: number | null, name: string): Promise
     folderDraftFocusToken.value += 1
   }
 }
+
+defineExpose({ focusSearch })
 </script>
 
 <template>
@@ -450,8 +463,9 @@ async function commitFolderDraft(parentId: number | null, name: string): Promise
     </header>
     <div class="notes-browser-toolbar">
       <div class="notes-browser-search-row">
-        <div class="notes-browser-search">
+        <div ref="searchContainer" class="notes-browser-search">
           <v-text-field
+            :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.notesSearch)"
             :aria-label="t('notes.list.search')"
             bg-color="surface"
             clearable
@@ -467,7 +481,9 @@ async function commitFolderDraft(parentId: number | null, name: string): Promise
             @update:model-value="updateSearch"
           >
             <template #append-inner>
-              <span class="notes-browser-shortcut">{{ t('notes.list.searchShortcut') }}</span>
+              <span class="notes-browser-shortcut">
+                {{ t('notes.list.searchShortcut', { mod: modifierLabel() }) }}
+              </span>
             </template>
           </v-text-field>
         </div>
@@ -478,6 +494,7 @@ async function commitFolderDraft(parentId: number | null, name: string): Promise
       <!-- 两个新建入口并排等宽、同高同圆角同配色，目标都落在当前选中的文件夹。 -->
       <div class="notes-browser-create-row">
         <button
+          :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.notesNew)"
           class="notes-browser-create"
           data-test="note-create-browser"
           :title="t('notes.browser.createNote')"
@@ -486,7 +503,9 @@ async function commitFolderDraft(parentId: number | null, name: string): Promise
         >
           <v-icon aria-hidden="true" icon="mdi-note-plus-outline" size="18" />
           <span class="notes-browser-create-label">{{ t('notes.browser.createNote') }}</span>
-          <span class="notes-browser-shortcut">{{ t('notes.browser.newNoteShortcut') }}</span>
+          <span class="notes-browser-shortcut">
+            {{ t('notes.browser.newNoteShortcut', { mod: modifierLabel() }) }}
+          </span>
         </button>
         <button
           :aria-label="t('notes.browser.createFolder')"

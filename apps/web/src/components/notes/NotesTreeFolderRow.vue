@@ -8,6 +8,7 @@ import NotesTreeInlineTitle from '@/components/notes/NotesTreeInlineTitle.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
 import { isFolderParentInvalid, type NotesTreeMoveTarget } from '@/utils/notes'
+import { ariaKeyshortcuts, modifierLabel, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = defineProps<{
   collapsed: boolean
@@ -211,6 +212,7 @@ async function commitRename(value: string): Promise<void> {
         </template>
         <button
           v-else
+          :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.folderToggle, SHORTCUTS.rename)"
           class="notes-tree-select"
           :data-test="`folder-select-${folder.id}`"
           type="button"
@@ -302,7 +304,7 @@ async function commitRename(value: string): Promise<void> {
       >
         <template #append>
           <span class="notes-tree-menu-shortcut">
-            {{ t('notes.contextMenu.shortcutCreateNote') }}
+            {{ t('notes.contextMenu.shortcutCreateNote', { mod: modifierLabel() }) }}
           </span>
         </template>
       </v-list-item>

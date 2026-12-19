@@ -41,4 +41,14 @@ describe('UI Store', () => {
     expect(store.stickyNoteDrawerOpen).toBe(true)
     expect(store.stickyNoteIntent).toBeNull()
   })
+
+  it('每次请求笔记搜索聚焦都会推进一次性 token', () => {
+    const store = useUiStore()
+    expect(store.notesSearchFocusToken).toBe(0)
+
+    store.requestNotesSearchFocus()
+    expect(store.notesSearchFocusToken).toBe(1)
+    store.requestNotesSearchFocus()
+    expect(store.notesSearchFocusToken).toBe(2)
+  })
 })

@@ -114,6 +114,7 @@ const en = {
   },
   globalSearch: {
     open: 'Global search',
+    shortcut: '{mod} + K',
     title: 'Search your workspace',
     close: 'Close global search',
     label: 'Search notes, to-dos and events',
@@ -497,7 +498,7 @@ const en = {
       createNote: 'New note',
       createFolder: 'New folder',
       count: '{count} notes',
-      newNoteShortcut: 'Ctrl N',
+      newNoteShortcut: '{mod} + N',
       dragHint: 'Drag notes or folders to change their location and order.',
       searchDragDisabled: 'Clear search to reorder notes and folders.',
     },
@@ -519,7 +520,7 @@ const en = {
     },
     list: {
       search: 'Search title and content',
-      searchShortcut: 'Ctrl K',
+      searchShortcut: '{mod} + K',
       emptyTitle: 'No notes yet',
       emptyDescription: 'Create your first note and capture complete content in Markdown.',
       filteredTitle: 'No matching notes',
@@ -547,7 +548,7 @@ const en = {
       shortcutEnter: 'Enter',
       shortcutF2: 'F2',
       shortcutSpace: 'Space',
-      shortcutCreateNote: 'Ctrl N',
+      shortcutCreateNote: '{mod} + N',
     },
     inlineTitle: {
       noteLabel: 'Rename note: {title}',
@@ -600,7 +601,7 @@ const en = {
         language: 'Markdown',
         position: '{line}:{col}',
       },
-      shortcutSave: 'Ctrl S',
+      shortcutSave: '{mod} + S',
       meta: 'Markdown · {lines} lines · {chars} chars',
       save: 'Save note',
       deleteTitle: 'Delete this note?',

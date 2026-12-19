@@ -11,6 +11,7 @@ import {
   type StickyNoteColor,
 } from '@/constants/stickyNoteColors'
 import { isMacPlatform } from '@/utils/platform'
+import { ariaKeyshortcuts, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = withDefaults(
   defineProps<{
@@ -158,6 +159,7 @@ defineExpose({ focusTitle, reset, submit })
           {{ shortcut }}
         </span>
         <v-btn
+          :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.stickySubmit)"
           color="primary"
           data-test="sticky-note-quick-submit"
           :disabled="saving"

@@ -48,6 +48,7 @@ async function testRouter(path: string, title?: string): Promise<Router> {
       { path: '/', component: page, meta: title === undefined ? {} : { title } },
       { path: '/todos', component: page },
       { path: '/calendar', component: page },
+      { path: '/notes', name: 'notes', component: page },
       { path: '/settings/plugins', name: 'plugin-settings', component: page },
       { path: '/other', component: page },
     ],
@@ -286,6 +287,106 @@ describe('AppHeader', () => {
     await nextTick()
     expect(wrapper.findComponent(GlobalSearchDialog).props('modelValue')).toBe(false)
     wrapper.unmount()
+  })
+
+  it('桌面端搜索按钮展示快捷键与 aria，Ctrl/Cmd+K 打开全局搜索且不拦截普通字符', async () => {
+    display.smAndDown = false
+    display.mdAndUp = true
+    const router = await testRouter('/')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppHeader) },
+      global: { plugins: [router] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const search = wrapper.get('[aria-label="全局搜索"]')
+    expect(search.attributes('aria-keyshortcuts')).toBe('Control+K Meta+K')
+    expect(search.text()).toContain('Ctrl + K')
+
+    const open = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      key: 'k',
+    })
+    window.dispatchEvent(open)
+    await nextTick()
+    expect(open.defaultPrevented).toBe(true)
+    expect(wrapper.findComponent(GlobalSearchDialog).props('modelValue')).toBe(true)
+
+    const plain = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'k' })
+    window.dispatchEvent(plain)
+    await nextTick()
+    expect(plain.defaultPrevented).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('笔记页 Ctrl/Cmd+K 聚焦笔记搜索，无搜索框时打开全局搜索，浮层与行内标题时抑制动作', async () => {
+    display.smAndDown = false
+    display.mdAndUp = true
+    const uiStore = useUiStore()
+    const notesRouter = await testRouter('/notes')
+    const notesHeader = mount(VApp, {
+      slots: { default: () => h(AppHeader) },
+      global: { plugins: [notesRouter] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const searchInput = document.createElement('input')
+    searchInput.dataset['test'] = 'notes-search'
+    document.body.append(searchInput)
+    const focusEvent = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      key: 'k',
+    })
+    window.dispatchEvent(focusEvent)
+    await nextTick()
+    expect(focusEvent.defaultPrevented).toBe(true)
+    expect(uiStore.notesSearchFocusToken).toBe(1)
+    expect(notesHeader.findComponent(GlobalSearchDialog).props('modelValue')).toBe(false)
+    searchInput.remove()
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, key: 'k' }),
+    )
+    await nextTick()
+    expect(notesHeader.findComponent(GlobalSearchDialog).props('modelValue')).toBe(true)
+    notesHeader.unmount()
+
+    const homeRouter = await testRouter('/')
+    const homeHeader = mount(VApp, {
+      slots: { default: () => h(AppHeader) },
+      global: { plugins: [homeRouter] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const overlay = document.createElement('div')
+    overlay.className = 'v-overlay--active'
+    overlay.innerHTML = '<div role="dialog"></div>'
+    document.body.append(overlay)
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, key: 'k' }),
+    )
+    await nextTick()
+    expect(homeHeader.findComponent(GlobalSearchDialog).props('modelValue')).toBe(false)
+    overlay.remove()
+    const inline = document.createElement('div')
+    inline.dataset['shortcutGuard'] = 'inline-title'
+    const inlineInput = document.createElement('input')
+    inline.append(inlineInput)
+    document.body.append(inline)
+    const inlineEvent = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      key: 'k',
+    })
+    inlineInput.dispatchEvent(inlineEvent)
+    await nextTick()
+    expect(inlineEvent.defaultPrevented).toBe(true)
+    expect(homeHeader.findComponent(GlobalSearchDialog).props('modelValue')).toBe(false)
+    homeHeader.unmount()
   })
 
   it('移动端头部只显示搜索图标', async () => {

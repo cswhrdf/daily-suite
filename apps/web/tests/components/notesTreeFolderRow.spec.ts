@@ -145,6 +145,16 @@ describe('NotesTreeFolderRow', () => {
 
   it('双击、F2 与右键重命名进入行内编辑，Esc 取消还原', async () => {
     const { wrapper, folder } = await mountRow()
+    const selectButton = wrapper.get(`[data-test="folder-select-${String(folder.id)}"]`)
+    expect(selectButton.attributes('aria-keyshortcuts')).toBe('Space F2')
+    const space = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: ' ',
+    })
+    selectButton.element.dispatchEvent(space)
+    await flushPromises()
+    expect(space.defaultPrevented).toBe(false)
     const input = `[data-test="folder-name-${String(folder.id)}"]`
 
     await wrapper.get(`[data-test="folder-select-${String(folder.id)}"]`).trigger('dblclick')

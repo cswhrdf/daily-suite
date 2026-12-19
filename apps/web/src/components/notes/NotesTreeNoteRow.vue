@@ -8,6 +8,7 @@ import NotesTreeInlineTitle from '@/components/notes/NotesTreeInlineTitle.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
 import type { NotesTreeMoveTarget } from '@/utils/notes'
+import { ariaKeyshortcuts, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = defineProps<{
   active: boolean
@@ -185,6 +186,7 @@ async function commitRename(value: string): Promise<void> {
         </template>
         <button
           v-else
+          :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.noteOpen, SHORTCUTS.rename)"
           class="notes-tree-select"
           :data-test="`note-select-${note.id}`"
           type="button"

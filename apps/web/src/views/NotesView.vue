@@ -18,9 +18,12 @@ import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppInlineError from '@/components/shared/AppInlineError.vue'
 import { useSafeExecute } from '@/composables/useInitialStates'
+import { useShortcut } from '@/composables/useShortcut'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
+import { useUiStore } from '@/stores/ui'
+import { ariaKeyshortcuts, modifierLabel, SHORTCUTS, shouldIgnoreShortcut } from '@/utils/shortcuts'
 
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
@@ -28,8 +31,10 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const store = useNotesStore()
+const uiStore = useUiStore()
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
+const browserRef = ref<InstanceType<typeof NotesBrowser> | null>(null)
 const browserOpen = ref(false)
 const isCreating = ref(false)
 const hasDraft = ref(false)
@@ -188,6 +193,13 @@ function startCreate(folderId: number | null = store.filters.folder): void {
   hasDraft.value = true
   resetBaseline()
 }
+
+useShortcut([SHORTCUTS.notesNew], (event) => {
+  if (shouldIgnoreShortcut(event)) {
+    return
+  }
+  startCreate()
+})
 
 async function selectNote(id: number): Promise<void> {
   isCreating.value = false
@@ -412,6 +424,12 @@ watch(
     openFromQuery()
   },
 )
+watch(
+  () => uiStore.notesSearchFocusToken,
+  () => {
+    browserRef.value?.focusSearch()
+  },
+)
 onMounted(() => {
   // 列表就绪后再定位深链，保证 store.byId 能命中刚加载的笔记。
   void loadInitial().then(() => {
@@ -425,6 +443,7 @@ onMounted(() => {
     <div class="notes-workspace">
       <notes-browser
         v-if="!smAndDown"
+        ref="browserRef"
         :creating="isCreating"
         :dirty="dirty"
         :draft-folder-id="draftFolderId"
@@ -524,6 +543,7 @@ onMounted(() => {
               />
             </v-btn-toggle>
             <v-btn
+              :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.saveNote)"
               :aria-label="t('notes.editor.save')"
               color="primary"
               data-test="note-save"
@@ -536,7 +556,7 @@ onMounted(() => {
             >
               <span class="notes-editor-save-label">{{ t('notes.editor.save') }}</span>
               <span aria-hidden="true" class="notes-editor-save-shortcut">
-                {{ t('notes.editor.shortcutSave') }}
+                {{ t('notes.editor.shortcutSave', { mod: modifierLabel() }) }}
               </span>
             </v-btn>
           </template>
@@ -667,6 +687,7 @@ onMounted(() => {
         <v-divider />
         <notes-browser
           v-if="browserOpen"
+          ref="browserRef"
           class="notes-browser-mobile"
           :creating="isCreating"
           :dirty="dirty"

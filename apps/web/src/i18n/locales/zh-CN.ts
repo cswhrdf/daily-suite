@@ -114,6 +114,7 @@ const zhCN = {
   },
   globalSearch: {
     open: '全局搜索',
+    shortcut: '{mod} + K',
     title: '搜索整个工作台',
     close: '关闭全局搜索',
     label: '搜索便签、待办与日程',
@@ -499,7 +500,7 @@ const zhCN = {
       createNote: '新建笔记',
       createFolder: '新建文件夹',
       count: '共 {count} 篇',
-      newNoteShortcut: 'Ctrl N',
+      newNoteShortcut: '{mod} + N',
       dragHint: '拖动笔记或文件夹可调整位置与顺序。',
       searchDragDisabled: '搜索时暂不排序，清除搜索后可拖拽。',
     },
@@ -520,7 +521,7 @@ const zhCN = {
     },
     list: {
       search: '搜索标题与正文',
-      searchShortcut: 'Ctrl K',
+      searchShortcut: '{mod} + K',
       emptyTitle: '还没有笔记',
       emptyDescription: '新建第一篇笔记，用 Markdown 记录完整内容。',
       filteredTitle: '没有匹配的笔记',
@@ -548,7 +549,7 @@ const zhCN = {
       shortcutEnter: 'Enter',
       shortcutF2: 'F2',
       shortcutSpace: 'Space',
-      shortcutCreateNote: 'Ctrl N',
+      shortcutCreateNote: '{mod} + N',
     },
     inlineTitle: {
       noteLabel: '重命名笔记：{title}',
@@ -601,7 +602,7 @@ const zhCN = {
         language: 'Markdown',
         position: '{line}:{col}',
       },
-      shortcutSave: 'Ctrl S',
+      shortcutSave: '{mod} + S',
       meta: 'Markdown · {lines} 行 · {chars} 字',
       save: '保存笔记',
       deleteTitle: '确认删除笔记？',

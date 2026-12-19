@@ -137,6 +137,48 @@ describe('i18n locale 映射', () => {
     expect(zhCN.notes.folders.cycleWarning).toContain('子文件夹')
   })
 
+  it('快捷键文案统一使用平台占位符且中英文键名一致', () => {
+    const zhShortcuts = [
+      zhCN.globalSearch.shortcut,
+      zhCN.notes.browser.newNoteShortcut,
+      zhCN.notes.list.searchShortcut,
+      zhCN.notes.contextMenu.shortcutCreateNote,
+      zhCN.notes.editor.shortcutSave,
+      zhCN.stickyNotes.quickAdd.shortcut,
+    ]
+    const enShortcuts = [
+      en.globalSearch.shortcut,
+      en.notes.browser.newNoteShortcut,
+      en.notes.list.searchShortcut,
+      en.notes.contextMenu.shortcutCreateNote,
+      en.notes.editor.shortcutSave,
+      en.stickyNotes.quickAdd.shortcut,
+    ]
+    expect(zhShortcuts).toEqual([
+      '{mod} + K',
+      '{mod} + N',
+      '{mod} + K',
+      '{mod} + N',
+      '{mod} + S',
+      '{mod} + Enter 保存',
+    ])
+    expect(enShortcuts).toEqual([
+      '{mod} + K',
+      '{mod} + N',
+      '{mod} + K',
+      '{mod} + N',
+      '{mod} + S',
+      '{mod} + Enter to save',
+    ])
+    for (const value of [...zhShortcuts, ...enShortcuts]) {
+      expect(value).toContain('{mod}')
+      expect(value).not.toMatch(/Ctrl|⌘/)
+    }
+    expect(zhCN.notes.contextMenu.shortcutEnter).toBe('Enter')
+    expect(zhCN.notes.contextMenu.shortcutSpace).toBe('Space')
+    expect(zhCN.notes.contextMenu.shortcutF2).toBe('F2')
+  })
+
   it('全局搜索分组文案在中英文中保持键名与语义一致', () => {
     // 便签走 memos，Markdown 笔记走 notes，两个键在两种语言里都必须存在且不串味。
     expect(Object.keys(en.globalSearch.groups)).toEqual(Object.keys(zhCN.globalSearch.groups))

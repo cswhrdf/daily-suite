@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import type { ToolbarCommand } from '@/components/notes/editorToolbar'
 import { createMarkdownEdit } from '@/components/notes/markdownCommands'
 import { createNoteCodeMirror, type NoteCodeMirrorView } from '@/components/notes/noteCodeMirror'
+import { modifierLabel } from '@/utils/shortcuts'
 
 const props = withDefaults(
   defineProps<{
@@ -126,7 +127,7 @@ defineExpose({ focus, getMarkdown, isReady, runCommand, setContent })
       <span aria-hidden="true" class="note-source-editor-status-sep">·</span>
       <span data-test="note-editor-position">{{ positionLabel }}</span>
       <span aria-hidden="true" class="note-source-editor-status-sep">·</span>
-      <span>{{ t('notes.editor.shortcutSave') }}</span>
+      <span>{{ t('notes.editor.shortcutSave', { mod: modifierLabel() }) }}</span>
     </div>
   </div>
 </template>

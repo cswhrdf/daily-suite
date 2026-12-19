@@ -117,14 +117,25 @@ function menuItemDisabled(testId: string): boolean {
 describe('NotesTreeNoteRow', () => {
   it('单击选中、双击与 F2 进入行内编辑，保存指示只在激活时出现', async () => {
     const { wrapper, note } = await mountRow({ active: true, dirty: true })
-    expect(wrapper.get(`[data-test="note-select-${String(note.id)}"]`).text()).toBe(note.title)
+    const selectButton = wrapper.get(`[data-test="note-select-${String(note.id)}"]`)
+    expect(selectButton.text()).toBe(note.title)
+    expect(selectButton.attributes('aria-keyshortcuts')).toBe('Enter F2')
     expect(wrapper.get('[data-test="note-saved-indicator"]').attributes('title')).toBe(
       '有未保存修改',
     )
     expect(wrapper.find(`[data-test="note-drag-${String(note.id)}"]`).exists()).toBe(true)
 
-    await wrapper.get(`[data-test="note-select-${String(note.id)}"]`).trigger('click')
+    await selectButton.trigger('click')
     expect(wrapper.emitted('select')).toEqual([[note.id]])
+
+    const enter = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      key: 'Enter',
+    })
+    selectButton.element.dispatchEvent(enter)
+    await flushPromises()
+    expect(enter.defaultPrevented).toBe(false)
 
     await wrapper.get(`[data-test="note-select-${String(note.id)}"]`).trigger('dblclick')
     expect(wrapper.find(`[data-test="note-title-${String(note.id)}"]`).exists()).toBe(true)

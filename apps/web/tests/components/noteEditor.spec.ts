@@ -109,7 +109,7 @@ describe('NoteSourceEditor', () => {
     const { wrapper } = await mountEditor()
     const status = wrapper.get('[data-test="note-editor-status"]')
     expect(status.text()).toContain('Markdown')
-    expect(status.text()).toContain('Ctrl S')
+    expect(status.text()).toContain('Ctrl + S')
     expect(wrapper.get('[data-test="note-editor-position"]').text()).toBe('1:1')
 
     noteCodeMirrorMockState.options?.onCursor?.(3, 7)

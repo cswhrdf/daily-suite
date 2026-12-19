@@ -11,6 +11,11 @@ export const useUiStore = defineStore('ui', () => {
   const stickyNoteDrawerOpen = ref(false)
   const stickyNoteIntent = ref<StickyNoteIntent | null>(null)
   const tagDrawerOpen = ref(false)
+  const notesSearchFocusToken = ref(0)
+
+  function requestNotesSearchFocus(): void {
+    notesSearchFocusToken.value += 1
+  }
 
   function openStickyNotes(intent?: StickyNoteIntent): void {
     stickyNoteIntent.value = intent === undefined ? null : { ...intent }
@@ -43,6 +48,8 @@ export const useUiStore = defineStore('ui', () => {
     stickyNoteDrawerOpen,
     stickyNoteIntent,
     tagDrawerOpen,
+    notesSearchFocusToken,
+    requestNotesSearchFocus,
     openStickyNotes,
     closeStickyNotes,
     clearStickyNoteIntent,

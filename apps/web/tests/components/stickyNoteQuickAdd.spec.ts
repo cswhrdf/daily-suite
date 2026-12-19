@@ -139,6 +139,9 @@ describe('StickyNoteQuickAdd', () => {
     const wrapper = mount(StickyNoteQuickAdd, {
       props: { tags: [...tagFixtures], saving: true },
     })
+    expect(
+      wrapper.get('[data-test="sticky-note-quick-submit"]').attributes('aria-keyshortcuts'),
+    ).toBe('Control+Enter Meta+Enter')
     const exposed = wrapper.vm as unknown as { submit: () => void; reset: () => void }
     exposed.submit()
     expect(wrapper.emitted('submit')).toBeUndefined()

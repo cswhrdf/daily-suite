@@ -84,6 +84,7 @@ defineExpose({ focus })
       :aria-invalid="showError"
       :aria-label="label"
       class="notes-inline-title-input"
+      data-shortcut-guard="inline-title"
       :data-test="testId"
       :disabled="saving"
       :placeholder="placeholder"

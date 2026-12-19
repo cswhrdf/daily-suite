@@ -5,7 +5,9 @@ import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import GlobalSearchDialog from '@/components/global/GlobalSearchDialog.vue'
+import { useShortcut } from '@/composables/useShortcut'
 import { useUiStore } from '@/stores/ui'
+import { ariaKeyshortcuts, modifierLabel, SHORTCUTS, shouldIgnoreShortcut } from '@/utils/shortcuts'
 
 const route = useRoute()
 const uiStore = useUiStore()
@@ -16,6 +18,17 @@ const searchOpen = ref(false)
 const pageTitle = computed(() => {
   const title = route.meta.title
   return typeof title === 'string' ? t(title) : ''
+})
+
+useShortcut([SHORTCUTS.globalSearch], (event) => {
+  if (shouldIgnoreShortcut(event) || searchOpen.value) {
+    return
+  }
+  if (route.name === 'notes' && document.querySelector('[data-test="notes-search"]') !== null) {
+    uiStore.requestNotesSearchFocus()
+    return
+  }
+  searchOpen.value = true
 })
 </script>
 
@@ -29,6 +42,7 @@ const pageTitle = computed(() => {
     </div>
     <v-spacer />
     <v-btn
+      :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.globalSearch)"
       :aria-label="t('globalSearch.open')"
       :icon="mdAndUp ? undefined : 'mdi-magnify'"
       :prepend-icon="mdAndUp ? 'mdi-magnify' : undefined"
@@ -36,6 +50,9 @@ const pageTitle = computed(() => {
       @click="searchOpen = true"
     >
       <span v-if="mdAndUp">{{ t('globalSearch.open') }}</span>
+      <span v-if="mdAndUp" aria-hidden="true" class="app-header-search-shortcut">
+        {{ t('globalSearch.shortcut', { mod: modifierLabel() }) }}
+      </span>
     </v-btn>
     <v-btn
       :aria-label="t('nav.stickyNotes')"
@@ -108,6 +125,19 @@ const pageTitle = computed(() => {
   color: rgb(var(--v-theme-on-surface-variant));
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.app-header-search-shortcut {
+  flex-shrink: 0;
+  padding: 0 var(--v-style-spacing-1);
+  margin-inline-start: var(--v-style-spacing-1);
+  font-family: monospace;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  color: rgb(var(--v-theme-on-surface-variant));
+  background: color-mix(in srgb, rgb(var(--v-theme-on-surface)) 8%, transparent);
+  border-radius: var(--v-style-radius-full);
 }
 
 .app-header-avatar {
