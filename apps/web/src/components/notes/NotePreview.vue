@@ -39,10 +39,10 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  'open-note': [id: number]
-  'open-shared-note': [id: number]
+  'open-note': [id: number, anchor?: string]
+  'open-shared-note': [id: number, anchor?: string]
   'open-shared-search': [username: string, title: string]
-  'ambiguous-title': [title: string, candidates: number[]]
+  'ambiguous-title': [title: string, candidates: number[], anchor?: string]
 }>()
 
 let nextDiagramId = 0
@@ -108,15 +108,25 @@ function hydrateStaticPlugins(root: HTMLElement): void {
     })
 }
 
+function readAnchor(anchorElement: Element): string | null {
+  const raw = anchorElement.getAttribute('data-note-anchor')
+  return raw === null || raw === '' ? null : raw
+}
+
 function onWikilinkClick(event: MouseEvent): void {
   const anchor = (event.target as Element).closest('a.note-wikilink')
   if (anchor === null) {
     return
   }
   event.preventDefault()
+  const noteAnchor = readAnchor(anchor)
   const sharedNoteId = anchor.getAttribute('data-shared-note-id')
   if (sharedNoteId !== null) {
-    emit('open-shared-note', Number(sharedNoteId))
+    if (noteAnchor === null) {
+      emit('open-shared-note', Number(sharedNoteId))
+    } else {
+      emit('open-shared-note', Number(sharedNoteId), noteAnchor)
+    }
     return
   }
   const sharedUsername = anchor.getAttribute('data-shared-username')
@@ -130,14 +140,20 @@ function onWikilinkClick(event: MouseEvent): void {
   }
   const noteId = anchor.getAttribute('data-note-id')
   if (noteId !== null) {
-    emit('open-note', Number(noteId))
+    if (noteAnchor === null) {
+      emit('open-note', Number(noteId))
+    } else {
+      emit('open-note', Number(noteId), noteAnchor)
+    }
     return
   }
-  emit(
-    'ambiguous-title',
-    attributeText(anchor.getAttribute('data-note-title')),
-    parseNoteIdList(anchor.getAttribute('data-note-ids')),
-  )
+  const title = attributeText(anchor.getAttribute('data-note-title'))
+  const ids = parseNoteIdList(anchor.getAttribute('data-note-ids'))
+  if (noteAnchor === null) {
+    emit('ambiguous-title', title, ids)
+  } else {
+    emit('ambiguous-title', title, ids, noteAnchor)
+  }
 }
 
 function prepareMermaidTargets(root: HTMLElement, revision: number): MermaidTarget[] {

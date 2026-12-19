@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
@@ -7,11 +7,17 @@ import { useDisplay } from 'vuetify'
 import type { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
 import type { Note, NoteDetail, NoteInput } from '@/api/notes'
+import InsertNoteLinkDialog from '@/components/notes/InsertNoteLinkDialog.vue'
 import NotePreview from '@/components/notes/NotePreview.vue'
 import NoteShareToggle from '@/components/notes/NoteShareToggle.vue'
 import NotesBrowser from '@/components/notes/NotesBrowser.vue'
 import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
-import { editorToolGroups, type ToolbarCommand } from '@/components/notes/editorToolbar'
+import {
+  editorToolGroups,
+  insertNoteLinkTool,
+  type ToolbarCommand,
+} from '@/components/notes/editorToolbar'
+import { createInsertEdit, type MarkdownSelection } from '@/components/notes/markdownCommands'
 import PluginConfigPanel from '@/components/plugins/PluginConfigPanel.vue'
 import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
@@ -36,6 +42,9 @@ const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
 const browserRef = ref<InstanceType<typeof NotesBrowser> | null>(null)
 const browserOpen = ref(false)
+const insertDialogOpen = ref(false)
+const insertSelection = ref<MarkdownSelection>({ from: 0, to: 0 })
+const insertInitialAlias = ref('')
 const isCreating = ref(false)
 const hasDraft = ref(false)
 const createRevision = ref(0)
@@ -110,10 +119,43 @@ const noteTitles = computed<string[]>(() => [
 const backlinksOpen = ref(false)
 const ambiguousTitle = ref('')
 const ambiguousCandidates = ref<number[]>([])
+const ambiguousAnchor = ref<string | null>(null)
 const ambiguousOpen = computed(() => ambiguousCandidates.value.length > 0)
 
 function runToolbarCommand(command: ToolbarCommand): void {
   editorRef.value?.runCommand(command)
+}
+
+interface NoteSourceEditorHandle {
+  applyEdit: (edit: ReturnType<typeof createInsertEdit>) => void
+  getSelection: () => MarkdownSelection
+  focus: () => void
+}
+
+function editorHandle(): NoteSourceEditorHandle | null {
+  return editorRef.value as unknown as NoteSourceEditorHandle | null
+}
+
+function openInsertNoteLink(): void {
+  const selection = editorHandle()?.getSelection() ?? { from: 0, to: 0 }
+  insertSelection.value = selection
+  const from = Math.min(selection.from, selection.to)
+  const to = Math.max(selection.from, selection.to)
+  insertInitialAlias.value = draftContent.value.slice(from, to).trim()
+  insertDialogOpen.value = true
+}
+
+function insertNoteLink(linkText: string): void {
+  editorHandle()?.applyEdit(createInsertEdit(insertSelection.value, linkText))
+  insertDialogOpen.value = false
+  editorHandle()?.focus()
+}
+
+function updateInsertDialogOpen(open: boolean): void {
+  insertDialogOpen.value = open
+  if (!open) {
+    editorRef.value?.focus()
+  }
 }
 
 function formSnapshot(): string {
@@ -201,6 +243,29 @@ useShortcut([SHORTCUTS.notesNew], (event) => {
   startCreate()
 })
 
+function routeAnchor(): string {
+  const raw = route.query['anchor']
+  const first = Array.isArray(raw) ? raw[0] : raw
+  return typeof first === 'string' ? first.trim() : ''
+}
+
+function scrollToRouteAnchor(): void {
+  const anchor = routeAnchor()
+  if (anchor === '') {
+    return
+  }
+  void nextTick(() => {
+    const preview = document.querySelector('[data-test="note-preview"]')
+    if (!(preview instanceof HTMLElement)) {
+      return
+    }
+    const heading = [...preview.querySelectorAll('h1, h2, h3, h4, h5, h6')].find(
+      (element) => element.textContent.trim() === anchor,
+    )
+    heading?.scrollIntoView({ block: 'start' })
+  })
+}
+
 async function selectNote(id: number): Promise<void> {
   isCreating.value = false
   hasDraft.value = false
@@ -209,6 +274,7 @@ async function selectNote(id: number): Promise<void> {
   const detail = await execute(() => store.fetchDetail(id))
   if (detail !== undefined) {
     applyDetail(detail)
+    scrollToRouteAnchor()
   }
 }
 
@@ -221,6 +287,7 @@ async function retryDetail(): Promise<void> {
   const detail = await execute(() => store.fetchDetail(id))
   if (detail !== undefined && !preserveDraft) {
     applyDetail(detail)
+    scrollToRouteAnchor()
   }
 }
 
@@ -239,13 +306,21 @@ function openFromQuery(): void {
 }
 
 /** 互链跳转：只替换 ?note= 深链，交由 watch 完成选中，不污染历史栈。 */
-function openNote(id: number): void {
-  void router.replace({ query: { note: String(id) } })
+function openNote(id: number, anchor?: string): void {
+  const query: Record<string, string> = { note: String(id) }
+  if (anchor !== undefined && anchor !== '') {
+    query['anchor'] = anchor
+  }
+  void router.replace({ query })
 }
 
 /** 跨用户互链跳转到共享详情。 */
-function openSharedNote(id: number): void {
-  void router.push({ name: 'notes-shared-detail', params: { id } })
+function openSharedNote(id: number, anchor?: string): void {
+  const query: Record<string, string> = {}
+  if (anchor !== undefined && anchor !== '') {
+    query['anchor'] = anchor
+  }
+  void router.push({ name: 'notes-shared-detail', params: { id }, query })
 }
 
 /** 跨用户互链歧义或未解析时跳到共享列表按作者与标题筛选。 */
@@ -253,15 +328,18 @@ function openSharedSearch(username: string, title: string): void {
   void router.push({ name: 'notes-shared', query: { author: username, title } })
 }
 
-function showAmbiguousCandidates(title: string, candidates: number[]): void {
+function showAmbiguousCandidates(title: string, candidates: number[], anchor?: string): void {
   ambiguousTitle.value = title
   ambiguousCandidates.value = candidates
+  ambiguousAnchor.value = anchor ?? null
 }
 
 function pickAmbiguousCandidate(id: number): void {
+  const anchor = ambiguousAnchor.value ?? undefined
   ambiguousCandidates.value = []
   ambiguousTitle.value = ''
-  openNote(id)
+  ambiguousAnchor.value = null
+  openNote(id, anchor)
 }
 
 function openBacklinkTarget(id: number): void {
@@ -422,6 +500,14 @@ watch(
   () => route.query['note'],
   () => {
     openFromQuery()
+  },
+)
+watch(
+  () => route.query['anchor'],
+  () => {
+    if (route.query['note'] !== undefined) {
+      scrollToRouteAnchor()
+    }
   },
 )
 watch(
@@ -587,6 +673,18 @@ onMounted(() => {
               @click="runToolbarCommand(tool.command)"
             />
           </v-btn-group>
+          <v-btn-group class="notes-editor-tool-group" rounded="lg" variant="text">
+            <v-btn
+              :aria-label="t(insertNoteLinkTool.label)"
+              :data-test="insertNoteLinkTool.testId"
+              :disabled="!editorReady"
+              :icon="insertNoteLinkTool.icon"
+              size="small"
+              :title="t(insertNoteLinkTool.label)"
+              variant="text"
+              @click="openInsertNoteLink"
+            />
+          </v-btn-group>
           <v-spacer />
           <span class="notes-editor-meta">{{
             t('notes.editor.meta', { lines: draftLines, chars: draftChars })
@@ -709,6 +807,13 @@ onMounted(() => {
         />
       </v-card>
     </v-dialog>
+
+    <insert-note-link-dialog
+      :initial-alias="insertInitialAlias"
+      :model-value="insertDialogOpen"
+      @insert="insertNoteLink"
+      @update:model-value="updateInsertDialogOpen"
+    />
 
     <v-dialog
       :fullscreen="smAndDown"

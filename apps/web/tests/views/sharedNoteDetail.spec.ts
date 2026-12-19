@@ -25,15 +25,18 @@ vi.mock('vuetify', async (importOriginal) => {
   return { ...actual, useDisplay: () => ({ smAndDown: display.smAndDown }) }
 })
 
-const navigation = vi.hoisted(() => ({
-  push: vi.fn(),
-  noteId: '11',
-}))
+const navigation = vi.hoisted(
+  (): { push: ReturnType<typeof vi.fn>; noteId: string; query: Record<string, string> } => ({
+    push: vi.fn(),
+    noteId: '11',
+    query: {},
+  }),
+)
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
   return {
     ...actual,
-    useRoute: () => ({ params: { id: navigation.noteId } }),
+    useRoute: () => ({ params: { id: navigation.noteId }, query: navigation.query }),
     useRouter: () => ({ push: navigation.push }),
   }
 })
@@ -118,6 +121,7 @@ async function mountView(meId: number | null = 1): Promise<Mounted> {
 beforeEach(() => {
   display.smAndDown = false
   navigation.noteId = '11'
+  navigation.query = {}
   navigation.push.mockReset()
   Object.values(mocks).forEach((mock) => mock.mockReset())
   mocks.getSharedIndex.mockResolvedValue([])
@@ -191,6 +195,12 @@ describe('SharedNoteDetailView', () => {
     preview.vm.$emit('open-note', 5)
     await flushPromises()
     expect(navigation.push).toHaveBeenCalledWith({ path: '/notes', query: { note: '5' } })
+    preview.vm.$emit('open-note', 5, '小节')
+    await flushPromises()
+    expect(navigation.push).toHaveBeenLastCalledWith({
+      path: '/notes',
+      query: { note: '5', anchor: '小节' },
+    })
     wrapper.unmount()
   })
 
@@ -231,6 +241,14 @@ describe('SharedNoteDetailView', () => {
     expect(navigation.push).toHaveBeenCalledWith({
       name: 'notes-shared-detail',
       params: { id: 9 },
+      query: {},
+    })
+    preview.vm.$emit('open-shared-note', 9, '小节')
+    await flushPromises()
+    expect(navigation.push).toHaveBeenLastCalledWith({
+      name: 'notes-shared-detail',
+      params: { id: 9 },
+      query: { anchor: '小节' },
     })
 
     preview.vm.$emit('open-shared-search', 'bob', '其他')
@@ -239,6 +257,27 @@ describe('SharedNoteDetailView', () => {
       name: 'notes-shared',
       query: { author: 'bob', title: '其他' },
     })
+    wrapper.unmount()
+  })
+
+  it('带锚点打开共享详情时滚动到匹配标题', async () => {
+    navigation.query = { anchor: '小节' }
+    mocks.getShared.mockResolvedValueOnce({ ...sharedDetail, content_md: '## 小节' })
+    const root = document.createElement('div')
+    root.dataset['test'] = 'note-preview'
+    const heading = document.createElement('h2')
+    heading.textContent = '小节'
+    root.append(heading)
+    document.body.append(root)
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoView,
+    })
+    const { wrapper } = await mountView(1)
+    await flushPromises()
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
     wrapper.unmount()
   })
 

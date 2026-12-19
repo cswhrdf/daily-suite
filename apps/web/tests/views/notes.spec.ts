@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
 import type { Note, NoteQuery } from '@/api/notes'
+import InsertNoteLinkDialog from '@/components/notes/InsertNoteLinkDialog.vue'
 import NotePreview from '@/components/notes/NotePreview.vue'
 import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
@@ -24,7 +25,13 @@ import {
   pluginConfigFixture,
   toNoteDetail,
 } from '../fixtures/entities'
-import { NoteSourceEditorStub, noteSourceEditorRunCommand } from '../fixtures/noteEditorStub'
+import {
+  NoteSourceEditorStub,
+  noteSourceEditorApplyEdit,
+  noteSourceEditorFocus,
+  noteSourceEditorGetSelection,
+  noteSourceEditorRunCommand,
+} from '../fixtures/noteEditorStub'
 import { NotePreviewStub } from '../fixtures/notePreviewStub'
 import { at, required } from '../utils/data'
 beforeEach(() => {
@@ -279,6 +286,9 @@ beforeEach(() => {
   Object.values(mocks).forEach((mock) => mock.mockReset())
   mocks.getSharedIndex.mockResolvedValue([])
   noteSourceEditorRunCommand.mockReset()
+  noteSourceEditorApplyEdit.mockReset()
+  noteSourceEditorFocus.mockReset()
+  noteSourceEditorGetSelection.mockReset().mockReturnValue({ from: 0, to: 0 })
   mocks.listPage.mockImplementation((query?: NoteQuery) => {
     const search = query?.search?.toLocaleLowerCase() ?? ''
     const notes = copyMarkdownNoteFixtures().filter(
@@ -351,7 +361,7 @@ describe('NotesView', () => {
     expect(document.querySelector('[data-test="note-menu-plugins-1"]')).not.toBeNull()
     expect(document.querySelector('[data-test="note-menu-delete-1"]')).not.toBeNull()
 
-    // 格式工具栏：历史组在最左，共四组胶囊。
+    // 格式工具栏：历史组在最左，共五组胶囊（末尾为插入笔记链接）。
     const formatBar = wrapper.get('.notes-editor-format-bar')
     expect(formatBar.attributes('role')).toBe('toolbar')
     expect(
@@ -363,6 +373,7 @@ describe('NotesView', () => {
       ['note-toolbar-bold', 'note-toolbar-italic', 'note-toolbar-heading'],
       ['note-toolbar-bulletList', 'note-toolbar-orderedList'],
       ['note-toolbar-blockquote', 'note-toolbar-codeBlock'],
+      ['note-toolbar-insert-note-link'],
     ])
 
     // 右侧低对比元信息跟随当前草稿。
@@ -378,6 +389,7 @@ describe('NotesView', () => {
       ),
       'note-toolbar-undo',
       'note-toolbar-redo',
+      'note-toolbar-insert-note-link',
       'note-view-edit',
       'note-view-preview',
       'note-view-split',
@@ -562,7 +574,9 @@ describe('NotesView', () => {
     await clickDocument('note-select-1')
     await flushPromises()
 
-    expect(wrapper.findAll('.notes-editor-format-bar [data-test^="note-toolbar-"]')).toHaveLength(9)
+    expect(wrapper.findAll('.notes-editor-format-bar [data-test^="note-toolbar-"]')).toHaveLength(
+      10,
+    )
     await wrapper.get('[data-test="note-view-split"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('.notes-editor-body-split-mobile').exists()).toBe(true)
@@ -1538,6 +1552,81 @@ describe('NotesView', () => {
     await vi.waitFor(() => {
       expect(router.currentRoute.value.name).toBe('notes-shared')
       expect(router.currentRoute.value.query).toMatchObject({ author: 'alice', title: '公开' })
+    })
+    wrapper.unmount()
+  })
+
+  it('工具栏插入笔记链接按钮打开对话框，并复用选区插入与焦点归还', async () => {
+    const notes = copyMarkdownNoteFixtures()
+    mocks.listPage.mockResolvedValueOnce(notes)
+    mocks.get.mockResolvedValueOnce(toNoteDetail(at(notes, 0)))
+    noteSourceEditorGetSelection.mockReturnValue({ from: 0, to: 0 })
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+
+    const button = wrapper.get('[data-test="note-toolbar-insert-note-link"]')
+    expect(button.attributes('aria-label')).toBe('插入笔记链接')
+    expect(button.attributes('title')).toBe('插入笔记链接')
+    expect(button.attributes('aria-keyshortcuts')).toBeUndefined()
+    await button.trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(InsertNoteLinkDialog).props('modelValue')).toBe(true)
+    expect(document.querySelector('[data-test="insert-link-dialog"]')).not.toBeNull()
+
+    document
+      .querySelector('[data-test="insert-link-item-own-1"]')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flushPromises()
+    expect(document.querySelector('[data-test="insert-link-preview-text"]')?.textContent).toBe(
+      '[[项目决策记录]]',
+    )
+    document.querySelector<HTMLButtonElement>('[data-test="insert-link-submit"]')?.click()
+    await flushPromises()
+
+    const inserted = '[[项目决策记录]]'
+    expect(noteSourceEditorApplyEdit).toHaveBeenCalledWith({
+      from: 0,
+      to: 0,
+      insert: inserted,
+      selection: { anchor: inserted.length, head: inserted.length },
+    })
+    expect(noteSourceEditorFocus).toHaveBeenCalled()
+    expect(wrapper.findComponent(InsertNoteLinkDialog).props('modelValue')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('带锚点的互链与歧义选择保留 anchor 并滚动到首个匹配标题', async () => {
+    const { wrapper, router } = await mountView('/notes?note=1')
+    await wrapper.get('[data-test="note-view-preview"]').trigger('click')
+    await flushPromises()
+    const previewElement = document.createElement('div')
+    previewElement.dataset['test'] = 'note-preview'
+    const otherHeading = document.createElement('h3')
+    otherHeading.textContent = '其它'
+    const targetHeading = document.createElement('h2')
+    targetHeading.textContent = '小节'
+    previewElement.append(otherHeading, targetHeading)
+    document.body.append(previewElement)
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoView,
+    })
+
+    wrapper.findComponent(NotePreview).vm.$emit('open-note', 1, '小节')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.query).toMatchObject({ note: '1', anchor: '小节' })
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+    })
+
+    wrapper.findComponent(NotePreview).vm.$emit('ambiguous-title', '项目决策记录', [1, 3], '小节')
+    await flushPromises()
+    await clickDocument('ambiguous-select-3')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.query).toMatchObject({ note: '3', anchor: '小节' })
+      expect(mocks.get).toHaveBeenLastCalledWith(3)
     })
     wrapper.unmount()
   })

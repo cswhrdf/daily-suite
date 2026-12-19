@@ -260,6 +260,47 @@ describe('NotePreview', () => {
     wrapper.unmount()
   })
 
+  it('带锚点的自己、共享与歧义链接点击时携带锚点，空锚点按无锚点处理', async () => {
+    const own = await mountPreview('[[目标#小节]]', [], new Map([['目标', [12]]]))
+    own
+      .get('a.note-wikilink')
+      .element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(own.emitted('open-note')).toEqual([[12, '小节']])
+    own.unmount()
+
+    const shared = await mountPreview(
+      '[[@alice/公开#小节]]',
+      [],
+      undefined,
+      new Map([['alice\u0000公开', [7]]]),
+    )
+    shared
+      .get('a.note-wikilink-remote')
+      .element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(shared.emitted('open-shared-note')).toEqual([[7, '小节']])
+    shared.unmount()
+
+    const ambiguous = await mountPreview('[[重名#小节]]', [], new Map([['重名', [3, 4]]]))
+    ambiguous
+      .get('a.note-wikilink-ambiguous')
+      .element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(ambiguous.emitted('ambiguous-title')).toEqual([['重名', [3, 4], '小节']])
+    ambiguous.unmount()
+
+    const emptyAnchor = await mountPreview('纯文本')
+    const preview = emptyAnchor.get('[data-test="note-preview"]').element
+    preview.innerHTML = '<a class="note-wikilink" data-note-id="5" data-note-anchor="">目标</a>'
+    preview
+      .querySelector('a.note-wikilink')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(emptyAnchor.emitted('open-note')).toEqual([[5]])
+    emptyAnchor.unmount()
+  })
+
   it('当前用户名的跨用户引用按自己的链接解析，并使用 selfIndex 中的主键', async () => {
     const wrapper = await mountPreview(
       '[[@alice/目标|别名]]',

@@ -3,7 +3,11 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { useI18n } from 'vue-i18n'
 
 import type { ToolbarCommand } from '@/components/notes/editorToolbar'
-import { createMarkdownEdit } from '@/components/notes/markdownCommands'
+import {
+  createMarkdownEdit,
+  type MarkdownEdit,
+  type MarkdownSelection,
+} from '@/components/notes/markdownCommands'
 import { createNoteCodeMirror, type NoteCodeMirrorView } from '@/components/notes/noteCodeMirror'
 import { modifierLabel } from '@/utils/shortcuts'
 
@@ -116,7 +120,15 @@ watch(
   },
 )
 
-defineExpose({ focus, getMarkdown, isReady, runCommand, setContent })
+function getSelection(): MarkdownSelection {
+  return editor.value?.getSelection() ?? { from: 0, to: 0 }
+}
+
+function applyEdit(edit: MarkdownEdit): void {
+  editor.value?.applyEdit(edit)
+}
+
+defineExpose({ focus, getMarkdown, getSelection, applyEdit, isReady, runCommand, setContent })
 </script>
 
 <template>

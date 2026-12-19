@@ -25,6 +25,7 @@ export type WikilinkResolver = WikilinkTitleResolver | WikilinkResolvers
 interface WikilinkMeta {
   username: string | null
   title: string
+  anchor: string | null
   label: string
 }
 
@@ -48,11 +49,20 @@ const wikilinkInlineRule: MarkdownInlineRule = (state, silent) => {
     token.meta = {
       username: parsed.username,
       title: parsed.title,
+      anchor: parsed.anchor,
       label: parsed.label,
     }
   }
   state.pos = close + 2
   return true
+}
+
+function anchorAttribute(meta: WikilinkMeta): string {
+  return meta.anchor === null ? '' : ` data-note-anchor="${escapeHtml(meta.anchor)}"`
+}
+
+function anchorQuery(meta: WikilinkMeta, prefix: string): string {
+  return meta.anchor === null ? '' : `${prefix}anchor=${encodeURIComponent(meta.anchor)}`
 }
 
 function renderRemoteWikilink(
@@ -63,16 +73,17 @@ function renderRemoteWikilink(
   const username = escapeHtml(usernameRaw)
   const title = escapeHtml(meta.title)
   const label = escapeHtml(meta.label)
+  const anchorAttr = anchorAttribute(meta)
   const ids = resolvers.resolveShared?.(usernameRaw, meta.title)
   if (ids === undefined || ids.length === 0) {
     return `<span class="note-wikilink note-wikilink-remote note-wikilink-broken" data-shared-username="${username}" data-note-title="${title}">${label}</span>`
   }
   if (ids.length > 1) {
-    return `<a class="note-wikilink note-wikilink-remote note-wikilink-ambiguous" data-shared-username="${username}" data-note-title="${title}" data-note-ids="${ids.join(',')}" tabindex="0">${label}</a>`
+    return `<a class="note-wikilink note-wikilink-remote note-wikilink-ambiguous" data-shared-username="${username}" data-note-title="${title}" data-note-ids="${ids.join(',')}"${anchorAttr} tabindex="0">${label}</a>`
   }
   const [id] = ids
   const idText = String(id)
-  return `<a class="note-wikilink note-wikilink-remote" href="/notes/shared/${idText}" data-shared-note-id="${idText}">${label}</a>`
+  return `<a class="note-wikilink note-wikilink-remote" href="/notes/shared/${idText}${anchorQuery(meta, '?')}" data-shared-note-id="${idText}"${anchorAttr}>${label}</a>`
 }
 
 function renderWikilink(
@@ -92,15 +103,16 @@ function renderWikilink(
       : (resolvers.resolveSelf ?? resolvers.resolveOwn)(meta.title)
   const title = escapeHtml(meta.title)
   const label = escapeHtml(meta.label)
+  const anchorAttr = anchorAttribute(meta)
   if (ids === undefined || ids.length === 0) {
     return `<span class="note-wikilink note-wikilink-broken" data-note-title="${title}">${label}</span>`
   }
   if (ids.length > 1) {
-    return `<a class="note-wikilink note-wikilink-ambiguous" data-note-title="${title}" data-note-ids="${ids.join(',')}" tabindex="0">${label}</a>`
+    return `<a class="note-wikilink note-wikilink-ambiguous" data-note-title="${title}" data-note-ids="${ids.join(',')}"${anchorAttr} tabindex="0">${label}</a>`
   }
   const [id] = ids
   const idText = String(id)
-  return `<a class="note-wikilink" href="/notes?note=${idText}" data-note-id="${idText}">${label}</a>`
+  return `<a class="note-wikilink" href="/notes?note=${idText}${anchorQuery(meta, '&')}" data-note-id="${idText}"${anchorAttr}>${label}</a>`
 }
 
 export function configureWikilinkMarkdown(

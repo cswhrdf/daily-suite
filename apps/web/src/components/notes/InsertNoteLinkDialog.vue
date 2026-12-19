@@ -1,0 +1,652 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useDisplay } from 'vuetify'
+
+import type { ApiError } from '@/api/errors'
+import { listShared, type SharedNote } from '@/api/notes'
+import AppEmptyState from '@/components/shared/AppEmptyState.vue'
+import AppInlineError from '@/components/shared/AppInlineError.vue'
+import { formatNoteLink, isValidNoteLinkTitle } from '@/components/notes/noteLinkSyntax'
+import { useNotesStore } from '@/stores/notes'
+
+const props = withDefaults(
+  defineProps<{
+    modelValue: boolean
+    initialAlias?: string
+  }>(),
+  { initialAlias: '' },
+)
+
+const emit = defineEmits<{
+  'update:modelValue': [open: boolean]
+  insert: [linkText: string]
+}>()
+
+const OWN_LIMIT = 20
+const SHARED_DEBOUNCE_MS = 300
+
+interface InsertLinkCandidate {
+  key: string
+  kind: 'own' | 'shared'
+  id: number
+  title: string
+  subtitle: string
+  username: string | null
+  duplicateCount: number
+}
+
+const { t } = useI18n()
+const { smAndDown } = useDisplay()
+const store = useNotesStore()
+const searchInput = ref<{ focus: () => void } | null>(null)
+const query = ref('')
+const selected = ref<InsertLinkCandidate | null>(null)
+const alias = ref('')
+const anchor = ref('')
+const sharedNotes = ref<SharedNote[]>([])
+const sharedLoading = ref(false)
+const sharedError = ref<ApiError | null>(null)
+const sharedHasMore = ref(false)
+const activeIndex = ref(-1)
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
+let requestSequence = 0
+
+const keyword = computed(() => query.value.trim())
+const canSearchShared = computed(() => Array.from(keyword.value).length >= 2)
+
+const matchedOwnNotes = computed(() => {
+  const term = keyword.value.toLocaleLowerCase()
+  return store.ordered
+    .filter((note) => isValidNoteLinkTitle(note.title))
+    .filter((note) => term === '' || note.title.toLocaleLowerCase().includes(term))
+})
+
+function ownDuplicateCount(title: string): number {
+  return store.ordered.filter((note) => note.title.trim() === title).length
+}
+
+const ownCandidates = computed<InsertLinkCandidate[]>(() =>
+  matchedOwnNotes.value.slice(0, OWN_LIMIT).map((note) => ({
+    key: `own-${String(note.id)}`,
+    kind: 'own',
+    id: note.id,
+    title: note.title.trim(),
+    subtitle: note.content_text.slice(0, 80),
+    username: null,
+    duplicateCount: ownDuplicateCount(note.title.trim()),
+  })),
+)
+
+const ownOverflow = computed(() => matchedOwnNotes.value.length > OWN_LIMIT)
+
+const sharedCandidates = computed<InsertLinkCandidate[]>(() =>
+  sharedNotes.value
+    .filter((note) => isValidNoteLinkTitle(note.title))
+    .map((note) => ({
+      key: `shared-${String(note.id)}`,
+      kind: 'shared',
+      id: note.id,
+      title: note.title.trim(),
+      subtitle: `@${note.author.username} · ${note.content_text.slice(0, 80)}`,
+      username: note.author.username,
+      duplicateCount: 0,
+    })),
+)
+
+const allCandidates = computed<InsertLinkCandidate[]>(() => [
+  ...ownCandidates.value,
+  ...sharedCandidates.value,
+])
+
+const cursorKey = computed(() => allCandidates.value[activeIndex.value]?.key ?? '')
+
+const selectedHidden = computed(
+  () =>
+    selected.value !== null &&
+    !allCandidates.value.some((candidate) => candidate.key === selected.value?.key),
+)
+
+const showEmptyState = computed(
+  () =>
+    canSearchShared.value &&
+    !sharedLoading.value &&
+    sharedError.value === null &&
+    ownCandidates.value.length === 0 &&
+    sharedCandidates.value.length === 0,
+)
+
+function formatSelectedLink(candidate: InsertLinkCandidate): string {
+  return formatNoteLink({
+    username: candidate.username,
+    title: candidate.title,
+    alias: alias.value,
+    anchor: anchor.value,
+  })
+}
+
+function focusSearchInput(): void {
+  void nextTick(() => {
+    searchInput.value?.focus()
+  })
+}
+
+function cancelPending(): void {
+  if (debounceTimer !== null) {
+    clearTimeout(debounceTimer)
+    debounceTimer = null
+  }
+  requestSequence += 1
+}
+
+async function loadShared(keywordValue: string, sequence: number): Promise<void> {
+  try {
+    const page = await listShared({ search: keywordValue, page: 1 })
+    if (sequence !== requestSequence) {
+      return
+    }
+    sharedNotes.value = page.results
+    sharedHasMore.value = page.next !== null
+    sharedError.value = null
+  } catch (error: unknown) {
+    if (sequence !== requestSequence) {
+      return
+    }
+    sharedError.value = error as ApiError
+    sharedNotes.value = []
+    sharedHasMore.value = false
+  } finally {
+    if (sequence === requestSequence) {
+      sharedLoading.value = false
+    }
+  }
+}
+
+function scheduleSharedSearch(): void {
+  cancelPending()
+  sharedError.value = null
+  const keywordValue = keyword.value
+  if (Array.from(keywordValue).length < 2) {
+    sharedNotes.value = []
+    sharedLoading.value = false
+    sharedHasMore.value = false
+    return
+  }
+  sharedLoading.value = true
+  const sequence = requestSequence
+  debounceTimer = setTimeout(() => {
+    debounceTimer = null
+    void loadShared(keywordValue, sequence)
+  }, SHARED_DEBOUNCE_MS)
+}
+
+function retryShared(): void {
+  cancelPending()
+  sharedLoading.value = true
+  void loadShared(keyword.value, requestSequence)
+}
+
+function resetState(): void {
+  cancelPending()
+  query.value = ''
+  selected.value = null
+  alias.value = ''
+  anchor.value = ''
+  sharedNotes.value = []
+  sharedLoading.value = false
+  sharedError.value = null
+  sharedHasMore.value = false
+  activeIndex.value = -1
+}
+
+watch(query, scheduleSharedSearch)
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (open) {
+      resetState()
+      alias.value = props.initialAlias.trim()
+      scheduleSharedSearch()
+      return
+    }
+    resetState()
+  },
+  { immediate: true },
+)
+onBeforeUnmount(cancelPending)
+
+function isSelected(candidate: InsertLinkCandidate): boolean {
+  return selected.value?.key === candidate.key
+}
+
+function isCurrentNote(candidate: InsertLinkCandidate): boolean {
+  return candidate.kind === 'own' && candidate.id === store.activeNoteId
+}
+
+function selectCandidate(candidate: InsertLinkCandidate): void {
+  selected.value = candidate
+}
+
+function clearSelection(): void {
+  selected.value = null
+}
+
+function chooseAndInsert(candidate: InsertLinkCandidate): void {
+  selected.value = candidate
+  insertSelected()
+}
+
+function moveCursor(delta: number): void {
+  const count = allCandidates.value.length
+  if (count === 0) {
+    return
+  }
+  activeIndex.value = (activeIndex.value + delta + count) % count
+}
+
+function selectActive(): void {
+  const candidate = allCandidates.value[activeIndex.value]
+  if (candidate !== undefined) {
+    selectCandidate(candidate)
+  }
+}
+
+function insertSelected(): void {
+  if (selected.value === null) {
+    return
+  }
+  emit('insert', formatSelectedLink(selected.value))
+  emit('update:modelValue', false)
+}
+
+function clearSearch(): void {
+  query.value = ''
+  focusSearchInput()
+}
+</script>
+
+<template>
+  <v-dialog
+    :fullscreen="smAndDown"
+    max-width="640"
+    :model-value="modelValue"
+    :rounded="smAndDown ? '0' : 'lg'"
+    scrollable
+    @after-enter="focusSearchInput"
+    @update:model-value="emit('update:modelValue', $event)"
+  >
+    <v-card
+      class="insert-link-dialog"
+      data-test="insert-link-dialog"
+      :rounded="smAndDown ? '0' : 'lg'"
+      @keydown.ctrl.enter.prevent="insertSelected"
+      @keydown.meta.enter.prevent="insertSelected"
+    >
+      <v-card-item class="insert-link-heading">
+        <template #prepend>
+          <v-icon aria-hidden="true" icon="mdi-note-link-outline" />
+        </template>
+        <v-card-title>
+          <h2 class="text-h6">{{ t('notes.editor.insertLink.title') }}</h2>
+        </v-card-title>
+        <template #append>
+          <v-btn
+            :aria-label="t('notes.editor.insertLink.close')"
+            icon="mdi-close"
+            variant="text"
+            @click="emit('update:modelValue', false)"
+          />
+        </template>
+      </v-card-item>
+      <v-divider />
+      <div class="insert-link-search">
+        <v-text-field
+          ref="searchInput"
+          v-model="query"
+          :aria-label="t('notes.editor.insertLink.searchLabel')"
+          clearable
+          color="secondary"
+          data-test="insert-link-search"
+          density="compact"
+          hide-details
+          :placeholder="t('notes.editor.insertLink.searchPlaceholder')"
+          prepend-inner-icon="mdi-magnify"
+          rounded="lg"
+          variant="outlined"
+          @keydown.down.prevent="moveCursor(1)"
+          @keydown.enter.prevent="selectActive"
+          @keydown.up.prevent="moveCursor(-1)"
+        />
+      </div>
+      <v-progress-linear
+        v-if="sharedLoading"
+        color="secondary"
+        data-test="insert-link-shared-loading"
+        height="2"
+        indeterminate
+      />
+      <div class="insert-link-content">
+        <app-empty-state
+          v-if="showEmptyState"
+          data-test="insert-link-empty"
+          :description="t('notes.editor.insertLink.emptyDescription', { query: keyword })"
+          icon="mdi-file-search-outline"
+          :title="t('notes.editor.insertLink.empty')"
+        >
+          <template #action>
+            <v-btn color="primary" variant="tonal" @click="clearSearch">
+              {{ t('notes.editor.insertLink.clearSearch') }}
+            </v-btn>
+          </template>
+        </app-empty-state>
+        <template v-else>
+          <section class="insert-link-section" data-test="insert-link-own-section">
+            <div class="insert-link-section-header">
+              <h3>{{ t('notes.editor.insertLink.ownSection') }}</h3>
+              <span>{{
+                t('notes.editor.insertLink.ownCount', { count: ownCandidates.length })
+              }}</span>
+            </div>
+            <p
+              v-if="ownCandidates.length === 0"
+              class="insert-link-hint"
+              data-test="insert-link-own-empty"
+            >
+              {{ t('notes.editor.insertLink.ownEmpty') }}
+            </p>
+            <v-list v-else bg-color="transparent" density="comfortable">
+              <v-list-item
+                v-for="candidate in ownCandidates"
+                :key="candidate.key"
+                :active="isSelected(candidate)"
+                :class="{ 'insert-link-cursor': candidate.key === cursorKey }"
+                :color="isSelected(candidate) ? 'primary' : undefined"
+                :data-test="`insert-link-item-own-${String(candidate.id)}`"
+                rounded="lg"
+                tabindex="0"
+                @click="selectCandidate(candidate)"
+                @dblclick="chooseAndInsert(candidate)"
+                @keydown.enter.prevent="selectCandidate(candidate)"
+                @keydown.space.prevent="selectCandidate(candidate)"
+              >
+                <v-list-item-title>{{ candidate.title }}</v-list-item-title>
+                <v-list-item-subtitle>{{ candidate.subtitle }}</v-list-item-subtitle>
+                <template #append>
+                  <v-chip
+                    v-if="isCurrentNote(candidate)"
+                    color="primary"
+                    size="x-small"
+                    variant="tonal"
+                  >
+                    {{ t('notes.editor.insertLink.currentBadge') }}
+                  </v-chip>
+                  <v-chip
+                    v-if="candidate.duplicateCount > 1"
+                    color="secondary"
+                    size="x-small"
+                    variant="tonal"
+                  >
+                    {{
+                      t('notes.editor.insertLink.duplicateBadge', {
+                        count: candidate.duplicateCount,
+                      })
+                    }}
+                  </v-chip>
+                </template>
+              </v-list-item>
+            </v-list>
+            <p v-if="ownOverflow" class="insert-link-hint" data-test="insert-link-own-limit">
+              {{ t('notes.editor.insertLink.limitHint', { count: OWN_LIMIT }) }}
+            </p>
+          </section>
+          <section class="insert-link-section" data-test="insert-link-shared-section">
+            <div class="insert-link-section-header">
+              <h3>{{ t('notes.editor.insertLink.sharedSection') }}</h3>
+              <span>
+                {{ t('notes.editor.insertLink.sharedCount', { count: sharedCandidates.length }) }}
+              </span>
+            </div>
+            <p v-if="!canSearchShared" class="insert-link-hint" data-test="insert-link-minimum">
+              {{ t('notes.editor.insertLink.minimum') }}
+            </p>
+            <p
+              v-else-if="sharedLoading"
+              class="insert-link-hint"
+              data-test="insert-link-shared-loading-hint"
+            >
+              {{ t('notes.editor.insertLink.loading') }}
+            </p>
+            <app-inline-error
+              v-else-if="sharedError !== null"
+              data-test="insert-link-shared-error"
+              density="compact"
+              :message="sharedError.message"
+              @retry="retryShared"
+            />
+            <p
+              v-else-if="sharedCandidates.length === 0"
+              class="insert-link-hint"
+              data-test="insert-link-shared-empty"
+            >
+              {{ t('notes.editor.insertLink.sharedEmpty') }}
+            </p>
+            <v-list v-else bg-color="transparent" density="comfortable">
+              <v-list-item
+                v-for="candidate in sharedCandidates"
+                :key="candidate.key"
+                :active="isSelected(candidate)"
+                :class="{ 'insert-link-cursor': candidate.key === cursorKey }"
+                :color="isSelected(candidate) ? 'primary' : undefined"
+                :data-test="`insert-link-item-shared-${String(candidate.id)}`"
+                rounded="lg"
+                tabindex="0"
+                @click="selectCandidate(candidate)"
+                @dblclick="chooseAndInsert(candidate)"
+                @keydown.enter.prevent="selectCandidate(candidate)"
+                @keydown.space.prevent="selectCandidate(candidate)"
+              >
+                <v-list-item-title>{{ candidate.title }}</v-list-item-title>
+                <v-list-item-subtitle>{{ candidate.subtitle }}</v-list-item-subtitle>
+              </v-list-item>
+            </v-list>
+            <p v-if="sharedHasMore" class="insert-link-hint" data-test="insert-link-shared-limit">
+              {{ t('notes.editor.insertLink.limitHint', { count: sharedNotes.length }) }}
+            </p>
+          </section>
+        </template>
+      </div>
+      <v-divider />
+      <div class="insert-link-footer">
+        <div class="insert-link-selected" data-test="insert-link-selected">
+          <span v-if="selected === null">{{ t('notes.editor.insertLink.selectedNone') }}</span>
+          <template v-else>
+            <span>{{ t('notes.editor.insertLink.selected', { title: selected.title }) }}</span>
+            <span v-if="selected.username !== null">@{{ selected.username }}</span>
+            <v-btn
+              :aria-label="t('notes.editor.insertLink.clearSelection')"
+              icon="mdi-close"
+              size="x-small"
+              variant="text"
+              @click="clearSelection"
+            />
+          </template>
+          <p v-if="selectedHidden" class="insert-link-hint" data-test="insert-link-hidden">
+            {{ t('notes.editor.insertLink.selectedHidden') }}
+          </p>
+        </div>
+        <p v-if="selected === null" class="insert-link-hint">
+          {{ t('notes.editor.insertLink.selectFirst') }}
+        </p>
+        <div class="insert-link-fields">
+          <v-text-field
+            v-model="alias"
+            data-test="insert-link-alias"
+            density="compact"
+            :disabled="selected === null"
+            hide-details
+            :label="t('notes.editor.insertLink.aliasLabel')"
+            :placeholder="t('notes.editor.insertLink.aliasHint')"
+            variant="outlined"
+            @keydown.enter.prevent="insertSelected"
+          />
+          <v-text-field
+            v-model="anchor"
+            data-test="insert-link-anchor"
+            density="compact"
+            :disabled="selected === null"
+            hide-details
+            :label="t('notes.editor.insertLink.anchorLabel')"
+            :placeholder="t('notes.editor.insertLink.anchorHint')"
+            variant="outlined"
+            @keydown.enter.prevent="insertSelected"
+          />
+        </div>
+        <div class="insert-link-advanced">
+          <v-switch
+            disabled
+            hide-details
+            :label="t('notes.editor.insertLink.embedLabel')"
+            :model-value="false"
+          />
+          <v-chip disabled size="small" variant="outlined">
+            {{ t('notes.editor.insertLink.pathLabel') }}
+          </v-chip>
+          <v-chip disabled size="small" variant="outlined">
+            {{ t('notes.editor.insertLink.blockLabel') }}
+          </v-chip>
+        </div>
+        <p class="insert-link-hint">{{ t('notes.editor.insertLink.embedSoon') }}</p>
+        <p class="insert-link-hint">{{ t('notes.editor.insertLink.futureHint') }}</p>
+        <div v-if="selected !== null" class="insert-link-preview" data-test="insert-link-preview">
+          <span>{{ t('notes.editor.insertLink.previewLabel') }}</span>
+          <code data-test="insert-link-preview-text">{{ formatSelectedLink(selected) }}</code>
+        </div>
+      </div>
+      <v-card-actions>
+        <v-spacer />
+        <v-btn variant="text" @click="emit('update:modelValue', false)">
+          {{ t('notes.editor.insertLink.cancel') }}
+        </v-btn>
+        <v-btn
+          color="primary"
+          data-test="insert-link-submit"
+          :disabled="selected === null"
+          variant="flat"
+          @click="insertSelected"
+        >
+          {{ t('notes.editor.insertLink.insert') }}
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+</template>
+
+<style scoped>
+.insert-link-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: min(86vh, 760px);
+}
+
+.insert-link-heading {
+  flex-shrink: 0;
+}
+
+.insert-link-search {
+  flex-shrink: 0;
+  padding: var(--v-style-spacing-3) var(--v-style-spacing-4) var(--v-style-spacing-2);
+}
+
+.insert-link-content {
+  flex: 1;
+  min-height: 0;
+  padding-inline: var(--v-style-spacing-4);
+  overflow-y: auto;
+}
+
+.insert-link-section {
+  margin-bottom: var(--v-style-spacing-3);
+}
+
+.insert-link-section-header {
+  display: flex;
+  gap: var(--v-style-spacing-2);
+  align-items: baseline;
+  justify-content: space-between;
+  margin-block: var(--v-style-spacing-2) var(--v-style-spacing-1);
+
+  h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: rgb(var(--v-theme-on-surface));
+  }
+
+  span {
+    font-size: 12px;
+    color: rgb(var(--v-theme-on-surface-variant));
+  }
+}
+
+.insert-link-hint {
+  margin: var(--v-style-spacing-1) 0;
+  font-size: 12px;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
+.insert-link-cursor {
+  background: rgb(var(--v-theme-surface-variant));
+}
+
+.insert-link-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--v-style-spacing-2);
+  padding: var(--v-style-spacing-3) var(--v-style-spacing-4);
+}
+
+.insert-link-selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  font-size: 13px;
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.insert-link-fields {
+  display: flex;
+  gap: var(--v-style-spacing-3);
+
+  > * {
+    flex: 1;
+  }
+}
+
+.insert-link-advanced {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+}
+
+.insert-link-preview {
+  display: flex;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  padding: var(--v-style-spacing-2) var(--v-style-spacing-3);
+  overflow: hidden;
+  font-size: 13px;
+  color: rgb(var(--v-theme-on-surface));
+  background: rgb(var(--v-theme-surface-variant));
+  border-radius: var(--v-style-radius-md);
+
+  code {
+    overflow: hidden;
+    font-family: monospace;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+</style>

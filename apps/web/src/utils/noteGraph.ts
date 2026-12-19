@@ -8,6 +8,7 @@ import type { Note } from '@/api/notes'
 export interface WikilinkMatch {
   username: string | null
   title: string
+  anchor: string | null
   label: string
 }
 
@@ -35,10 +36,11 @@ export function parseNoteIdList(raw: string | null): number[] {
 }
 
 /**
- * 解析 `[[...]]` 的内部原文，兼容自己的笔记与 `@用户名/标题` 跨用户引用。
+ * 解析 `[[...]]` 的内部原文，兼容自己的笔记、锚点与 `@用户名/标题` 跨用户引用。
  *
- * `|` 取最末一个分隔显示文本；`@` 仅允许出现在目标开头，按首个 `/` 拆分为
- * 用户名与标题（标题可继续包含 `/`）；用户名或标题为空时回退为普通标题。
+ * `|` 取最末一个分隔显示文本；`#` 取首个分隔锚点（锚点可继续包含 `#`）；
+ * `@` 仅允许出现在目标开头，按首个 `/` 拆分为用户名与标题（标题可继续包含 `/`）；
+ * 用户名或标题为空时回退为普通标题，锚点为空时省略。
  */
 export function parseWikilink(raw: string): WikilinkMatch | null {
   const trimmed = raw.trim()
@@ -46,10 +48,17 @@ export function parseWikilink(raw: string): WikilinkMatch | null {
     return null
   }
   const separator = trimmed.lastIndexOf('|')
-  const target = separator === -1 ? trimmed : trimmed.slice(0, separator).trim()
+  const targetWithAnchor = separator === -1 ? trimmed : trimmed.slice(0, separator).trim()
+  if (targetWithAnchor === '') {
+    return null
+  }
+  const hashIndex = targetWithAnchor.indexOf('#')
+  const target = hashIndex === -1 ? targetWithAnchor : targetWithAnchor.slice(0, hashIndex).trim()
+  const rawAnchor = hashIndex === -1 ? '' : targetWithAnchor.slice(hashIndex + 1).trim()
   if (target === '') {
     return null
   }
+  const anchor = rawAnchor === '' ? null : rawAnchor
   const rawLabel = separator === -1 ? '' : trimmed.slice(separator + 1).trim()
   if (target.startsWith('@')) {
     const slash = target.indexOf('/')
@@ -57,11 +66,11 @@ export function parseWikilink(raw: string): WikilinkMatch | null {
       const username = target.slice(1, slash).trim()
       const title = target.slice(slash + 1).trim()
       if (username !== '' && title !== '') {
-        return { username, title, label: rawLabel === '' ? title : rawLabel }
+        return { username, title, anchor, label: rawLabel === '' ? title : rawLabel }
       }
     }
   }
-  return { username: null, title: target, label: rawLabel === '' ? target : rawLabel }
+  return { username: null, title: target, anchor, label: rawLabel === '' ? target : rawLabel }
 }
 
 /** 按出现顺序提取正文中全部 wiki 链接；未闭合的 `[[` 直接结束扫描。 */

@@ -4,6 +4,11 @@ import { nextTick } from 'vue'
 
 import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
 import type { ToolbarCommand } from '@/components/notes/editorToolbar'
+import {
+  createInsertEdit,
+  type MarkdownEdit,
+  type MarkdownSelection,
+} from '@/components/notes/markdownCommands'
 
 import { noteCodeMirrorMockState, resetNoteCodeMirrorMock } from '../fixtures/noteCodeMirrorMock'
 
@@ -13,8 +18,10 @@ vi.mock('@/components/notes/noteCodeMirror', async () => {
 })
 
 interface EditorVm {
+  applyEdit: (edit: MarkdownEdit) => void
   focus: () => void
   getMarkdown: () => string
+  getSelection: () => MarkdownSelection
   isReady: boolean
   runCommand: (command: ToolbarCommand) => void
   setContent: (markdown: string) => void
@@ -102,6 +109,22 @@ describe('NoteSourceEditor', () => {
     expect(view?.runHistory).toHaveBeenNthCalledWith(1, 'undo')
     expect(view?.runHistory).toHaveBeenNthCalledWith(2, 'redo')
     expect(view?.focus).toHaveBeenCalledTimes(3)
+    wrapper.unmount()
+  })
+
+  it('暴露选区读取与通用编辑入口，插入链接替换选区并更新内容', async () => {
+    const { vm, wrapper } = await mountEditor('前文后文')
+    noteCodeMirrorMockState.selection = { from: 1, to: 2 }
+    expect(vm.getSelection()).toEqual({ from: 1, to: 2 })
+
+    vm.applyEdit(createInsertEdit({ from: 1, to: 2 }, '[[标题]]'))
+    expect(noteCodeMirrorMockState.view?.applyEdit).toHaveBeenCalledWith({
+      from: 1,
+      to: 2,
+      insert: '[[标题]]',
+      selection: { anchor: 7, head: 7 },
+    })
+    expect(wrapper.emitted('update:content')?.at(-1)).toEqual(['前[[标题]]后文'])
     wrapper.unmount()
   })
 

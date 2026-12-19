@@ -24,6 +24,19 @@ export interface ToolbarToolGroup {
   tools: readonly ToolbarTool[]
 }
 
+/** 独立于 Markdown 文本命令的「插入笔记链接」快捷栏按钮。 */
+export interface InsertNoteLinkTool {
+  icon: string
+  label: string
+  testId: string
+}
+
+export const insertNoteLinkTool: InsertNoteLinkTool = {
+  icon: 'mdi-note-link-outline',
+  label: 'notes.editor.insertLink.button',
+  testId: 'note-toolbar-insert-note-link',
+}
+
 /**
  * 格式工具栏的分组结构：每组渲染为独立胶囊底，组内与组间用留白区分语义。
  *

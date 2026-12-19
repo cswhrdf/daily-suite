@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
+  createInsertEdit,
   createMarkdownEdit,
   type MarkdownSelection,
   type MarkdownTextCommand,
@@ -83,6 +84,21 @@ describe('Markdown 文本命令', () => {
     expect(applyCommand('', { from: 0, to: 0 }, 'orderedList')).toEqual({
       content: '1. ',
       selection: { anchor: 3, head: 3 },
+    })
+  })
+
+  it('插入笔记链接时替换反向选区并把光标放在插入文本末尾', () => {
+    expect(createInsertEdit({ from: 5, to: 5 }, '[[标题]]')).toEqual({
+      from: 5,
+      to: 5,
+      insert: '[[标题]]',
+      selection: { anchor: 11, head: 11 },
+    })
+    expect(createInsertEdit({ from: 4, to: 1 }, '[[标题]]')).toEqual({
+      from: 1,
+      to: 4,
+      insert: '[[标题]]',
+      selection: { anchor: 7, head: 7 },
     })
   })
 })

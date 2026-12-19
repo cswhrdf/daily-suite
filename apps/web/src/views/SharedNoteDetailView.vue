@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
@@ -44,6 +44,29 @@ const showError = computed(
   () => detail.value === null && store.sharedDetailRequest.error !== null && !notFound.value,
 )
 
+function routeAnchor(): string {
+  const raw = route.query['anchor']
+  const first = Array.isArray(raw) ? raw[0] : raw
+  return typeof first === 'string' ? first.trim() : ''
+}
+
+function scrollToRouteAnchor(): void {
+  const anchor = routeAnchor()
+  if (anchor === '') {
+    return
+  }
+  void nextTick(() => {
+    const preview = document.querySelector('[data-test="note-preview"]')
+    if (!(preview instanceof HTMLElement)) {
+      return
+    }
+    const heading = [...preview.querySelectorAll('h1, h2, h3, h4, h5, h6')].find(
+      (element) => element.textContent.trim() === anchor,
+    )
+    heading?.scrollIntoView({ block: 'start' })
+  })
+}
+
 async function loadDetail(): Promise<void> {
   void store.fetchSharedIndex()
   void store.fetchNotes().catch(() => {
@@ -51,6 +74,7 @@ async function loadDetail(): Promise<void> {
   })
   try {
     await store.fetchSharedDetail(noteId.value)
+    scrollToRouteAnchor()
   } catch {
     // 错误由 sharedDetailRequest 承载，404 走已不再公开的空态，其余走错误态。
   }
@@ -68,12 +92,20 @@ function openMine(): void {
   void router.push({ path: '/notes', query: { note: String(noteId.value) } })
 }
 
-function openOwnNote(id: number): void {
-  void router.push({ path: '/notes', query: { note: String(id) } })
+function openOwnNote(id: number, anchor?: string): void {
+  const query: Record<string, string> = { note: String(id) }
+  if (anchor !== undefined && anchor !== '') {
+    query['anchor'] = anchor
+  }
+  void router.push({ path: '/notes', query })
 }
 
-function openSharedNote(id: number): void {
-  void router.push({ name: 'notes-shared-detail', params: { id } })
+function openSharedNote(id: number, anchor?: string): void {
+  const query: Record<string, string> = {}
+  if (anchor !== undefined && anchor !== '') {
+    query['anchor'] = anchor
+  }
+  void router.push({ name: 'notes-shared-detail', params: { id }, query })
 }
 
 function openSharedSearch(username: string, title: string): void {
@@ -104,6 +136,12 @@ watch(
     void loadDetail()
   },
   { immediate: true },
+)
+watch(
+  () => route.query['anchor'],
+  () => {
+    scrollToRouteAnchor()
+  },
 )
 </script>
 

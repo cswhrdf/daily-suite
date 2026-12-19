@@ -2,6 +2,9 @@ import { computed, defineComponent } from 'vue'
 import { vi } from 'vitest'
 
 export const noteSourceEditorRunCommand = vi.fn()
+export const noteSourceEditorGetSelection = vi.fn(() => ({ from: 0, to: 0 }))
+export const noteSourceEditorApplyEdit = vi.fn()
+export const noteSourceEditorFocus = vi.fn()
 
 export const NoteSourceEditorStub = defineComponent({
   name: 'NoteSourceEditor',
@@ -13,8 +16,10 @@ export const NoteSourceEditorStub = defineComponent({
   emits: ['save', 'update:content'],
   setup(props, { expose }) {
     expose({
-      focus: vi.fn(),
+      applyEdit: noteSourceEditorApplyEdit,
+      focus: noteSourceEditorFocus,
       getMarkdown: () => props.content,
+      getSelection: noteSourceEditorGetSelection,
       isReady: computed(() => !props.disabled),
       runCommand: noteSourceEditorRunCommand,
       setContent: vi.fn(),

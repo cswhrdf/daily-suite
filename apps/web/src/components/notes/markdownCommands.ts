@@ -83,6 +83,19 @@ function createLineEdit(
   }
 }
 
+/** 在选区（或光标处）插入指定文本，并将光标落在插入文本末尾。 */
+export function createInsertEdit(selection: MarkdownSelection, text: string): MarkdownEdit {
+  const from = Math.min(selection.from, selection.to)
+  const to = Math.max(selection.from, selection.to)
+  const cursor = from + text.length
+  return {
+    from,
+    to,
+    insert: text,
+    selection: { anchor: cursor, head: cursor },
+  }
+}
+
 /** 把工具栏格式命令转换成可撤销的单次 Markdown 文本变更。 */
 export function createMarkdownEdit(
   content: string,

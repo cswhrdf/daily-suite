@@ -61,6 +61,11 @@ daily-suite/
 
 - 本地 `MEDIA_ROOT` 卷 + nginx `X-Accel-Redirect`（`/protected-media/` 内联 alias）。
 
+### 笔记互链与后续语法候选
+
+- 当前 L1 已支持 `[[标题]]`、`[[标题|别名]]`、`[[标题#小节]]`、`[[@用户名/标题]]`（含别名/锚点组合）及快捷栏「插入笔记链接」选择器；解析底座在 `apps/backend/notes/services/wikilinks.py` 与 `apps/web/src/utils/noteGraph.ts`，预览渲染在 `apps/web/src/components/notes/extensions/wikilink.ts`，插入语法拼装在 `apps/web/src/components/notes/noteLinkSyntax.ts`。
+- 后续迭代候选（尚未实现，捷径入口以禁用占位呈现）：L2 嵌入 `![[标题]]`/`![[@用户名/标题]]`（自嵌入/循环嵌套深度上限 3）、L3 块引用 `[[标题^块]]`（需先定义 `^id` 块标记与高亮）、L4 路径 `[[文件夹/标题]]`（需公开文件夹路径只读接口与 `/` 标题兼容策略）。
+
 ### HTTPS
 
 - `SECURE_SSL_REDIRECT=true`（当前）。

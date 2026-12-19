@@ -180,6 +180,44 @@ describe('wiki 链接 Markdown 规则', () => {
     expect(selfIndex.querySelector('.note-wikilink-remote')).toBeNull()
   })
 
+  it('标题与跨用户引用支持锚点并写入 href、data-note-anchor 与歧义节点', () => {
+    const resolver: WikilinkResolver = {
+      resolveOwn: knownTitles,
+      resolveShared: (username, title) => {
+        if (username !== 'alice') {
+          return undefined
+        }
+        if (title === '目标') {
+          return [7]
+        }
+        if (title === '重名') {
+          return [8, 9]
+        }
+        return undefined
+      },
+    }
+    const own = parse(renderHtml('[[目标#小节|别名]]', resolver)).querySelector('a.note-wikilink')
+    expect(own?.getAttribute('href')).toBe('/notes?note=12&anchor=%E5%B0%8F%E8%8A%82')
+    expect(own?.getAttribute('data-note-anchor')).toBe('小节')
+    expect(own?.textContent).toBe('别名')
+
+    const ownAmbiguous = parse(renderHtml('[[歧义#小节]]', resolver)).querySelector(
+      'a.note-wikilink-ambiguous',
+    )
+    expect(ownAmbiguous?.getAttribute('data-note-anchor')).toBe('小节')
+
+    const remote = parse(renderHtml('[[@alice/目标#小节|别名]]', resolver)).querySelector(
+      'a.note-wikilink-remote',
+    )
+    expect(remote?.getAttribute('href')).toBe('/notes/shared/7?anchor=%E5%B0%8F%E8%8A%82')
+    expect(remote?.getAttribute('data-note-anchor')).toBe('小节')
+
+    const remoteAmbiguous = parse(renderHtml('[[@alice/重名#小节]]', resolver)).querySelector(
+      'a.note-wikilink-remote.note-wikilink-ambiguous',
+    )
+    expect(remoteAmbiguous?.getAttribute('data-note-anchor')).toBe('小节')
+  })
+
   it('未提供共享解析器时对象与函数解析器都把跨用户引用降级为失效', () => {
     const objectResolver = parse(renderHtml('[[@alice/公开]]', { resolveOwn: knownTitles }))
     expect(
