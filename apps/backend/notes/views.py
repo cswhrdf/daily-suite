@@ -41,6 +41,7 @@ from notes.serializers import (
     PluginConfigSerializer,
     SharedNoteCopySerializer,
     SharedNoteDetailSerializer,
+    SharedNoteIndexSerializer,
     SharedNoteListSerializer,
 )
 from notes.services.folder import validate_folder_parent
@@ -467,6 +468,13 @@ SHARED_COPY_DESCRIPTION = (
     "与 ``position``；标题追加「副本」后缀；可选 ``folder_id`` 必须是当前用户\n"
     "自己的文件夹。非公开笔记或不可见记录返回 404。"
 )
+SHARED_INDEX_DESCRIPTION = (
+    "共享标题只读索引。\n"
+    "\n"
+    "返回「非当前用户所有且对当前用户可见」的公开笔记精简条目\n"
+    "（``id`` / ``username`` / ``title``），供前端解析 ``[[@用户名/标题]]``\n"
+    "跨用户引用；不包含正文，不分页；作者自己的笔记不在结果内。"
+)
 
 
 @extend_schema_view(
@@ -501,9 +509,9 @@ class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
     http_method_names = ("get", "post", "head", "options")
 
     def get_queryset(self) -> QuerySet[Note]:
-        """按动作区分可见范围：列表不含自己，详情含自己，复制只允许公开笔记。"""
+        """按动作区分可见范围：列表与索引不含自己，详情含自己，复制只允许公开笔记。"""
         user = cast("User", self.request.user)
-        if self.action == "list":
+        if self.action in {"list", "index"}:
             return visible_shared_queryset(user)
         if self.action == "copy":
             return public_note_queryset()
@@ -511,10 +519,26 @@ class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
         return Note.objects.filter(Q(owner=user) | Q(pk__in=visible_ids))
 
     def get_serializer_class(self) -> type[BaseSerializer[Note]]:
-        """列表与详情使用不同字段集，写入动作复用详情序列化器供 schema 推导。"""
+        """列表、索引与详情使用不同字段集，写入动作复用详情序列化器供 schema 推导。"""
         if self.action == "list":
             return SharedNoteListSerializer
+        if self.action == "index":
+            return SharedNoteIndexSerializer
         return SharedNoteDetailSerializer
+
+    @extend_schema(
+        summary="列出共享标题索引",
+        description=SHARED_INDEX_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=SharedNoteIndexSerializer(many=True),
+            description="返回对当前用户可见的公开笔记精简索引数组。",
+        ),
+    )
+    @action(detail=False, methods=["get"], url_path="index", pagination_class=None)
+    def index(self, request: Request) -> Response:  # noqa: ARG002 - 保持 DRF 动作签名
+        """返回当前用户可见公开笔记的标题索引，供前端解析跨用户引用。"""
+        rows = self.get_queryset().order_by("pk")
+        return Response(self.get_serializer(rows, many=True).data)
 
     @extend_schema(
         summary="复制共享笔记为我的笔记",

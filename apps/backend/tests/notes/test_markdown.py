@@ -116,6 +116,15 @@ def test_extract_plain_text_parses_wikilinks_for_search() -> None:
     assert "后文" in text
 
 
+def test_extract_plain_text_parses_remote_wikilinks_for_search() -> None:
+    text = extract_plain_text("见 [[@alice/项目]] 与 [[@bob/标题|别名]]，以及 [[@/坏]]")
+
+    assert "alice 项目" in text
+    assert "bob 标题 别名" in text
+    assert "[[" not in text
+    assert "]]" not in text
+
+
 def test_extract_plain_text_keeps_malformed_or_unclosed_wikilinks() -> None:
     assert extract_plain_text("[[]][[a[b]][[|别名]]") == "[[]][[a[b]][[|别名]]"
     assert extract_plain_text("前文 [[未闭合") == "前文 [[未闭合"

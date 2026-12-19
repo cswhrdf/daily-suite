@@ -24,6 +24,8 @@ import nh3
 from markdown_it import MarkdownIt
 from mdit_py_plugins.dollarmath import dollarmath_plugin
 
+from notes.services.wikilinks import format_wikilink_plain_text
+
 if TYPE_CHECKING:
     from markdown_it.token import Token
 
@@ -121,28 +123,12 @@ def _extract_text_from_html(fragment: str) -> str:
     return " ".join(unescaped.split())
 
 
-def _format_wikilink(raw: str) -> str | None:
-    """把 ``[[...]]`` 内部原文转为搜索文本；语法不合法时返回 ``None``。"""
-    trimmed = raw.strip()
-    if trimmed == "" or any(char in trimmed for char in "[]\n"):
-        return None
-    separator = trimmed.rfind("|")
-    if separator == -1:
-        return trimmed
-    title = trimmed[:separator].strip()
-    if title == "":
-        return None
-    label = trimmed[separator + 1 :].strip()
-    if label in ("", title):
-        return title
-    return f"{title} {label}"
-
-
 def _extract_wikilink_text(text: str) -> str:
-    """把普通文本中的 ``[[标题]]`` / ``[[标题|别名]]`` 转换为可搜索文本。
+    """把普通文本中的 wiki 链接转换为可搜索文本。
 
-    只替换完整且合法的链接；未闭合或语法不合法片段原样保留，扫描规则与前端
-    ``extractWikilinks`` 保持一致。
+    支持 ``[[标题]]`` / ``[[标题|别名]]`` 与 ``[[@用户名/标题]]`` / 带别名的
+    跨用户写法；只替换完整且合法的链接，未闭合或语法不合法片段原样保留，扫描规则
+    与前端 ``extractWikilinks`` 保持一致。
     """
     parts: list[str] = []
     cursor = 0
@@ -156,7 +142,7 @@ def _extract_wikilink_text(text: str) -> str:
             parts.append(text[cursor:])
             break
         parts.append(text[cursor:open_index])
-        parsed = _format_wikilink(text[open_index + 2 : close_index])
+        parsed = format_wikilink_plain_text(text[open_index + 2 : close_index])
         if parsed is None:
             parts.append(text[open_index : close_index + 2])
         else:

@@ -9,6 +9,7 @@ type NoteSchema = components['schemas']['Note']
 type NoteDetailSchema = components['schemas']['NoteDetail']
 type SharedNoteListSchema = components['schemas']['SharedNoteList']
 type SharedNoteDetailSchema = components['schemas']['SharedNoteDetail']
+type SharedNoteIndexSchema = components['schemas']['SharedNoteIndex']
 
 /** 读接口始终返回所属文件夹；生成类型因序列化器允许缺省而标为可选，故在此收窄。 */
 type NoteReadFields = 'folder_id'
@@ -16,6 +17,8 @@ type NoteReadFields = 'folder_id'
 export type SharedNote = SharedNoteListSchema
 
 export type SharedNoteDetail = SharedNoteDetailSchema
+
+export type SharedNoteIndexEntry = SharedNoteIndexSchema
 
 export type SharedNoteCopyInput = components['schemas']['SharedNoteCopy']
 
@@ -199,6 +202,16 @@ export async function listShared(query: SharedNoteQuery = {}): Promise<SharedNot
 export async function listSharedNext(url: string): Promise<SharedNotePage> {
   try {
     const { data } = await http.get<SharedNotePage>(url)
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 读取对当前用户可见的公开笔记标题索引，供跨用户引用解析。 */
+export async function getSharedIndex(): Promise<SharedNoteIndexEntry[]> {
+  try {
+    const { data } = await http.get<SharedNoteIndexEntry[]>('/notes/shared/index/')
     return data
   } catch (error: unknown) {
     throw toApiError(error)

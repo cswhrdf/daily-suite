@@ -289,6 +289,19 @@ class SharedNoteDetailSerializer(serializers.ModelSerializer[Note]):
         return resolve_plugin_config(note.owner, note)
 
 
+class SharedNoteIndexSerializer(serializers.ModelSerializer[Note]):
+    """共享标题索引项：只暴露定位跨用户引用所需的主键、作者与标题。"""
+
+    username = serializers.CharField(source="owner.username", read_only=True)
+
+    class Meta:
+        """序列化器配置：所有字段只读，不包含正文。"""
+
+        model = Note
+        fields = ("id", "title", "username")
+        read_only_fields = ("id", "title", "username")
+
+
 class SharedNoteCopySerializer(serializers.Serializer[Any]):
     """复制共享笔记的请求体：可选目标文件夹，必须属于当前用户。"""
 

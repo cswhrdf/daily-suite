@@ -144,6 +144,35 @@ def test_shared_list_filters_by_author_title_and_search(
 
 
 @pytest.mark.django_db
+def test_shared_index_requires_authentication() -> None:
+    response = APIClient().get(reverse("shared-note-index"))
+
+    assert response.status_code == 401
+
+
+@pytest.mark.django_db
+def test_shared_index_returns_visible_public_titles_only(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    owner = create_owner()
+    direct = create_note(owner, title="直接公开", is_public=True)
+    public_folder = create_folder(owner, name="公开目录", is_public=True)
+    child = create_folder(owner, name="子目录", parent=public_folder)
+    inherited = create_note(owner, title="继承公开", folder=child)
+    create_note(owner, title="私有")
+    create_note(auth_user, title="自己的公开", is_public=True)
+
+    response = auth_client.get(reverse("shared-note-index"))
+
+    assert response.status_code == 200
+    assert response.json() == [
+        {"id": direct.pk, "title": "直接公开", "username": "alice"},
+        {"id": inherited.pk, "title": "继承公开", "username": "alice"},
+    ]
+
+
+@pytest.mark.django_db
 def test_shared_detail_uses_author_plugin_config_and_hides_private_fields(
     auth_client: APIClient,
     auth_user: User,

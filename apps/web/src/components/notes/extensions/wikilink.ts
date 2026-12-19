@@ -8,8 +8,22 @@ import {
 } from './markdownUtils'
 
 export type WikilinkTitleResolver = (title: string) => readonly number[] | undefined
+export type WikilinkSharedResolver = (
+  username: string,
+  title: string,
+) => readonly number[] | undefined
+
+export interface WikilinkResolvers {
+  resolveOwn: WikilinkTitleResolver
+  resolveShared?: WikilinkSharedResolver
+  resolveSelf?: WikilinkTitleResolver
+  currentUsername?: string
+}
+
+export type WikilinkResolver = WikilinkTitleResolver | WikilinkResolvers
 
 interface WikilinkMeta {
+  username: string | null
   title: string
   label: string
 }
@@ -31,20 +45,51 @@ const wikilinkInlineRule: MarkdownInlineRule = (state, silent) => {
   }
   if (!silent) {
     const token = state.push('wikilink', 'span', 0)
-    token.meta = { title: parsed.title, label: parsed.label }
+    token.meta = {
+      username: parsed.username,
+      title: parsed.title,
+      label: parsed.label,
+    }
   }
   state.pos = close + 2
   return true
 }
 
+function renderRemoteWikilink(
+  usernameRaw: string,
+  meta: WikilinkMeta,
+  resolvers: WikilinkResolvers,
+): string {
+  const username = escapeHtml(usernameRaw)
+  const title = escapeHtml(meta.title)
+  const label = escapeHtml(meta.label)
+  const ids = resolvers.resolveShared?.(usernameRaw, meta.title)
+  if (ids === undefined || ids.length === 0) {
+    return `<span class="note-wikilink note-wikilink-remote note-wikilink-broken" data-shared-username="${username}" data-note-title="${title}">${label}</span>`
+  }
+  if (ids.length > 1) {
+    return `<a class="note-wikilink note-wikilink-remote note-wikilink-ambiguous" data-shared-username="${username}" data-note-title="${title}" data-note-ids="${ids.join(',')}" tabindex="0">${label}</a>`
+  }
+  const [id] = ids
+  const idText = String(id)
+  return `<a class="note-wikilink note-wikilink-remote" href="/notes/shared/${idText}" data-shared-note-id="${idText}">${label}</a>`
+}
+
 function renderWikilink(
   tokens: Parameters<MarkdownRenderRule>[0],
   index: number,
-  resolver: WikilinkTitleResolver,
+  resolvers: WikilinkResolvers,
 ): string {
   const token = tokens[index]
   const meta = (token as { meta: WikilinkMeta }).meta
-  const ids = resolver(meta.title)
+  const username = meta.username
+  if (username !== null && username !== resolvers.currentUsername) {
+    return renderRemoteWikilink(username, meta, resolvers)
+  }
+  const ids =
+    username === null
+      ? resolvers.resolveOwn(meta.title)
+      : (resolvers.resolveSelf ?? resolvers.resolveOwn)(meta.title)
   const title = escapeHtml(meta.title)
   const label = escapeHtml(meta.label)
   if (ids === undefined || ids.length === 0) {
@@ -60,13 +105,16 @@ function renderWikilink(
 
 export function configureWikilinkMarkdown(
   markdownIt: MarkdownIt,
-  resolver: WikilinkTitleResolver,
+  resolver: WikilinkResolver,
 ): void {
   // 同一解析器重复配置时保持规则幂等，避免预览更新重复注册。
   if (configuredParsers.has(markdownIt)) {
     return
   }
   configuredParsers.add(markdownIt)
+  const resolvers: WikilinkResolvers =
+    typeof resolver === 'function' ? { resolveOwn: resolver } : resolver
   markdownIt.inline.ruler.before('linkify', 'wikilink', wikilinkInlineRule)
-  markdownIt.renderer.rules['wikilink'] = (tokens, index) => renderWikilink(tokens, index, resolver)
+  markdownIt.renderer.rules['wikilink'] = (tokens, index) =>
+    renderWikilink(tokens, index, resolvers)
 }

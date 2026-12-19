@@ -873,6 +873,29 @@ paths:
               schema:
                 $ref: '#/components/schemas/Note'
           description: 返回新建的自己的笔记。
+  /api/notes/shared/index/:
+    get:
+      operationId: notes_shared_index_retrieve
+      description: |-
+        共享标题只读索引。
+
+        返回「非当前用户所有且对当前用户可见」的公开笔记精简条目
+        （``id`` / ``username`` / ``title``），供前端解析 ``[[@用户名/标题]]``
+        跨用户引用；不包含正文，不分页；作者自己的笔记不在结果内。
+      summary: 列出共享标题索引
+      tags:
+      - notes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SharedNoteIndex'
+          description: 返回对当前用户可见的公开笔记精简索引数组。
   /api/plugin-configs/:
     get:
       operationId: plugin_configs_list
@@ -2832,6 +2855,24 @@ components:
       - resolved_plugins
       - title
       - updated_at
+    SharedNoteIndex:
+      type: object
+      description: 共享标题索引项：只暴露定位跨用户引用所需的主键、作者与标题。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+          title: 标题
+        username:
+          type: string
+          readOnly: true
+      required:
+      - id
+      - title
+      - username
     SharedNoteList:
       type: object
       description: 共享笔记列表项：轻量字段集合，不含正文源与作者的私有结构。

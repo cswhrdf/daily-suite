@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   listShared: vi.fn(),
   listSharedNext: vi.fn(),
   getShared: vi.fn(),
+  getSharedIndex: vi.fn(),
   copyShared: vi.fn(),
   listFolders: vi.fn(),
   createFolder: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('@/api/notes', () => ({
   listShared: mocks.listShared,
   listSharedNext: mocks.listSharedNext,
   getShared: mocks.getShared,
+  getSharedIndex: mocks.getSharedIndex,
   copyShared: mocks.copyShared,
 }))
 vi.mock('@/api/folders', () => ({
@@ -609,5 +611,23 @@ describe('notes store', () => {
 
     mocks.copyShared.mockRejectedValueOnce(apiError('复制失败'))
     await expect(store.copySharedNote(11)).rejects.toMatchObject({ message: '复制失败' })
+  })
+
+  it('跨用户共享索引按作者标题聚合，失败时保留已有索引', async () => {
+    const store = useNotesStore()
+    expect(store.sharedIndex.size).toBe(0)
+
+    mocks.getSharedIndex.mockResolvedValueOnce([
+      { id: 7, username: 'alice', title: ' 公开 ' },
+      { id: 8, username: 'alice', title: '公开' },
+      { id: 9, username: 'bob', title: '公开' },
+    ])
+    await expect(store.fetchSharedIndex()).resolves.toBeUndefined()
+    expect(store.sharedIndex.get('alice\u0000公开')).toEqual([7, 8])
+    expect(store.sharedIndex.get('bob\u0000公开')).toEqual([9])
+
+    mocks.getSharedIndex.mockRejectedValueOnce(apiError('索引失败'))
+    await expect(store.fetchSharedIndex()).resolves.toBeUndefined()
+    expect(store.sharedIndex.get('alice\u0000公开')).toEqual([7, 8])
   })
 })

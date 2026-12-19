@@ -6,6 +6,8 @@ import { configureMathMarkdown } from '@/components/notes/extensions/math'
 import { configureMermaidMarkdown } from '@/components/notes/extensions/mermaid'
 import {
   configureWikilinkMarkdown,
+  type WikilinkResolver,
+  type WikilinkSharedResolver,
   type WikilinkTitleResolver,
 } from '@/components/notes/extensions/wikilink'
 
@@ -31,7 +33,7 @@ const knownTitles: WikilinkTitleResolver = (title) => {
   return undefined
 }
 
-function renderHtml(content: string, resolver: WikilinkTitleResolver = knownTitles): string {
+function renderHtml(content: string, resolver: WikilinkResolver = knownTitles): string {
   const parser = createMarkdownParser((markdownIt) => {
     configureWikilinkMarkdown(markdownIt, resolver)
   })
@@ -110,6 +112,96 @@ describe('wiki 链接 Markdown 规则', () => {
       const document = parse(renderHtml(content))
       expect(document.querySelector('.note-wikilink')).toBeNull()
     }
+  })
+
+  it('跨用户引用按共享索引渲染唯一详情链接、歧义与失效', () => {
+    const shared: WikilinkSharedResolver = (username, title) => {
+      if (username === 'alice' && title === '公开') {
+        return [7]
+      }
+      if (username === 'alice' && title === '重名') {
+        return [8, 9]
+      }
+      if (username === 'empty' && title === '空') {
+        return []
+      }
+      return undefined
+    }
+    const resolver: WikilinkResolver = { resolveOwn: knownTitles, resolveShared: shared }
+
+    const unique = parse(renderHtml('[[@alice/公开|别名]]', resolver)).querySelector(
+      'a.note-wikilink-remote',
+    )
+    expect(unique?.getAttribute('href')).toBe('/notes/shared/7')
+    expect(unique?.getAttribute('data-shared-note-id')).toBe('7')
+    expect(unique?.textContent).toBe('别名')
+    expect(unique?.classList.contains('note-wikilink-ambiguous')).toBe(false)
+
+    const ambiguous = parse(renderHtml('[[@alice/重名|可选]]', resolver)).querySelector(
+      'a.note-wikilink-ambiguous',
+    )
+    expect(ambiguous?.getAttribute('data-shared-username')).toBe('alice')
+    expect(ambiguous?.getAttribute('data-note-title')).toBe('重名')
+    expect(ambiguous?.getAttribute('data-note-ids')).toBe('8,9')
+    expect(ambiguous?.getAttribute('tabindex')).toBe('0')
+    expect(ambiguous?.hasAttribute('href')).toBe(false)
+    expect(ambiguous?.hasAttribute('data-shared-note-id')).toBe(false)
+    expect(ambiguous?.textContent).toBe('可选')
+
+    const missing = parse(renderHtml('[[@alice/不存在]]', resolver))
+    const broken = missing.querySelector('span.note-wikilink-remote.note-wikilink-broken')
+    expect(broken?.getAttribute('data-shared-username')).toBe('alice')
+    expect(broken?.getAttribute('data-note-title')).toBe('不存在')
+    expect(broken?.textContent).toBe('不存在')
+    expect(missing.querySelector('a.note-wikilink')).toBeNull()
+
+    const empty = parse(renderHtml('[[@empty/空]]', resolver))
+    expect(empty.querySelector('span.note-wikilink-remote.note-wikilink-broken')).not.toBeNull()
+  })
+
+  it('当前用户名匹配时按自己的链接渲染并优先使用本人解析器', () => {
+    const fallback = parse(
+      renderHtml('[[@alice/目标|别名]]', { resolveOwn: knownTitles, currentUsername: 'alice' }),
+    )
+    const own = fallback.querySelector('a.note-wikilink')
+    expect(own?.getAttribute('href')).toBe('/notes?note=12')
+    expect(own?.getAttribute('data-note-id')).toBe('12')
+    expect(own?.classList.contains('note-wikilink-remote')).toBe(false)
+    expect(own?.textContent).toBe('别名')
+
+    const selfIndex = parse(
+      renderHtml('[[@alice/目标]]', {
+        resolveOwn: knownTitles,
+        resolveSelf: () => [99],
+        currentUsername: 'alice',
+      }),
+    )
+    expect(selfIndex.querySelector('a.note-wikilink')?.getAttribute('data-note-id')).toBe('99')
+    expect(selfIndex.querySelector('.note-wikilink-remote')).toBeNull()
+  })
+
+  it('未提供共享解析器时对象与函数解析器都把跨用户引用降级为失效', () => {
+    const objectResolver = parse(renderHtml('[[@alice/公开]]', { resolveOwn: knownTitles }))
+    expect(
+      objectResolver.querySelector('span.note-wikilink-remote.note-wikilink-broken'),
+    ).not.toBeNull()
+
+    const functionResolver = parse(renderHtml('[[@alice/公开]]', knownTitles))
+    expect(
+      functionResolver.querySelector('span.note-wikilink-remote.note-wikilink-broken'),
+    ).not.toBeNull()
+  })
+
+  it('转义跨用户引用中的用户名、标题与别名特殊字符', () => {
+    const resolver: WikilinkResolver = { resolveOwn: knownTitles, resolveShared: () => [1] }
+    const escaped = renderHtml('[[@a"b/<script>|x&y]]', resolver)
+    expect(escaped).not.toContain('<script>')
+    expect(parse(escaped).querySelector('a.note-wikilink-remote')?.textContent).toBe('x&y')
+
+    const broken = renderHtml('[[@a"b/<i>]]', { resolveOwn: knownTitles })
+    expect(broken).toContain('data-shared-username="a&quot;b"')
+    expect(broken).toContain('data-note-title="&lt;i&gt;"')
+    expect(parse(broken).querySelector('i')).toBeNull()
   })
 
   it('重复配置同一解析器时规则保持幂等', () => {

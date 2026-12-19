@@ -5,12 +5,14 @@ import {
   attributeText,
   backlinksOf,
   buildGraph,
+  buildSharedIndex,
   buildTitleIndex,
   extractWikilinks,
   hopsFrom,
   neighbors,
   parseNoteIdList,
   parseWikilink,
+  sharedIndexKey,
 } from '@/utils/noteGraph'
 
 import { copyMarkdownNoteFixtures } from '../fixtures/entities'
@@ -35,13 +37,46 @@ function note(id: number, folderId: number | null, title: string, content: strin
 
 describe('wiki 链接语法解析', () => {
   it('解析普通链接、别名与多竖线取最后并去除首尾空白', () => {
-    expect(parseWikilink('目标')).toEqual({ title: '目标', label: '目标' })
-    expect(parseWikilink('  目标  ')).toEqual({ title: '目标', label: '目标' })
-    expect(parseWikilink('目标|别名')).toEqual({ title: '目标', label: '别名' })
-    expect(parseWikilink(' 目标 | 别名 ')).toEqual({ title: '目标', label: '别名' })
-    expect(parseWikilink('a|b|c')).toEqual({ title: 'a|b', label: 'c' })
-    expect(parseWikilink('目标|')).toEqual({ title: '目标', label: '目标' })
-    expect(parseWikilink('目标|   ')).toEqual({ title: '目标', label: '目标' })
+    expect(parseWikilink('目标')).toEqual({ username: null, title: '目标', label: '目标' })
+    expect(parseWikilink('  目标  ')).toEqual({ username: null, title: '目标', label: '目标' })
+    expect(parseWikilink('目标|别名')).toEqual({ username: null, title: '目标', label: '别名' })
+    expect(parseWikilink(' 目标 | 别名 ')).toEqual({ username: null, title: '目标', label: '别名' })
+    expect(parseWikilink('a|b|c')).toEqual({ username: null, title: 'a|b', label: 'c' })
+    expect(parseWikilink('目标|')).toEqual({ username: null, title: '目标', label: '目标' })
+    expect(parseWikilink('目标|   ')).toEqual({ username: null, title: '目标', label: '目标' })
+  })
+
+  it('解析跨用户引用并支持标题内斜杠与非法目标回退', () => {
+    expect(parseWikilink('@alice/公开笔记')).toEqual({
+      username: 'alice',
+      title: '公开笔记',
+      label: '公开笔记',
+    })
+    expect(parseWikilink(' @alice / 子目录/标题 | 别名 ')).toEqual({
+      username: 'alice',
+      title: '子目录/标题',
+      label: '别名',
+    })
+    expect(parseWikilink('@alice/标题|')).toEqual({
+      username: 'alice',
+      title: '标题',
+      label: '标题',
+    })
+    expect(parseWikilink('@/标题')).toEqual({
+      username: null,
+      title: '@/标题',
+      label: '@/标题',
+    })
+    expect(parseWikilink('@alice/')).toEqual({
+      username: null,
+      title: '@alice/',
+      label: '@alice/',
+    })
+    expect(parseWikilink('@alice')).toEqual({
+      username: null,
+      title: '@alice',
+      label: '@alice',
+    })
   })
 
   it('空原文、非法字符与空标题返回 null', () => {
@@ -55,21 +90,52 @@ describe('wiki 链接语法解析', () => {
 
   it('按出现顺序提取链接，跳过非法片段并支持相邻链接', () => {
     expect(extractWikilinks('前 [[甲]] 与 [[乙|别名]] 后')).toEqual([
-      { title: '甲', label: '甲' },
-      { title: '乙', label: '别名' },
+      { username: null, title: '甲', label: '甲' },
+      { username: null, title: '乙', label: '别名' },
     ])
     expect(extractWikilinks('[[甲]][[乙]]')).toEqual([
-      { title: '甲', label: '甲' },
-      { title: '乙', label: '乙' },
+      { username: null, title: '甲', label: '甲' },
+      { username: null, title: '乙', label: '乙' },
     ])
-    expect(extractWikilinks('[[]] [[|b]] [[a]b]] [[甲]]')).toEqual([{ title: '甲', label: '甲' }])
+    expect(extractWikilinks('[[]] [[|b]] [[a]b]] [[甲]]')).toEqual([
+      { username: null, title: '甲', label: '甲' },
+    ])
+    expect(extractWikilinks('[[@alice/公开|别名]] 与 [[甲]]')).toEqual([
+      { username: 'alice', title: '公开', label: '别名' },
+      { username: null, title: '甲', label: '甲' },
+    ])
   })
 
   it('空内容、无链接与未闭合链接停止扫描', () => {
     expect(extractWikilinks('')).toEqual([])
     expect(extractWikilinks('没有链接')).toEqual([])
-    expect(extractWikilinks('[[甲]] [[乙')).toEqual([{ title: '甲', label: '甲' }])
+    expect(extractWikilinks('[[甲]] [[乙')).toEqual([{ username: null, title: '甲', label: '甲' }])
     expect(extractWikilinks('[[未闭合')).toEqual([])
+  })
+})
+
+describe('共享索引与跨用户图谱排除', () => {
+  it('按用户名与标题聚合共享索引并裁剪复合键空白', () => {
+    expect(sharedIndexKey(' alice ', ' 标题 ')).toBe('alice\u0000标题')
+    const index = buildSharedIndex([
+      { id: 1, username: ' alice ', title: ' 标题 ' },
+      { id: 2, username: 'alice', title: '标题' },
+      { id: 3, username: 'bob', title: '标题' },
+    ])
+    expect(index.get('alice\u0000标题')).toEqual([1, 2])
+    expect(index.get('bob\u0000标题')).toEqual([3])
+    expect(buildSharedIndex([]).size).toBe(0)
+  })
+
+  it('图谱与反向链接忽略跨用户引用，仅本地标题生效', () => {
+    const notes = [note(1, null, '甲', '[[@alice/乙]] [[乙]]'), note(2, null, '乙', '')]
+    expect(buildGraph(notes, { type: 'all' }).edges).toEqual([
+      { source: 1, target: 2, title: '乙' },
+    ])
+    expect(backlinksOf(notes, 2)).toEqual([notes[0]])
+    expect(backlinksOf([note(1, null, '甲', '[[@alice/乙]]'), note(2, null, '乙', '')], 2)).toEqual(
+      [],
+    )
   })
 })
 

@@ -4,6 +4,7 @@ import { epic, feature, label, layer, severity } from 'allure-js-commons'
 import { DESKTOP_VIEWPORT } from './support'
 
 const ME = { id: 1, username: 'alice' } as const
+const BOB = { id: 2, username: 'bob' } as const
 
 const SHARED_DIRECT = {
   id: 11,
@@ -57,9 +58,9 @@ const OWN_FOLDER = {
   updated_at: '2026-12-19T08:00:00Z',
 } as const
 
-async function mockMe(page: Page): Promise<void> {
+async function mockMe(page: Page, user: { id: number; username: string } = ME): Promise<void> {
   await page.route(/\/api\/auth\/me\/$/, async (route) => {
-    await route.fulfill({ json: ME })
+    await route.fulfill({ json: user })
   })
 }
 
@@ -199,6 +200,91 @@ test.describe('笔记公开分享', () => {
     await expect(page.locator('.v-snackbar')).toContainText('已复制为我的笔记“公开分享笔记 副本”')
     await page.locator('.v-snackbar').getByRole('button', { name: '打开', exact: true }).click()
     await expect(page).toHaveURL(/\/notes\?note=99$/)
+  })
+
+  test('B 查看 A 的公开正文时，[[@bob/标题]] 可按自己的笔记标题索引跳转', async ({ page }) => {
+    test.setTimeout(120_000)
+    const bobOwnPublic = {
+      ...OWN_NOTE,
+      id: 11,
+      title: '公开分享笔记',
+      content_md: '# bob 自己的公开笔记',
+      content_text: 'bob 自己的公开笔记',
+      is_public: true,
+    }
+    const bobOwnPublicDetail = {
+      ...bobOwnPublic,
+      resolved_plugins: { mermaid: false, math_katex: false, html_style: false },
+    }
+    const alicePublicDetail = {
+      id: 13,
+      title: '引用 bob 的笔记',
+      content_text: '引用 bob 的笔记',
+      author: { id: 1, username: 'alice' },
+      updated_at: '2026-12-19T10:00:00Z',
+      is_public: true,
+      content_md: '# 引用\n\n请查看 [[@bob/公开分享笔记]] 的正文。',
+      resolved_plugins: { mermaid: false, math_katex: false, html_style: false },
+    }
+    await mockMe(page, BOB)
+    await page.route(/\/api\/notes\/shared\//, async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (request.method() === 'GET' && url.pathname === '/api/notes/shared/index/') {
+        await route.fulfill({
+          json: [{ id: 13, title: '引用 bob 的笔记', username: 'alice' }],
+        })
+        return
+      }
+      if (request.method() === 'GET' && url.pathname === '/api/notes/shared/13/') {
+        await route.fulfill({ json: alicePublicDetail })
+        return
+      }
+      if (request.method() === 'GET' && url.pathname === '/api/notes/shared/11/') {
+        await route.fulfill({ json: { ...bobOwnPublicDetail, author: BOB } })
+        return
+      }
+      await route.fallback()
+    })
+    await page.route(/\/api\/notes\//, async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (request.method() === 'GET' && url.pathname === '/api/notes/') {
+        await route.fulfill({
+          json: { count: 1, next: null, previous: null, results: [bobOwnPublic] },
+        })
+        return
+      }
+      if (request.method() === 'GET' && url.pathname === '/api/notes/11/') {
+        await route.fulfill({ json: bobOwnPublicDetail })
+        return
+      }
+      await route.fallback()
+    })
+    await page.route(/\/api\/folders\//, async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      if (request.method() === 'GET' && url.pathname === '/api/folders/') {
+        await route.fulfill({ json: { count: 0, next: null, previous: null, results: [] } })
+        return
+      }
+      await route.fallback()
+    })
+
+    await page.goto('/notes/shared/13')
+    await page.waitForSelector('[data-test="shared-detail-title"]', { timeout: 60_000 })
+    await expect(page.locator('[data-test="shared-detail-title"]')).toHaveText('引用 bob 的笔记')
+    await expect(page.locator('[data-test="shared-detail-author"]')).toContainText('alice')
+
+    const selfLink = page.locator('a.note-wikilink[data-note-id="11"]')
+    await expect(selfLink).toHaveText('公开分享笔记')
+    await expect(selfLink).toHaveAttribute('href', '/notes?note=11')
+    await expect(selfLink).not.toHaveClass(/note-wikilink-remote/)
+
+    await selfLink.click()
+    await expect(page).toHaveURL(/\/notes\?note=11$/)
+    await page.waitForSelector('[data-test="note-select-11"]', { timeout: 60_000 })
+    await expect(page.locator('[data-test="note-select-11"]')).toContainText('公开分享笔记')
   })
 
   test('笔记头部与文件夹菜单可切换公开状态并回显，公开后可在共享列表浏览', async ({ page }) => {

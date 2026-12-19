@@ -32,6 +32,7 @@ vi.mock('@/api/notes', () => ({
   move: vi.fn(),
   remove: vi.fn(),
   getShared: vi.fn(),
+  getSharedIndex: vi.fn(),
   copyShared: vi.fn(),
 }))
 vi.mock('@/api/folders', () => ({
@@ -82,7 +83,7 @@ function pageOf(results: SharedNote[], next: string | null = null): SharedNotePa
   return { count: results.length, next, previous: null, results }
 }
 
-async function makeRouter(): Promise<Router> {
+async function makeRouter(path = '/notes/shared'): Promise<Router> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -94,7 +95,7 @@ async function makeRouter(): Promise<Router> {
       },
     ],
   })
-  await router.push('/notes/shared')
+  await router.push(path)
   await router.isReady()
   return router
 }
@@ -104,12 +105,12 @@ interface Mounted {
   router: Router
 }
 
-async function mountView(): Promise<Mounted> {
+async function mountView(path?: string): Promise<Mounted> {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
   auth.me = { id: 1, username: 'alice' }
-  const router = await makeRouter()
+  const router = await makeRouter(path)
   const wrapper = mount(SharedNotesView, {
     attachTo: document.body,
     global: { plugins: [pinia, router] },
@@ -166,6 +167,22 @@ describe('SharedNotesView', () => {
     expect(wrapper.get('[data-test="shared-note-12"]').text()).toContain('（无正文）')
     expect(wrapper.find('[data-test="shared-all-loaded"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="shared-load-more"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('从路由 query 预填作者、标题与关键字筛选', async () => {
+    mocks.listShared.mockResolvedValue(pageOf([sharedFirst]))
+    const { wrapper } = await mountView(
+      '/notes/shared?author=bob&title=%E9%A1%B9%E7%9B%AE&search=%E5%85%B3%E9%94%AE',
+    )
+    expect(mocks.listShared).toHaveBeenCalledWith({
+      search: '关键',
+      author: 'bob',
+      title: '项目',
+    })
+    expect(field(wrapper, 'shared-filter-search').props('modelValue')).toBe('关键')
+    expect(field(wrapper, 'shared-filter-author').props('modelValue')).toBe('bob')
+    expect(field(wrapper, 'shared-filter-title').props('modelValue')).toBe('项目')
     wrapper.unmount()
   })
 

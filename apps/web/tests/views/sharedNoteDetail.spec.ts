@@ -40,13 +40,16 @@ vi.mock('vue-router', async (importOriginal) => {
 
 const mocks = vi.hoisted(() => ({
   getShared: vi.fn(),
+  getSharedIndex: vi.fn(),
   copyShared: vi.fn(),
+  list: vi.fn(),
 }))
 
 vi.mock('@/api/notes', () => ({
   getShared: mocks.getShared,
+  getSharedIndex: mocks.getSharedIndex,
   copyShared: mocks.copyShared,
-  list: vi.fn(),
+  list: mocks.list,
   get: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
@@ -96,11 +99,11 @@ interface Mounted {
   wrapper: VueWrapper
 }
 
-async function mountView(meId = 1): Promise<Mounted> {
+async function mountView(meId: number | null = 1): Promise<Mounted> {
   const pinia = createPinia()
   setActivePinia(pinia)
   const auth = useAuthStore()
-  auth.me = { id: meId, username: meId === 1 ? 'alice' : 'bob' }
+  auth.me = meId === null ? null : { id: meId, username: meId === 1 ? 'alice' : 'bob' }
   const wrapper = mount(SharedNoteDetailView, {
     attachTo: document.body,
     global: {
@@ -117,6 +120,8 @@ beforeEach(() => {
   navigation.noteId = '11'
   navigation.push.mockReset()
   Object.values(mocks).forEach((mock) => mock.mockReset())
+  mocks.getSharedIndex.mockResolvedValue([])
+  mocks.list.mockResolvedValue([])
   useSnackbarState().dismiss()
 })
 
@@ -197,6 +202,53 @@ describe('SharedNoteDetailView', () => {
 
     await wrapper.get('[data-test="shared-detail-unavailable"] .v-btn').trigger('click')
     expect(navigation.push).toHaveBeenCalledWith({ name: 'notes-shared' })
+    wrapper.unmount()
+  })
+
+  it('共享详情中的跨用户引用按共享索引跳转详情或按作者标题筛选', async () => {
+    mocks.getShared.mockResolvedValueOnce(sharedDetail)
+    mocks.list.mockResolvedValueOnce([
+      { ...at(copyMarkdownNoteFixtures(), 0), id: 5, title: '自己的公开笔记' },
+    ])
+    mocks.getSharedIndex.mockResolvedValueOnce([
+      { id: 7, title: '其他', username: 'bob' },
+      { id: 8, title: '其他', username: 'bob' },
+      { id: 9, title: '唯一', username: 'carol' },
+    ])
+    const { wrapper } = await mountView(1)
+    await flushPromises()
+    const preview = wrapper.findComponent(NotePreviewStub)
+    expect(preview.props('currentUsername')).toBe('alice')
+    expect((preview.props('noteIndex') as Map<string, readonly number[]>).size).toBe(0)
+    const selfIndex = preview.props('selfIndex') as Map<string, readonly number[]>
+    expect(selfIndex.get('自己的公开笔记')).toEqual([5])
+    const sharedIndex = preview.props('sharedIndex') as Map<string, readonly number[]>
+    expect(sharedIndex.get('bob\u0000其他')).toEqual([7, 8])
+    expect(sharedIndex.get('carol\u0000唯一')).toEqual([9])
+
+    preview.vm.$emit('open-shared-note', 9)
+    await flushPromises()
+    expect(navigation.push).toHaveBeenCalledWith({
+      name: 'notes-shared-detail',
+      params: { id: 9 },
+    })
+
+    preview.vm.$emit('open-shared-search', 'bob', '其他')
+    await flushPromises()
+    expect(navigation.push).toHaveBeenCalledWith({
+      name: 'notes-shared',
+      query: { author: 'bob', title: '其他' },
+    })
+    wrapper.unmount()
+  })
+
+  it('当前用户信息缺失且自己的笔记加载失败时仍展示只读详情', async () => {
+    mocks.getShared.mockResolvedValueOnce(sharedDetail)
+    mocks.list.mockRejectedValueOnce(apiError('network', '自己的笔记加载失败'))
+    const { wrapper } = await mountView(null)
+    await flushPromises()
+    expect(wrapper.get('[data-test="shared-detail-title"]').text()).toBe('共享详情')
+    expect(wrapper.findComponent(NotePreviewStub).props('currentUsername')).toBe('')
     wrapper.unmount()
   })
 

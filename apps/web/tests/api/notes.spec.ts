@@ -6,6 +6,7 @@ import {
   create,
   get,
   getShared,
+  getSharedIndex,
   list,
   listNext,
   listPage,
@@ -168,6 +169,7 @@ describe('notes api', () => {
       kind: 'network',
     })
     await expect(getShared(1)).rejects.toMatchObject({ kind: 'network' })
+    await expect(getSharedIndex()).rejects.toMatchObject({ kind: 'network' })
     await expect(copyShared(1)).rejects.toMatchObject({ kind: 'network' })
   })
 
@@ -226,5 +228,16 @@ describe('notes api', () => {
     expect(mocks.get).toHaveBeenCalledWith('/notes/shared/9/')
     expect(mocks.post).toHaveBeenNthCalledWith(1, '/notes/shared/9/copy/', { folder_id: 3 })
     expect(mocks.post).toHaveBeenNthCalledWith(2, '/notes/shared/9/copy/', {})
+  })
+
+  it('读取共享标题索引端点', async () => {
+    const entries = [
+      { id: 9, title: '共享笔记', username: 'bob' },
+      { id: 10, title: '另一篇', username: 'alice' },
+    ]
+    mocks.get.mockResolvedValueOnce({ data: entries })
+
+    await expect(getSharedIndex()).resolves.toEqual(entries)
+    expect(mocks.get).toHaveBeenCalledWith('/notes/shared/index/')
   })
 })

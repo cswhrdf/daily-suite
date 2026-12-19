@@ -16,7 +16,7 @@ import {
   PLUGIN_KEY_MERMAID,
   sanitizeNoteHtml,
 } from '@/components/notes/extensions'
-import { attributeText, parseNoteIdList } from '@/utils/noteGraph'
+import { attributeText, parseNoteIdList, sharedIndexKey } from '@/utils/noteGraph'
 
 import 'katex/dist/katex.min.css'
 
@@ -24,13 +24,24 @@ const props = withDefaults(
   defineProps<{
     content: string
     noteIndex?: ReadonlyMap<string, readonly number[]>
+    sharedIndex?: ReadonlyMap<string, readonly number[]>
+    selfIndex?: ReadonlyMap<string, readonly number[]>
+    currentUsername?: string
     pluginKeys?: readonly string[]
   }>(),
-  { noteIndex: () => new Map<string, readonly number[]>(), pluginKeys: () => [] },
+  {
+    noteIndex: () => new Map<string, readonly number[]>(),
+    sharedIndex: () => new Map<string, readonly number[]>(),
+    selfIndex: () => new Map<string, readonly number[]>(),
+    currentUsername: '',
+    pluginKeys: () => [],
+  },
 )
 
 const emit = defineEmits<{
   'open-note': [id: number]
+  'open-shared-note': [id: number]
+  'open-shared-search': [username: string, title: string]
   'ambiguous-title': [title: string, candidates: number[]]
 }>()
 
@@ -53,7 +64,12 @@ const renderedHtml = computed(() => {
     html: enabled.has(PLUGIN_KEY_HTML_STYLE),
     linkify: true,
   })
-  configureWikilinkMarkdown(parser, (title) => props.noteIndex.get(title))
+  configureWikilinkMarkdown(parser, {
+    resolveOwn: (title) => props.noteIndex.get(title),
+    resolveShared: (username, title) => props.sharedIndex.get(sharedIndexKey(username, title)),
+    resolveSelf: (title) => props.selfIndex.get(title),
+    currentUsername: props.currentUsername,
+  })
   if (enabled.has(PLUGIN_KEY_MATH)) {
     configureMathMarkdown(parser)
   }
@@ -98,6 +114,20 @@ function onWikilinkClick(event: MouseEvent): void {
     return
   }
   event.preventDefault()
+  const sharedNoteId = anchor.getAttribute('data-shared-note-id')
+  if (sharedNoteId !== null) {
+    emit('open-shared-note', Number(sharedNoteId))
+    return
+  }
+  const sharedUsername = anchor.getAttribute('data-shared-username')
+  if (sharedUsername !== null) {
+    emit(
+      'open-shared-search',
+      sharedUsername,
+      attributeText(anchor.getAttribute('data-note-title')),
+    )
+    return
+  }
   const noteId = anchor.getAttribute('data-note-id')
   if (noteId !== null) {
     emit('open-note', Number(noteId))
@@ -262,6 +292,19 @@ onBeforeUnmount(() => {
 }
 
 .note-preview :deep(span.note-wikilink-broken) {
+  color: rgb(var(--v-theme-error));
+  border-bottom: 1px dashed currentcolor;
+}
+
+.note-preview :deep(a.note-wikilink.note-wikilink-remote) {
+  color: rgb(var(--v-theme-secondary));
+}
+
+.note-preview :deep(a.note-wikilink.note-wikilink-remote.note-wikilink-ambiguous) {
+  color: rgb(var(--v-theme-warning));
+}
+
+.note-preview :deep(span.note-wikilink.note-wikilink-remote.note-wikilink-broken) {
   color: rgb(var(--v-theme-error));
   border-bottom: 1px dashed currentcolor;
 }

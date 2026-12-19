@@ -18,6 +18,7 @@ import {
   create as createNote,
   get as getNote,
   getShared as getSharedNote,
+  getSharedIndex as getSharedIndexApi,
   list as listNotes,
   listShared as listSharedNotes,
   listSharedNext as listSharedNotesNext,
@@ -40,7 +41,7 @@ import {
   removeKeysFrom,
   upsertInto,
 } from '@/utils/normalize'
-import { backlinksOf, buildTitleIndex } from '@/utils/noteGraph'
+import { backlinksOf, buildSharedIndex, buildTitleIndex } from '@/utils/noteGraph'
 import { buildFolderTree, flattenFolderTree } from '@/utils/notes'
 
 const CREATE_NOTE_KEY = 'note:create'
@@ -83,6 +84,7 @@ export const useNotesStore = defineStore('notes', () => {
   const sharedDetail = ref<SharedNoteDetail | null>(null)
   const sharedDetailRequest = ref<RequestState<ApiError>>(createRequestState<ApiError>())
   const sharedLoadingMore = ref(false)
+  const sharedIndex = ref<ReadonlyMap<string, readonly number[]>>(new Map())
   let listSequence = 0
   let detailSequence = 0
   let sharedListSequence = 0
@@ -296,6 +298,14 @@ export const useNotesStore = defineStore('notes', () => {
     return note
   }
 
+  async function fetchSharedIndex(): Promise<void> {
+    try {
+      sharedIndex.value = buildSharedIndex(await getSharedIndexApi())
+    } catch {
+      // 跨用户索引只是增强信息：失败时保留已有索引，未解析的链接按失效样式降级。
+    }
+  }
+
   async function create(input: NoteInput): Promise<Note | undefined> {
     if (mutationPendingIds.value.has(CREATE_NOTE_KEY)) {
       return undefined
@@ -457,6 +467,7 @@ export const useNotesStore = defineStore('notes', () => {
     sharedDetail,
     sharedDetailRequest,
     sharedLoadingMore,
+    sharedIndex,
     ordered,
     visible,
     byId,
@@ -474,6 +485,7 @@ export const useNotesStore = defineStore('notes', () => {
     fetchSharedDetail,
     clearSharedDetail,
     copySharedNote,
+    fetchSharedIndex,
     create,
     update,
     moveNote: moveNoteEntry,

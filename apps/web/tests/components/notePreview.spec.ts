@@ -39,9 +39,30 @@ async function mountPreview(
   content: string,
   pluginKeys: readonly string[] = [],
   noteIndex?: ReadonlyMap<string, readonly number[]>,
+  sharedIndex?: ReadonlyMap<string, readonly number[]>,
+  currentUsername?: string,
+  selfIndex?: ReadonlyMap<string, readonly number[]>,
 ): Promise<ReturnType<typeof mount<typeof NotePreview>>> {
-  const props =
-    noteIndex === undefined ? { content, pluginKeys } : { content, pluginKeys, noteIndex }
+  const props: {
+    content: string
+    pluginKeys: readonly string[]
+    noteIndex?: ReadonlyMap<string, readonly number[]>
+    sharedIndex?: ReadonlyMap<string, readonly number[]>
+    currentUsername?: string
+    selfIndex?: ReadonlyMap<string, readonly number[]>
+  } = { content, pluginKeys }
+  if (noteIndex !== undefined) {
+    props.noteIndex = noteIndex
+  }
+  if (sharedIndex !== undefined) {
+    props.sharedIndex = sharedIndex
+  }
+  if (currentUsername !== undefined) {
+    props.currentUsername = currentUsername
+  }
+  if (selfIndex !== undefined) {
+    props.selfIndex = selfIndex
+  }
   const wrapper = mount(NotePreview, {
     attachTo: document.body,
     props,
@@ -195,6 +216,83 @@ describe('NotePreview', () => {
     await flushPromises()
     expect(wrapper.emitted('open-note')).toBeUndefined()
     expect(wrapper.emitted('ambiguous-title')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('共享索引唯一命中时渲染跨用户链接并触发 open-shared-note', async () => {
+    const wrapper = await mountPreview(
+      '[[@alice/公开|别名]]',
+      [],
+      undefined,
+      new Map([['alice\u0000公开', [7]]]),
+    )
+    const link = wrapper.get('a.note-wikilink-remote')
+    expect(link.attributes('data-shared-note-id')).toBe('7')
+    expect(link.attributes('href')).toBe('/notes/shared/7')
+    expect(link.text()).toBe('别名')
+
+    link.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('open-shared-note')).toEqual([[7]])
+    expect(wrapper.emitted('open-note')).toBeUndefined()
+    expect(wrapper.emitted('open-shared-search')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('共享索引歧义时点击跨用户引用触发 open-shared-search 携带作者与标题', async () => {
+    const wrapper = await mountPreview(
+      '[[@alice/重名]]',
+      [],
+      undefined,
+      new Map([['alice\u0000重名', [8, 9]]]),
+    )
+    const link = wrapper.get('a.note-wikilink-remote.note-wikilink-ambiguous')
+    expect(link.attributes('data-shared-username')).toBe('alice')
+    expect(link.attributes('data-note-title')).toBe('重名')
+    expect(link.attributes('data-note-ids')).toBe('8,9')
+    expect(link.attributes('href')).toBeUndefined()
+
+    link.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('open-shared-search')).toEqual([['alice', '重名']])
+    expect(wrapper.emitted('open-shared-note')).toBeUndefined()
+    expect(wrapper.emitted('ambiguous-title')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('当前用户名的跨用户引用按自己的链接解析，并使用 selfIndex 中的主键', async () => {
+    const wrapper = await mountPreview(
+      '[[@alice/目标|别名]]',
+      [],
+      new Map(),
+      undefined,
+      'alice',
+      new Map([['目标', [21]]]),
+    )
+    const own = wrapper.get('a.note-wikilink')
+    expect(own.classes()).not.toContain('note-wikilink-remote')
+    expect(own.attributes('href')).toBe('/notes?note=21')
+    expect(own.attributes('data-note-id')).toBe('21')
+    expect(own.text()).toBe('别名')
+
+    own.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('open-note')).toEqual([[21]])
+    expect(wrapper.find('.note-wikilink-remote').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('共享索引未命中时跨用户引用降级为失效样式且点击不触发事件', async () => {
+    const wrapper = await mountPreview('[[@alice/不存在]]', [], undefined, new Map())
+    const broken = wrapper.get('span.note-wikilink-remote.note-wikilink-broken')
+    expect(broken.text()).toBe('不存在')
+    expect(wrapper.find('a.note-wikilink').exists()).toBe(false)
+
+    broken.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('open-shared-note')).toBeUndefined()
+    expect(wrapper.emitted('open-shared-search')).toBeUndefined()
+    expect(wrapper.emitted('open-note')).toBeUndefined()
     wrapper.unmount()
   })
 

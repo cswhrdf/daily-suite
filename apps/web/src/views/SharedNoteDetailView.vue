@@ -45,6 +45,10 @@ const showError = computed(
 )
 
 async function loadDetail(): Promise<void> {
+  void store.fetchSharedIndex()
+  void store.fetchNotes().catch(() => {
+    // 自己的标题索引仅用于解析本人跨用户引用，加载失败时保持既有失效降级。
+  })
   try {
     await store.fetchSharedDetail(noteId.value)
   } catch {
@@ -66,6 +70,14 @@ function openMine(): void {
 
 function openOwnNote(id: number): void {
   void router.push({ path: '/notes', query: { note: String(id) } })
+}
+
+function openSharedNote(id: number): void {
+  void router.push({ name: 'notes-shared-detail', params: { id } })
+}
+
+function openSharedSearch(username: string, title: string): void {
+  void router.push({ name: 'notes-shared', query: { author: username, title } })
 }
 
 async function copyNote(): Promise<void> {
@@ -188,9 +200,14 @@ watch(
       <div class="shared-note-body">
         <note-preview
           :content="detail.content_md"
+          :current-username="auth.me?.username ?? ''"
           :note-index="noteIndex"
           :plugin-keys="enabledPluginKeysOf(detail.resolved_plugins)"
+          :self-index="store.titleIndex"
+          :shared-index="store.sharedIndex"
           @open-note="openOwnNote"
+          @open-shared-note="openSharedNote"
+          @open-shared-search="openSharedSearch"
         />
       </div>
     </v-sheet>

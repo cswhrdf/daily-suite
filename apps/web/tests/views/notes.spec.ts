@@ -12,6 +12,7 @@ import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import router from '@/router'
+import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 import NotesView from '@/views/NotesView.vue'
 
@@ -53,6 +54,7 @@ const mocks = vi.hoisted(() => ({
   listDefinitions: vi.fn(),
   listConfigs: vi.fn(),
   updateConfigs: vi.fn(),
+  getSharedIndex: vi.fn(),
 }))
 
 vi.mock('@/api/notes', () => ({
@@ -65,6 +67,7 @@ vi.mock('@/api/notes', () => ({
   listShared: vi.fn(),
   listSharedNext: vi.fn(),
   getShared: vi.fn(),
+  getSharedIndex: mocks.getSharedIndex,
   copyShared: vi.fn(),
 }))
 vi.mock('@/api/folders', () => ({
@@ -128,6 +131,12 @@ async function makeRouter(initialPath = '/notes'): Promise<Router> {
     routes: [
       { path: '/notes', component: { template: '<div />' } },
       { path: '/notes/graph', component: { template: '<div />' } },
+      { path: '/notes/shared', name: 'notes-shared', component: { template: '<div />' } },
+      {
+        path: '/notes/shared/:id',
+        name: 'notes-shared-detail',
+        component: { template: '<div />' },
+      },
     ],
   })
   await router.push(initialPath)
@@ -267,6 +276,7 @@ async function clickFolderAction(
 beforeEach(() => {
   display.smAndDown = false
   Object.values(mocks).forEach((mock) => mock.mockReset())
+  mocks.getSharedIndex.mockResolvedValue([])
   noteSourceEditorRunCommand.mockReset()
   mocks.listPage.mockImplementation((query?: NoteQuery) => {
     const search = query?.search?.toLocaleLowerCase() ?? ''
@@ -1429,6 +1439,41 @@ describe('NotesView', () => {
     await vi.waitFor(() => {
       expect(router.currentRoute.value.query['note']).toBe('1')
       expect(mocks.get).toHaveBeenLastCalledWith(1)
+    })
+    wrapper.unmount()
+  })
+
+  it('预览接收共享索引，跨用户引用跳转共享详情或按作者标题筛选', async () => {
+    mocks.getSharedIndex.mockResolvedValueOnce([
+      { id: 7, username: 'alice', title: '公开' },
+      { id: 8, username: 'alice', title: '公开' },
+      { id: 9, username: 'bob', title: '唯一' },
+    ])
+    const { wrapper, router, store } = await mountView()
+    expect(mocks.getSharedIndex).toHaveBeenCalled()
+    useAuthStore().me = { id: 2, username: 'bob' }
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="note-view-preview"]').trigger('click')
+    await flushPromises()
+
+    const preview = wrapper.findComponent(NotePreview)
+    expect(preview.props('currentUsername')).toBe('bob')
+    expect(preview.props('selfIndex')).toBe(store.titleIndex)
+    const sharedIndex = preview.props('sharedIndex') as Map<string, readonly number[]>
+    expect(sharedIndex.get('alice\u0000公开')).toEqual([7, 8])
+    expect(store.sharedIndex).toBe(sharedIndex)
+
+    preview.vm.$emit('open-shared-note', 9)
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe('notes-shared-detail')
+      expect(router.currentRoute.value.params['id']).toBe('9')
+    })
+
+    preview.vm.$emit('open-shared-search', 'alice', '公开')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe('notes-shared')
+      expect(router.currentRoute.value.query).toMatchObject({ author: 'alice', title: '公开' })
     })
     wrapper.unmount()
   })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 
 import type { ApiError } from '@/api/errors'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
@@ -13,12 +14,19 @@ import { useNotesStore } from '@/stores/notes'
 import { formatDateTime } from '@/utils/format'
 
 const { t } = useI18n()
+const route = useRoute()
 const auth = useAuthStore()
 const store = useNotesStore()
 const snackbar = useSnackbar()
-const search = ref('')
-const author = ref('')
-const filterTitle = ref('')
+
+function queryText(name: string): string {
+  const value = route.query[name]
+  return typeof value === 'string' ? value : ''
+}
+
+const search = ref(queryText('search'))
+const author = ref(queryText('author'))
+const filterTitle = ref(queryText('title'))
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
 const { error: initialError, loading: initialLoading } = useInitialStates(

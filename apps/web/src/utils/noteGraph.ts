@@ -1,9 +1,21 @@
 import type { Note } from '@/api/notes'
 
-/** 解析出的 wiki 链接：title 为目标标题，label 为显示文本（无别名时等于标题）。 */
+/**
+ * 解析出的 wiki 链接：``username`` 在跨用户引用（``@用户名/标题``）时为用户
+ * 名，自己的笔记链接为 ``null``；``title`` 是目标标题，``label`` 是显示文本
+ * （无别名时等于标题）。
+ */
 export interface WikilinkMatch {
+  username: string | null
   title: string
   label: string
+}
+
+/** 共享标题索引条目，与 ``GET /api/notes/shared/index/`` 的响应结构一致。 */
+export interface SharedIndexEntry {
+  id: number
+  username: string
+  title: string
 }
 
 /** 读取渲染层属性文本的兜底：空值返回空字符串。 */
@@ -22,22 +34,34 @@ export function parseNoteIdList(raw: string | null): number[] {
     .map((value) => Number(value.trim()))
 }
 
-/** 解析 `[[...]]` 的内部原文。 */
+/**
+ * 解析 `[[...]]` 的内部原文，兼容自己的笔记与 `@用户名/标题` 跨用户引用。
+ *
+ * `|` 取最末一个分隔显示文本；`@` 仅允许出现在目标开头，按首个 `/` 拆分为
+ * 用户名与标题（标题可继续包含 `/`）；用户名或标题为空时回退为普通标题。
+ */
 export function parseWikilink(raw: string): WikilinkMatch | null {
   const trimmed = raw.trim()
   if (trimmed === '' || trimmed.includes('[') || trimmed.includes(']') || trimmed.includes('\n')) {
     return null
   }
   const separator = trimmed.lastIndexOf('|')
-  if (separator === -1) {
-    return { title: trimmed, label: trimmed }
-  }
-  const title = trimmed.slice(0, separator).trim()
-  if (title === '') {
+  const target = separator === -1 ? trimmed : trimmed.slice(0, separator).trim()
+  if (target === '') {
     return null
   }
-  const label = trimmed.slice(separator + 1).trim()
-  return { title, label: label === '' ? title : label }
+  const rawLabel = separator === -1 ? '' : trimmed.slice(separator + 1).trim()
+  if (target.startsWith('@')) {
+    const slash = target.indexOf('/')
+    if (slash !== -1) {
+      const username = target.slice(1, slash).trim()
+      const title = target.slice(slash + 1).trim()
+      if (username !== '' && title !== '') {
+        return { username, title, label: rawLabel === '' ? title : rawLabel }
+      }
+    }
+  }
+  return { username: null, title: target, label: rawLabel === '' ? target : rawLabel }
 }
 
 /** 按出现顺序提取正文中全部 wiki 链接；未闭合的 `[[` 直接结束扫描。 */
@@ -77,6 +101,28 @@ export function buildTitleIndex(notes: readonly Note[]): Map<string, readonly nu
   return index
 }
 
+/** 跨用户链接与共享索引共用的复合键：用户名 + 空字符分隔 + 标题。 */
+export function sharedIndexKey(username: string, title: string): string {
+  return `${username.trim()}\u0000${title.trim()}`
+}
+
+/** `username + title` → 公开笔记主键列表；同作者同标题映射多个 ID，供歧义解析。 */
+export function buildSharedIndex(
+  entries: readonly SharedIndexEntry[],
+): Map<string, readonly number[]> {
+  const index = new Map<string, number[]>()
+  for (const entry of entries) {
+    const key = sharedIndexKey(entry.username, entry.title)
+    const existing = index.get(key)
+    if (existing === undefined) {
+      index.set(key, [entry.id])
+    } else {
+      existing.push(entry.id)
+    }
+  }
+  return index
+}
+
 export interface NoteGraphNode {
   id: number
   title: string
@@ -107,6 +153,9 @@ export function buildGraph(notes: readonly Note[], scope: NoteGraphScope): NoteG
   const seenEdges = new Set<string>()
   for (const note of notes) {
     for (const link of extractWikilinks(note.content_md)) {
+      if (link.username !== null) {
+        continue
+      }
       const ids = titleIndex.get(link.title)
       if (ids?.length !== 1) {
         continue
@@ -145,7 +194,9 @@ export function backlinksOf(notes: readonly Note[], targetId: number): Note[] {
   return notes.filter(
     (note) =>
       note.id !== targetId &&
-      extractWikilinks(note.content_md).some((link) => link.title === targetTitle),
+      extractWikilinks(note.content_md).some(
+        (link) => link.username === null && link.title === targetTitle,
+      ),
   )
 }
 

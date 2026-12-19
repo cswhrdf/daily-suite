@@ -19,12 +19,14 @@ import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppInlineError from '@/components/shared/AppInlineError.vue'
 import { useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
+import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
 const route = useRoute()
 const router = useRouter()
+const auth = useAuthStore()
 const store = useNotesStore()
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
@@ -171,7 +173,7 @@ function showFailure(error: unknown): void {
 }
 
 async function loadInitial(): Promise<void> {
-  await Promise.allSettled([store.fetchFolders(), store.fetchNotes()])
+  await Promise.allSettled([store.fetchFolders(), store.fetchNotes(), store.fetchSharedIndex()])
 }
 
 function startCreate(folderId: number | null = store.filters.folder): void {
@@ -227,6 +229,16 @@ function openFromQuery(): void {
 /** 互链跳转：只替换 ?note= 深链，交由 watch 完成选中，不污染历史栈。 */
 function openNote(id: number): void {
   void router.replace({ query: { note: String(id) } })
+}
+
+/** 跨用户互链跳转到共享详情。 */
+function openSharedNote(id: number): void {
+  void router.push({ name: 'notes-shared-detail', params: { id } })
+}
+
+/** 跨用户互链歧义或未解析时跳到共享列表按作者与标题筛选。 */
+function openSharedSearch(username: string, title: string): void {
+  void router.push({ name: 'notes-shared', query: { author: username, title } })
 }
 
 function showAmbiguousCandidates(title: string, candidates: number[]): void {
@@ -591,10 +603,15 @@ onMounted(() => {
                   v-if="viewMode !== 'edit'"
                   class="notes-preview-pane"
                   :content="draftContent"
+                  :current-username="auth.me?.username ?? ''"
                   :note-index="store.titleIndex"
                   :plugin-keys="enabledPluginKeys"
+                  :self-index="store.titleIndex"
+                  :shared-index="store.sharedIndex"
                   @ambiguous-title="showAmbiguousCandidates"
                   @open-note="openNote"
+                  @open-shared-note="openSharedNote"
+                  @open-shared-search="openSharedSearch"
                 />
               </div>
             </article>
