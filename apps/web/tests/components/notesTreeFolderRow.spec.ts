@@ -89,7 +89,7 @@ function menuItemDisabled(testId: string): boolean {
 }
 
 describe('NotesTreeFolderRow', () => {
-  it('右键菜单提供八项五组，并按项抛出对应事件', async () => {
+  it('右键菜单提供九项六组，并按项抛出对应事件', async () => {
     const { wrapper, folder } = await mountRow()
     await openMenu(wrapper)
 
@@ -102,10 +102,11 @@ describe('NotesTreeFolderRow', () => {
       `folder-menu-create-note-${id}`,
       `folder-menu-move-${id}`,
       `folder-menu-plugins-${id}`,
+      `folder-menu-share-${id}`,
       `folder-menu-export-${id}`,
       `folder-menu-delete-${id}`,
     ])
-    expect(document.querySelectorAll('.notes-tree-menu .v-divider')).toHaveLength(4)
+    expect(document.querySelectorAll('.notes-tree-menu .v-divider')).toHaveLength(5)
     expect(document.querySelector(`[data-test="folder-menu-delete-${id}"]`)?.className).toContain(
       'text-error',
     )
@@ -185,6 +186,47 @@ describe('NotesTreeFolderRow', () => {
     expect((wrapper.get(input).element as HTMLInputElement).value).toBe('失败名称')
     // 保存中 input 被禁用，失败后必须把焦点交还，方便直接重试。
     expect(document.activeElement).toBe(wrapper.get(input).element)
+    wrapper.unmount()
+  })
+
+  it('文件夹公开开关回显图标与菜单状态，切换成功后更新 store', async () => {
+    const { wrapper, folder } = await mountRow()
+    const id = String(folder.id)
+    expect(wrapper.find('.notes-tree-share-icon').exists()).toBe(false)
+    await openMenu(wrapper)
+    expect(document.querySelector(`[data-test="folder-menu-share-${id}"]`)?.textContent).toContain(
+      '设为公开',
+    )
+
+    await wrapper.setProps({ folder: { ...folder, is_public: true } })
+    expect(wrapper.find('.notes-tree-share-icon').exists()).toBe(true)
+    await openMenu(wrapper)
+    expect(document.querySelector(`[data-test="folder-menu-share-${id}"]`)?.textContent).toContain(
+      '设为仅自己',
+    )
+    mocks.updateFolder.mockResolvedValueOnce({ ...folder, is_public: false })
+    await clickDocument(`folder-menu-share-${id}`)
+    expect(mocks.updateFolder).toHaveBeenCalledWith(folder.id, { is_public: false })
+    wrapper.unmount()
+  })
+
+  it('文件夹公开开关失败时提示回滚，并在请求期间禁用菜单项', async () => {
+    const { wrapper, folder } = await mountRow()
+    const id = String(folder.id)
+    let rejectRequest: ((reason?: unknown) => void) | undefined
+    mocks.updateFolder.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectRequest = reject
+      }),
+    )
+    await openMenu(wrapper)
+    await clickDocument(`folder-menu-share-${id}`)
+    expect(mocks.updateFolder).toHaveBeenCalledWith(folder.id, { is_public: true })
+    await openMenu(wrapper)
+    expect(menuItemDisabled(`folder-menu-share-${id}`)).toBe(true)
+    rejectRequest?.(new Error('公开失败'))
+    await flushPromises()
+    expect(useSnackbarState().state.message).toContain('公开失败')
     wrapper.unmount()
   })
 

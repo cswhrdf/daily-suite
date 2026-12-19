@@ -27,6 +27,10 @@ vi.mock('@/api/notes', () => ({
   update: mocks.update,
   move: mocks.move,
   remove: mocks.remove,
+  listShared: vi.fn(),
+  listSharedNext: vi.fn(),
+  getShared: vi.fn(),
+  copyShared: vi.fn(),
 }))
 vi.mock('@/api/folders', () => ({
   list: mocks.listFolders,

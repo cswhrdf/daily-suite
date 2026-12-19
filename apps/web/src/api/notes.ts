@@ -7,9 +7,31 @@ import type { components, operations } from '@/api/schema'
 // 类型直接取自 OpenAPI 生成结果，避免手写 DTO 与后端契约漂移。
 type NoteSchema = components['schemas']['Note']
 type NoteDetailSchema = components['schemas']['NoteDetail']
+type SharedNoteListSchema = components['schemas']['SharedNoteList']
+type SharedNoteDetailSchema = components['schemas']['SharedNoteDetail']
 
 /** 读接口始终返回所属文件夹；生成类型因序列化器允许缺省而标为可选，故在此收窄。 */
 type NoteReadFields = 'folder_id'
+
+export type SharedNote = SharedNoteListSchema
+
+export type SharedNoteDetail = SharedNoteDetailSchema
+
+export type SharedNoteCopyInput = components['schemas']['SharedNoteCopy']
+
+export interface SharedNoteQuery {
+  search?: string
+  author?: string
+  title?: string
+  page?: number
+}
+
+export type SharedNotePage = Omit<
+  components['schemas']['PaginatedSharedNoteListList'],
+  'results'
+> & {
+  results: SharedNote[]
+}
 
 export type Note = Omit<NoteSchema, NoteReadFields> & Required<Pick<NoteSchema, NoteReadFields>>
 
@@ -18,9 +40,9 @@ export type NoteDetail = Omit<NoteDetailSchema, NoteReadFields | 'resolved_plugi
     readonly resolved_plugins: Record<string, boolean>
   }
 
-// 写请求只开放标题、Markdown 源与所属文件夹，纯文本索引由服务端生成。
+// 写请求只开放标题、Markdown 源、所属文件夹与公开状态，纯文本索引由服务端生成。
 export type NoteInput = Required<Pick<NoteSchema, 'title' | 'content_md'>> &
-  Partial<Pick<NoteSchema, 'folder_id'>>
+  Partial<Pick<NoteSchema, 'folder_id' | 'is_public'>>
 
 export type NotePatch = Partial<NoteInput>
 
@@ -142,6 +164,65 @@ export async function move(id: Note['id'], input: NoteMoveInput): Promise<Note[]
 export async function remove(id: Note['id']): Promise<void> {
   try {
     await http.delete(`/notes/${String(id)}/`)
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+function sharedQueryParams(query: SharedNoteQuery): Record<string, string | number | boolean> {
+  return compactParams({
+    search: normalizedText(query.search),
+    author: normalizedText(query.author),
+    title: normalizedText(query.title),
+    page: query.page,
+  })
+}
+
+function normalizedText(value: string | undefined): string | undefined {
+  const trimmed = value?.trim()
+  return trimmed === undefined || trimmed === '' ? undefined : trimmed
+}
+
+/** 读取一页共享笔记，支持按作者、标题与关键字筛选。 */
+export async function listShared(query: SharedNoteQuery = {}): Promise<SharedNotePage> {
+  try {
+    const { data } = await http.get<SharedNotePage>('/notes/shared/', {
+      params: sharedQueryParams(query),
+    })
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 跟随服务端返回的 next 游标读取下一页共享笔记。 */
+export async function listSharedNext(url: string): Promise<SharedNotePage> {
+  try {
+    const { data } = await http.get<SharedNotePage>(url)
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 读取共享笔记的只读详情。 */
+export async function getShared(id: SharedNote['id']): Promise<SharedNoteDetail> {
+  try {
+    const { data } = await http.get<SharedNoteDetail>(`/notes/shared/${String(id)}/`)
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 把公开笔记复制为当前用户自己的笔记。 */
+export async function copyShared(
+  id: SharedNote['id'],
+  input: SharedNoteCopyInput = {},
+): Promise<Note> {
+  try {
+    const { data } = await http.post<Note>(`/notes/shared/${String(id)}/copy/`, input)
+    return data
   } catch (error: unknown) {
     throw toApiError(error)
   }

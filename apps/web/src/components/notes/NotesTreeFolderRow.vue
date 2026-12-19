@@ -32,6 +32,7 @@ const snackbar = useSnackbar()
 const editing = ref(false)
 const menuOpen = ref(false)
 const renaming = ref(false)
+const togglingShare = ref(false)
 const editorRef = ref<InstanceType<typeof NotesTreeInlineTitle> | null>(null)
 
 const toggleLabel = computed(() =>
@@ -109,6 +110,19 @@ function requestExport(): void {
 function requestDelete(): void {
   closeMenu()
   emit('delete-folder', props.folder)
+}
+
+/** 切换文件夹自身的公开状态；失败的提示与回滚由 row 统一处理。 */
+async function toggleShare(): Promise<void> {
+  closeMenu()
+  togglingShare.value = true
+  try {
+    await store.updateFolder(props.folder.id, { is_public: !props.folder.is_public })
+  } catch (error: unknown) {
+    snackbar.rollback(t('notes.feedback.rollback', { message: (error as ApiError).message }))
+  } finally {
+    togglingShare.value = false
+  }
 }
 
 function moveTo(parentId: number | null): void {
@@ -210,6 +224,15 @@ async function commitRename(value: string): Promise<void> {
             size="19"
           />
           <span>{{ folder.name }}</span>
+          <v-icon
+            v-if="folder.is_public"
+            aria-hidden="true"
+            class="notes-tree-share-icon"
+            color="success"
+            icon="mdi-earth"
+            size="16"
+            :title="t('notes.sharing.toggle.folderPublicTitle', { name: folder.name })"
+          />
         </button>
         <div class="notes-tree-actions">
           <v-btn
@@ -317,6 +340,33 @@ async function commitRename(value: string): Promise<void> {
       />
       <v-divider />
       <v-list-item
+        :data-test="`folder-menu-share-${folder.id}`"
+        :disabled="togglingShare"
+        :prepend-icon="folder.is_public ? 'mdi-lock-outline' : 'mdi-earth'"
+        role="menuitem"
+        :title="
+          folder.is_public
+            ? t('notes.sharing.toggle.makePrivate')
+            : t('notes.sharing.toggle.makePublic')
+        "
+        @click="toggleShare"
+      >
+        <template #append>
+          <v-chip
+            :color="folder.is_public ? 'success' : 'on-surface-variant'"
+            size="x-small"
+            variant="tonal"
+          >
+            {{
+              folder.is_public
+                ? t('notes.sharing.toggle.public')
+                : t('notes.sharing.toggle.private')
+            }}
+          </v-chip>
+        </template>
+      </v-list-item>
+      <v-divider />
+      <v-list-item
         :data-test="`folder-menu-export-${folder.id}`"
         prepend-icon="mdi-folder-download-outline"
         role="menuitem"
@@ -404,6 +454,10 @@ async function commitRename(value: string): Promise<void> {
     outline: 2px solid rgb(var(--v-theme-primary));
     outline-offset: -2px;
   }
+}
+
+.notes-tree-share-icon {
+  flex-shrink: 0;
 }
 
 .notes-tree-actions {

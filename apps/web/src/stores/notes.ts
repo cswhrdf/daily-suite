@@ -14,9 +14,13 @@ import {
   type FolderPatch,
 } from '@/api/folders'
 import {
+  copyShared as copySharedNoteApi,
   create as createNote,
   get as getNote,
+  getShared as getSharedNote,
   list as listNotes,
+  listShared as listSharedNotes,
+  listSharedNext as listSharedNotesNext,
   move as moveNote,
   remove as removeNote,
   update as updateNote,
@@ -25,6 +29,8 @@ import {
   type NoteInput,
   type NoteMoveInput,
   type NotePatch,
+  type SharedNote,
+  type SharedNoteDetail,
 } from '@/api/notes'
 import { createRequestState, type RequestState } from '@/types/request'
 import {
@@ -43,6 +49,12 @@ const CREATE_FOLDER_KEY = 'folder:create'
 export interface NoteFilters {
   folder: number | null
   search: string
+}
+
+export interface SharedNoteFilters {
+  search: string
+  author: string
+  title: string
 }
 
 function entityKey(id: number): string {
@@ -65,8 +77,16 @@ export const useNotesStore = defineStore('notes', () => {
   const activeNoteId = ref<number | null>(null)
   const activeDetail = ref<NoteDetail | null>(null)
   const mutationPendingIds = ref(createMutationPendingIds())
+  const sharedNotes = ref<SharedNote[]>([])
+  const sharedNext = ref<string | null>(null)
+  const sharedRequest = ref<RequestState<ApiError>>(createRequestState<ApiError>())
+  const sharedDetail = ref<SharedNoteDetail | null>(null)
+  const sharedDetailRequest = ref<RequestState<ApiError>>(createRequestState<ApiError>())
+  const sharedLoadingMore = ref(false)
   let listSequence = 0
   let detailSequence = 0
+  let sharedListSequence = 0
+  let sharedDetailSequence = 0
 
   const ordered = computed<Note[]>(() =>
     ids.value
@@ -193,6 +213,87 @@ export const useNotesStore = defineStore('notes', () => {
     activeNoteId.value = null
     activeDetail.value = null
     detailRequest.value = createRequestState<ApiError>()
+  }
+
+  async function fetchSharedNotes(filters: SharedNoteFilters): Promise<void> {
+    const sequence = ++sharedListSequence
+    sharedRequest.value.status =
+      sharedRequest.value.lastLoadedAt === null ? 'loading' : 'refreshing'
+    sharedRequest.value.error = null
+    try {
+      const page = await listSharedNotes({
+        search: filters.search,
+        author: filters.author,
+        title: filters.title,
+      })
+      if (sequence !== sharedListSequence) {
+        return
+      }
+      sharedNotes.value = [...page.results]
+      sharedNext.value = page.next ?? null
+      sharedRequest.value.status = 'success'
+      sharedRequest.value.lastLoadedAt = Date.now()
+    } catch (error: unknown) {
+      if (sequence !== sharedListSequence) {
+        return
+      }
+      const apiError = error as ApiError
+      sharedRequest.value.status = 'error'
+      sharedRequest.value.error = apiError
+      throw apiError
+    }
+  }
+
+  async function loadMoreShared(): Promise<void> {
+    const next = sharedNext.value
+    if (next === null || sharedLoadingMore.value) {
+      return
+    }
+    sharedLoadingMore.value = true
+    try {
+      const page = await listSharedNotesNext(next)
+      sharedNotes.value = [...sharedNotes.value, ...page.results]
+      sharedNext.value = page.next ?? null
+    } finally {
+      sharedLoadingMore.value = false
+    }
+  }
+
+  async function fetchSharedDetail(id: SharedNote['id']): Promise<SharedNoteDetail | undefined> {
+    const sequence = ++sharedDetailSequence
+    sharedDetail.value = null
+    sharedDetailRequest.value.status = 'loading'
+    sharedDetailRequest.value.error = null
+    try {
+      const detail = await getSharedNote(id)
+      if (sequence !== sharedDetailSequence) {
+        return undefined
+      }
+      sharedDetail.value = detail
+      sharedDetailRequest.value.status = 'success'
+      sharedDetailRequest.value.lastLoadedAt = Date.now()
+      return detail
+    } catch (error: unknown) {
+      if (sequence !== sharedDetailSequence) {
+        return undefined
+      }
+      const apiError = error as ApiError
+      sharedDetailRequest.value.status = 'error'
+      sharedDetailRequest.value.error = apiError
+      throw apiError
+    }
+  }
+
+  function clearSharedDetail(): void {
+    sharedDetailSequence += 1
+    sharedDetail.value = null
+    sharedDetailRequest.value = createRequestState<ApiError>()
+  }
+
+  async function copySharedNote(id: SharedNote['id']): Promise<Note> {
+    const note = await copySharedNoteApi(id)
+    upsertMany([note])
+    return note
   }
 
   async function create(input: NoteInput): Promise<Note | undefined> {
@@ -350,6 +451,12 @@ export const useNotesStore = defineStore('notes', () => {
     activeNoteId,
     activeDetail,
     mutationPendingIds,
+    sharedNotes,
+    sharedNext,
+    sharedRequest,
+    sharedDetail,
+    sharedDetailRequest,
+    sharedLoadingMore,
     ordered,
     visible,
     byId,
@@ -362,6 +469,11 @@ export const useNotesStore = defineStore('notes', () => {
     fetchNotes,
     fetchDetail,
     clearDetail,
+    fetchSharedNotes,
+    loadMoreShared,
+    fetchSharedDetail,
+    clearSharedDetail,
+    copySharedNote,
     create,
     update,
     moveNote: moveNoteEntry,

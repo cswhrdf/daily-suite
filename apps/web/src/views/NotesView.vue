@@ -8,6 +8,7 @@ import type { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
 import type { Note, NoteDetail, NoteInput } from '@/api/notes'
 import NotePreview from '@/components/notes/NotePreview.vue'
+import NoteShareToggle from '@/components/notes/NoteShareToggle.vue'
 import NotesBrowser from '@/components/notes/NotesBrowser.vue'
 import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
 import { editorToolGroups, type ToolbarCommand } from '@/components/notes/editorToolbar'
@@ -57,6 +58,9 @@ const enabledPluginKeys = computed(() =>
     .filter(([, enabled]) => enabled)
     .map(([key]) => key)
     .sort(),
+)
+const activeNoteIsPublic = computed(
+  () => store.activeDetail !== null && store.activeDetail.is_public === true,
 )
 const editorKey = computed(() =>
   isCreating.value ? `new-${String(createRevision.value)}` : `note-${String(store.activeNoteId)}`,
@@ -471,6 +475,13 @@ onMounted(() => {
               @click="openGraph"
             />
             <v-spacer />
+            <note-share-toggle
+              v-if="!isCreating && store.activeNoteId !== null && store.activeDetail !== null"
+              :disabled="saving || deleting"
+              :is-public="activeNoteIsPublic"
+              :note-id="store.activeNoteId"
+              :note-title="draftTitle"
+            />
             <span
               class="notes-editor-save-status"
               :class="{ 'notes-editor-save-status-unsaved': dirty }"

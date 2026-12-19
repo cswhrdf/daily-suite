@@ -22,6 +22,10 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   moveNote: vi.fn(),
   remove: vi.fn(),
+  listShared: vi.fn(),
+  listSharedNext: vi.fn(),
+  getShared: vi.fn(),
+  copyShared: vi.fn(),
   listFolders: vi.fn(),
   createFolder: vi.fn(),
   updateFolder: vi.fn(),
@@ -36,6 +40,10 @@ vi.mock('@/api/notes', () => ({
   update: mocks.update,
   move: mocks.moveNote,
   remove: mocks.remove,
+  listShared: mocks.listShared,
+  listSharedNext: mocks.listSharedNext,
+  getShared: mocks.getShared,
+  copyShared: mocks.copyShared,
 }))
 vi.mock('@/api/folders', () => ({
   list: mocks.listFolders,
@@ -420,5 +428,186 @@ describe('notes store', () => {
     // 标题重名时按约定不建立反向链接，避免指向歧义。
     expect(store.backlinksById.get(1)).toBeUndefined()
     expect(store.backlinksById.get(4)).toBeUndefined()
+  })
+
+  it('共享列表处理首次加载、刷新、过期响应与失败重试', async () => {
+    const store = useNotesStore()
+    const sharedFirst = {
+      id: 11,
+      title: '第一篇共享',
+      content_text: '摘要一',
+      author: { id: 2, username: 'bob' },
+      updated_at: '2026-12-01T08:00:00Z',
+      is_public: true,
+    }
+    const sharedSecond = { ...sharedFirst, id: 12, title: '第二篇共享' }
+    mocks.listShared.mockResolvedValueOnce({
+      count: 2,
+      next: '/notes/shared/?page=2',
+      previous: null,
+      results: [sharedFirst],
+    })
+    const filters = { search: ' 关键词 ', author: 'bob', title: '' }
+    await store.fetchSharedNotes(filters)
+    expect(mocks.listShared).toHaveBeenCalledWith(filters)
+    expect(store.sharedNotes).toEqual([sharedFirst])
+    expect(store.sharedNext).toBe('/notes/shared/?page=2')
+    expect(store.sharedRequest.status).toBe('success')
+
+    const refreshing = deferred<{
+      count: number
+      next: string | null
+      previous: string | null
+      results: (typeof sharedFirst)[]
+    }>()
+    mocks.listShared.mockReturnValueOnce(refreshing.promise)
+    const refreshPromise = store.fetchSharedNotes(filters)
+    expect(store.sharedRequest.status).toBe('refreshing')
+    refreshing.resolve({ count: 1, next: null, previous: null, results: [sharedSecond] })
+    await refreshPromise
+    expect(store.sharedNotes).toEqual([sharedSecond])
+    expect(store.sharedNext).toBeNull()
+
+    const stale = deferred<{
+      count: number
+      next: null
+      previous: null
+      results: (typeof sharedFirst)[]
+    }>()
+    const latest = deferred<{
+      count: number
+      next: null
+      previous: null
+      results: (typeof sharedFirst)[]
+    }>()
+    mocks.listShared.mockReturnValueOnce(stale.promise).mockReturnValueOnce(latest.promise)
+    const staleFetch = store.fetchSharedNotes(filters)
+    const latestFetch = store.fetchSharedNotes(filters)
+    latest.resolve({ count: 1, next: null, previous: null, results: [sharedSecond] })
+    await latestFetch
+    stale.resolve({ count: 1, next: null, previous: null, results: [sharedFirst] })
+    await staleFetch
+    expect(store.sharedNotes).toEqual([sharedSecond])
+
+    const staleError = deferred<never>()
+    const latestError = deferred<never>()
+    mocks.listShared
+      .mockReturnValueOnce(staleError.promise)
+      .mockReturnValueOnce(latestError.promise)
+    const staleErrorFetch = store.fetchSharedNotes(filters)
+    const latestErrorFetch = store.fetchSharedNotes(filters)
+    staleError.reject(apiError('过期错误'))
+    await expect(staleErrorFetch).resolves.toBeUndefined()
+    expect(store.sharedRequest.error).toBeNull()
+    latestError.reject(apiError('最新错误'))
+    await expect(latestErrorFetch).rejects.toMatchObject({ message: '最新错误' })
+    expect(store.sharedRequest.status).toBe('error')
+    expect(store.sharedRequest.error?.message).toBe('最新错误')
+
+    mocks.listShared.mockResolvedValueOnce({ count: 0, next: null, previous: null, results: [] })
+    await store.fetchSharedNotes({ search: '', author: '', title: '' })
+    expect(store.sharedRequest.status).toBe('success')
+    expect(store.sharedRequest.error).toBeNull()
+  })
+
+  it('共享列表加载更多追加下一页、拦截重复提交并在失败时释放状态', async () => {
+    const store = useNotesStore()
+    const first = {
+      id: 11,
+      title: '第一篇共享',
+      content_text: '',
+      author: { id: 2, username: 'bob' },
+      updated_at: '2026-12-01T08:00:00Z',
+      is_public: true,
+    }
+    const second = { ...first, id: 12 }
+    await expect(store.loadMoreShared()).resolves.toBeUndefined()
+    mocks.listShared.mockResolvedValueOnce({
+      count: 2,
+      next: '/notes/shared/?page=2',
+      previous: null,
+      results: [first],
+    })
+    await store.fetchSharedNotes({ search: '', author: '', title: '' })
+
+    const request = deferred<{
+      count: number
+      next: string | null
+      previous: string | null
+      results: (typeof first)[]
+    }>()
+    mocks.listSharedNext.mockReturnValueOnce(request.promise)
+    const loading = store.loadMoreShared()
+    expect(store.sharedLoadingMore).toBe(true)
+    await expect(store.loadMoreShared()).resolves.toBeUndefined()
+    request.resolve({ count: 2, next: null, previous: null, results: [second] })
+    await loading
+    expect(mocks.listSharedNext).toHaveBeenCalledWith('/notes/shared/?page=2')
+    expect(store.sharedNotes).toEqual([first, second])
+    expect(store.sharedNext).toBeNull()
+    expect(store.sharedLoadingMore).toBe(false)
+
+    mocks.listShared.mockResolvedValueOnce({
+      count: 1,
+      next: '/notes/shared/?page=3',
+      previous: null,
+      results: [first],
+    })
+    await store.fetchSharedNotes({ search: '', author: '', title: '' })
+    mocks.listSharedNext.mockRejectedValueOnce(apiError('加载失败'))
+    await expect(store.loadMoreShared()).rejects.toMatchObject({ message: '加载失败' })
+    expect(store.sharedLoadingMore).toBe(false)
+  })
+
+  it('共享详情处理成功、失败、过期响应与清空', async () => {
+    const store = useNotesStore()
+    const detail = {
+      id: 11,
+      title: '共享详情',
+      content_text: '摘要',
+      author: { id: 2, username: 'bob' },
+      updated_at: '2026-12-01T08:00:00Z',
+      is_public: true,
+      content_md: '# 正文',
+      resolved_plugins: { mermaid: true },
+    }
+    mocks.getShared.mockResolvedValueOnce(detail)
+    await expect(store.fetchSharedDetail(11)).resolves.toEqual(detail)
+    expect(store.sharedDetail).toEqual(detail)
+    expect(store.sharedDetailRequest.status).toBe('success')
+
+    mocks.getShared.mockRejectedValueOnce(apiError('详情失败'))
+    await expect(store.fetchSharedDetail(12)).rejects.toMatchObject({ message: '详情失败' })
+    expect(store.sharedDetailRequest.error?.message).toBe('详情失败')
+
+    const stale = deferred<typeof detail>()
+    mocks.getShared.mockReturnValueOnce(stale.promise)
+    const staleFetch = store.fetchSharedDetail(11)
+    store.clearSharedDetail()
+    stale.resolve(detail)
+    await expect(staleFetch).resolves.toBeUndefined()
+    expect(store.sharedDetail).toBeNull()
+    expect(store.sharedDetailRequest.status).toBe('idle')
+
+    const staleError = deferred<typeof detail>()
+    mocks.getShared.mockReturnValueOnce(staleError.promise)
+    const staleErrorFetch = store.fetchSharedDetail(11)
+    store.clearSharedDetail()
+    staleError.reject(apiError('过期详情错误'))
+    await expect(staleErrorFetch).resolves.toBeUndefined()
+    expect(store.sharedDetailRequest.error).toBeNull()
+  })
+
+  it('复制共享笔记写入自己的列表索引并透传失败', async () => {
+    const store = useNotesStore()
+    const copied = { ...at(copyMarkdownNoteFixtures(), 0), id: 15, title: '共享副本' }
+    mocks.copyShared.mockResolvedValueOnce(copied)
+
+    await expect(store.copySharedNote(11)).resolves.toEqual(copied)
+    expect(mocks.copyShared).toHaveBeenCalledWith(11)
+    expect(store.byId(15)).toEqual(copied)
+
+    mocks.copyShared.mockRejectedValueOnce(apiError('复制失败'))
+    await expect(store.copySharedNote(11)).rejects.toMatchObject({ message: '复制失败' })
   })
 })

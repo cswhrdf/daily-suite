@@ -9,7 +9,7 @@ from rest_framework.routers import DefaultRouter
 from dashboard.dashboard import DashboardView
 from dashboard.search import SearchView
 from events.views import EventViewSet
-from notes.views import FolderViewSet, NoteViewSet, PluginConfigView
+from notes.views import FolderViewSet, NoteViewSet, PluginConfigView, SharedNoteViewSet
 from plugins.views import PluginDefinitionViewSet
 from stickynotes.views import StickyNoteViewSet
 from tags.views import TagViewSet
@@ -27,6 +27,8 @@ router.register("todos", TodoViewSet, basename="todo")
 router.register("events", EventViewSet, basename="event")
 # 文件夹与笔记路由名固定为 folder-* / note-*，层级关系由前端按 ``parent_id`` 组树。
 router.register("folders", FolderViewSet, basename="folder")
+# 共享笔记路由必须先于 ``notes`` 注册，否则 ``notes/shared/`` 会被笔记详情路由当成主键。
+router.register("notes/shared", SharedNoteViewSet, basename="shared-note")
 router.register("notes", NoteViewSet, basename="note")
 
 # 首页聚合、全局搜索与插件相关端点不是标准模型视图集，直接以函数路由挂在路由表之后；

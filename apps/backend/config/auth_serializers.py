@@ -26,3 +26,10 @@ class AccessTokenSerializer(serializers.Serializer[dict[str, str]]):
     """只返回 Access Token；Refresh Token 走 httpOnly Cookie。"""
 
     access = serializers.CharField(read_only=True)
+
+
+class MeSerializer(serializers.Serializer[dict[str, object]]):
+    """当前登录用户的最小身份信息，供前端缓存用户名等展示数据。"""
+
+    id = serializers.IntegerField(read_only=True)
+    username = serializers.CharField(read_only=True)

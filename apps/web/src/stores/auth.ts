@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
+import { getMe, type Me } from '@/api/auth'
 import http, { refreshAccessToken, setUnauthorizedHandler } from '@/api/http'
 import { getAccessToken, setAccessToken } from '@/api/token'
 
@@ -23,6 +24,7 @@ interface AccessTokenResponse {
  */
 export const useAuthStore = defineStore('auth', () => {
   const accessToken = ref<string | null>(getAccessToken())
+  const me = ref<Me | null>(null)
   const isAuthenticated = computed<boolean>(() => accessToken.value !== null)
 
   // 本次页面生命周期内是否已尝试过用 Cookie 恢复会话。
@@ -36,16 +38,27 @@ export const useAuthStore = defineStore('auth', () => {
 
   function clearSession(): void {
     applyToken(null)
+    me.value = null
     sessionProbed = true
   }
 
   // 拦截器刷新失败时回调这里，保证 store 与内存 Token 同步清空。
   setUnauthorizedHandler(clearSession)
 
+  /** 拉取并缓存当前用户信息；失败时静默降级为 null，不阻断登录与刷新。 */
+  async function fetchMe(): Promise<void> {
+    try {
+      me.value = await getMe()
+    } catch {
+      me.value = null
+    }
+  }
+
   async function login(credentials: LoginCredentials): Promise<void> {
     const { data } = await http.post<AccessTokenResponse>('/auth/login/', credentials)
     sessionProbed = true
     applyToken(data.access)
+    await fetchMe()
   }
 
   async function refresh(): Promise<string> {
@@ -53,6 +66,7 @@ export const useAuthStore = defineStore('auth', () => {
     // refreshAccessToken 已写入 token 模块；这里同步 store 的内存镜像。
     applyToken(token)
     sessionProbed = true
+    await fetchMe()
     return token
   }
 
@@ -91,7 +105,9 @@ export const useAuthStore = defineStore('auth', () => {
 
   return {
     accessToken,
+    me,
     isAuthenticated,
+    fetchMe,
     login,
     refresh,
     ensureSession,

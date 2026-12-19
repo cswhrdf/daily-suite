@@ -12,6 +12,7 @@
 """
 
 from contextlib import suppress
+from typing import TYPE_CHECKING, cast
 
 from django.contrib.auth import authenticate
 from django.utils.translation import gettext as _
@@ -32,7 +33,10 @@ from rest_framework_simplejwt.serializers import (
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from config.auth_cookies import clear_refresh_cookie, get_refresh_cookie, set_refresh_cookie
-from config.auth_serializers import AccessTokenSerializer, LoginSerializer
+from config.auth_serializers import AccessTokenSerializer, LoginSerializer, MeSerializer
+
+if TYPE_CHECKING:
+    from django.contrib.auth.models import User
 
 
 class LoginView(APIView):
@@ -70,6 +74,21 @@ class LoginView(APIView):
         response = Response({"access": str(refresh.access_token)})
         set_refresh_cookie(response, str(refresh))
         return response
+
+
+class MeView(APIView):
+    """返回当前登录用户的最小身份信息。
+
+    认证与权限沿用全局配置（JWT + ``IsAuthenticated``），未登录请求返回 401。
+    """
+
+    @extend_schema(
+        responses={status.HTTP_200_OK: MeSerializer},
+    )
+    def get(self, request: Request) -> Response:
+        """返回当前用户的主键与用户名。"""
+        user = cast("User", request.user)
+        return Response({"id": user.pk, "username": user.username})
 
 
 class RefreshView(APIView):

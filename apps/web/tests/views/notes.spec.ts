@@ -1,6 +1,6 @@
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { VDialog, VSelect, VTextField } from 'vuetify/components'
+import { VDialog, VSelect, VSwitch, VTextField } from 'vuetify/components'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -62,6 +62,10 @@ vi.mock('@/api/notes', () => ({
   update: mocks.update,
   move: mocks.moveNote,
   remove: mocks.remove,
+  listShared: vi.fn(),
+  listSharedNext: vi.fn(),
+  getShared: vi.fn(),
+  copyShared: vi.fn(),
 }))
 vi.mock('@/api/folders', () => ({
   list: mocks.listFolders,
@@ -372,6 +376,28 @@ describe('NotesView', () => {
       expect(button.attributes('title'), testId).toBe(button.attributes('aria-label'))
       expect(button.attributes('title'), testId).not.toBe('')
     }
+    wrapper.unmount()
+  })
+
+  it('文档头公开开关显示当前公开状态并 PATCH is_public，不影响已保存文案', async () => {
+    const detail = {
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      is_public: true,
+    }
+    mocks.get.mockResolvedValueOnce(detail)
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="note-share-badge"]').text()).toContain('已公开')
+    expect(saveStatus(wrapper)).toContain('已保存')
+    mocks.update.mockResolvedValueOnce({ ...detail, is_public: false })
+    const toggle = wrapper.findComponent(VSwitch)
+    toggle.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledWith(1, { is_public: false })
+    expect(wrapper.find('[data-test="note-share-badge"]').exists()).toBe(false)
+    expect(saveStatus(wrapper)).toContain('已保存')
     wrapper.unmount()
   })
 

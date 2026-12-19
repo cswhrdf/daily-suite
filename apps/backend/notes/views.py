@@ -10,9 +10,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 from django.db import transaction
+from django.db.models import Q
 from django_filters.rest_framework import DjangoFilterBackend
 from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
-from rest_framework import serializers
+from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter
 from rest_framework.response import Response
@@ -26,7 +27,7 @@ from core.services.ordering import (
 )
 from core.services.ownership import lock_owner_row
 from core.views.base import OwnerScopedModelViewSet
-from notes.filters import NoteFilterSet
+from notes.filters import NoteFilterSet, SharedNoteFilterSet
 from notes.models.folder import Folder
 from notes.models.note import Note
 from notes.serializers import (
@@ -38,14 +39,24 @@ from notes.serializers import (
     PluginConfigBulkUpdateSerializer,
     PluginConfigQuerySerializer,
     PluginConfigSerializer,
+    SharedNoteCopySerializer,
+    SharedNoteDetailSerializer,
+    SharedNoteListSerializer,
 )
 from notes.services.folder import validate_folder_parent
+from notes.services.visibility import public_note_queryset, visible_shared_queryset
 from plugins.models.plugin import PluginConfig
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
+    from django.db.models import QuerySet
     from rest_framework.request import Request
     from rest_framework.serializers import BaseSerializer
+
+# 复制共享笔记时追加的标题后缀与模型标题长度上限，保证复制结果不超长。
+SHARED_COPY_SUFFIX = " 副本"
+NOTE_TITLE_MAX_LENGTH = 200
+SHARED_COPY_TITLE_LIMIT = NOTE_TITLE_MAX_LENGTH - len(SHARED_COPY_SUFFIX)
 
 # 笔记移动到目标文件夹时的三条校验文案：实体名换成「笔记」。
 NOTE_MOVE_MESSAGES = OrderingMessages(
@@ -114,6 +125,8 @@ FOLDER_WRITE_DESCRIPTION = (
     "查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；\n"
     "``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，\n"
     "且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。\n"
+    "``is_public`` 可局部更新切换公开状态，公开采用递归语义：为真时该文件夹及其\n"
+    "全部子孙文件夹下的笔记都会对其他已登录用户只读可见，判定实时进行。\n"
     "``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，\n"
     "同级内整体重排与跨父级移动走 ``move`` 动作。"
 )
@@ -139,23 +152,27 @@ NOTE_CREATE_DESCRIPTION = (
     "笔记的增删改查视图集。\n"
     "\n"
     "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
-    "请求体只接收 ``title``、``content_md`` 与 ``folder_id``，``folder_id`` 可空，\n"
-    "为空表示笔记位于根目录；新建时 ``position`` 追加到目标文件夹末尾，\n"
-    "``content_text``、``position`` 与时间戳由服务端生成，客户端传入一律忽略。"
+    "请求体只接收 ``title``、``content_md``、``folder_id`` 与 ``is_public``，\n"
+    "``folder_id`` 可空，为空表示笔记位于根目录；``is_public`` 默认 false，\n"
+    "所属文件夹或祖先文件夹公开时笔记也会对他人只读可见。\n"
+    "新建时 ``position`` 追加到目标文件夹末尾，``content_text``、``position``\n"
+    "与时间戳由服务端生成，客户端传入一律忽略。"
 )
 NOTE_RETRIEVE_DESCRIPTION = (
     "笔记的增删改查视图集。\n"
     "\n"
     "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
     "详情在列表字段之外额外返回 ``resolved_plugins``，即按就近覆盖规则解析后的\n"
-    "最终插件开关字典。"
+    "最终插件开关字典；``is_public`` 表示笔记自身是否公开，所属祖先文件夹公开时\n"
+    "笔记同样会对其他已登录用户只读可见。"
 )
 NOTE_PARTIAL_UPDATE_DESCRIPTION = (
     "笔记的增删改查视图集。\n"
     "\n"
     "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
-    "局部更新只写 ``title``、``content_md``、``folder_id``，``content_text`` 由服务端\n"
-    "按新的 Markdown 源重新提取，客户端传入一律忽略。"
+    "局部更新只写 ``title``、``content_md``、``folder_id`` 与 ``is_public``，\n"
+    "``content_text`` 由服务端按新的 Markdown 源重新提取，客户端传入一律忽略；\n"
+    "``is_public`` 在线切换笔记的公开状态，未传时保持原值。"
 )
 NOTE_DESTROY_DESCRIPTION = (
     "笔记的增删改查视图集。\n"
@@ -426,6 +443,118 @@ class NoteViewSet(OwnerScopedModelViewSet[Note]):
             )
 
         return Response(self.get_serializer(ordered, many=True).data)
+
+
+SHARED_LIST_DESCRIPTION = (
+    "共享笔记只读列表。\n"
+    "\n"
+    "只返回「非当前用户所有且对当前用户可见」的公开笔记，按主键升序分页；\n"
+    "公开可见包括笔记自身公开，或所属文件夹及其任意祖先文件夹公开。\n"
+    "支持按 ``author``（用户名精确）、``title``（标题模糊）与 ``search``\n"
+    "（标题与搜索索引文本模糊）过滤；列表项不含正文源、作者的文件夹与排序位置。"
+)
+SHARED_RETRIEVE_DESCRIPTION = (
+    "共享笔记只读详情。\n"
+    "\n"
+    "返回正文源与按作者插件配置解析后的 ``resolved_plugins``，不暴露作者的\n"
+    "``folder_id`` 与 ``position``；作者本人也可经此路径读取自己的笔记。\n"
+    "其他用户访问私有笔记或不可见的记录一律返回 404。"
+)
+SHARED_COPY_DESCRIPTION = (
+    "把公开笔记复制为当前用户自己的笔记。\n"
+    "\n"
+    "``content_md`` 逐字复制、不重解析正文引用，服务端只重算 ``content_text``\n"
+    "与 ``position``；标题追加「副本」后缀；可选 ``folder_id`` 必须是当前用户\n"
+    "自己的文件夹。非公开笔记或不可见记录返回 404。"
+)
+
+
+@extend_schema_view(
+    list=extend_schema(
+        summary="列出共享笔记",
+        description=SHARED_LIST_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=SharedNoteListSerializer(many=True),
+            description="分页返回对当前用户可见的公开笔记列表。",
+        ),
+    ),
+    retrieve=extend_schema(
+        summary="获取共享笔记详情",
+        description=SHARED_RETRIEVE_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=SharedNoteDetailSerializer,
+            description="返回共享笔记的只读详情。",
+        ),
+    ),
+)
+class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
+    """共享笔记只读视图集，附带复制为我的笔记动作。
+
+    列表只返回其他用户公开且对当前用户可见的笔记；详情额外允许作者读取自己的
+    笔记；复制仅允许公开可见的笔记，复制结果归属当前用户并落到其文件夹。
+    """
+
+    queryset = Note.objects.all()
+    filterset_class = SharedNoteFilterSet
+    filter_backends = (DjangoFilterBackend,)
+    # 只读视图集叠加复制 POST 动作，不开放写入与删除。
+    http_method_names = ("get", "post", "head", "options")
+
+    def get_queryset(self) -> QuerySet[Note]:
+        """按动作区分可见范围：列表不含自己，详情含自己，复制只允许公开笔记。"""
+        user = cast("User", self.request.user)
+        if self.action == "list":
+            return visible_shared_queryset(user)
+        if self.action == "copy":
+            return public_note_queryset()
+        visible_ids = visible_shared_queryset(user).values("pk")
+        return Note.objects.filter(Q(owner=user) | Q(pk__in=visible_ids))
+
+    def get_serializer_class(self) -> type[BaseSerializer[Note]]:
+        """列表与详情使用不同字段集，写入动作复用详情序列化器供 schema 推导。"""
+        if self.action == "list":
+            return SharedNoteListSerializer
+        return SharedNoteDetailSerializer
+
+    @extend_schema(
+        summary="复制共享笔记为我的笔记",
+        request=SharedNoteCopySerializer,
+        responses={
+            201: OpenApiResponse(
+                response=NoteSerializer,
+                description="返回新建的自己的笔记。",
+            ),
+        },
+    )
+    @action(detail=True, methods=["post"], url_path="copy")
+    def copy(self, request: Request, pk: str | None = None) -> Response:  # noqa: ARG002 - pk 由路由注入
+        """把可见的公开笔记复制成当前用户的笔记。
+
+        目标文件夹可选且必须是当前用户自己的文件夹；源笔记的 Markdown 源逐字
+        复制，搜索索引文本与排序位置由服务端重新计算。
+        """
+        source = self.get_object()
+        owner = cast("User", request.user)
+        payload = SharedNoteCopySerializer(data=request.data, context={"request": request})
+        payload.is_valid(raise_exception=True)
+        folder: Folder | None = payload.validated_data.get("folder")
+        copy_title = f"{source.title}{SHARED_COPY_SUFFIX}"
+        if len(copy_title) > NOTE_TITLE_MAX_LENGTH:
+            copy_title = f"{source.title[:SHARED_COPY_TITLE_LIMIT]}{SHARED_COPY_SUFFIX}"
+        note_input = NoteSerializer(
+            data={
+                "title": copy_title,
+                "content_md": source.content_md,
+                "folder_id": folder.pk if folder is not None else None,
+            },
+            context={"request": request},
+        )
+        note_input.is_valid(raise_exception=True)
+        with transaction.atomic():
+            lock_owner_row(owner)
+            queryset = Note.objects.filter(owner=owner, folder=folder)
+            created = note_input.save(owner=owner, position=next_position(queryset))
+        return Response(NoteSerializer(created).data, status=201)
 
 
 # 插件配置是集合级读写：GET 支持三个可选过滤条件，PUT 按单作用域整体覆盖。

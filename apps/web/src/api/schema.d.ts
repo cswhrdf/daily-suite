@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/me/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description 返回当前用户的主键与用户名。 */
+        get: operations["auth_me_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/refresh/": {
         parameters: {
             query?: never;
@@ -200,6 +217,8 @@ export interface paths {
          *     查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
          *     ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
          *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
+         *     ``is_public`` 可局部更新切换公开状态，公开采用递归语义：为真时该文件夹及其
+         *     全部子孙文件夹下的笔记都会对其他已登录用户只读可见，判定实时进行。
          *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
          *     同级内整体重排与跨父级移动走 ``move`` 动作。
          */
@@ -224,6 +243,8 @@ export interface paths {
          *     查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
          *     ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
          *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
+         *     ``is_public`` 可局部更新切换公开状态，公开采用递归语义：为真时该文件夹及其
+         *     全部子孙文件夹下的笔记都会对其他已登录用户只读可见，判定实时进行。
          *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
          *     同级内整体重排与跨父级移动走 ``move`` 动作。
          */
@@ -248,6 +269,8 @@ export interface paths {
          *     查询集始终按当前登录用户过滤，访问他人文件夹在取对象阶段即返回 404；
          *     ``parent_id`` 可空，为空表示根级文件夹，非空时必须指向当前用户自己的文件夹，
          *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
+         *     ``is_public`` 可局部更新切换公开状态，公开采用递归语义：为真时该文件夹及其
+         *     全部子孙文件夹下的笔记都会对其他已登录用户只读可见，判定实时进行。
          *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
          *     同级内整体重排与跨父级移动走 ``move`` 动作。
          */
@@ -303,9 +326,11 @@ export interface paths {
          * @description 笔记的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
-         *     请求体只接收 ``title``、``content_md`` 与 ``folder_id``，``folder_id`` 可空，
-         *     为空表示笔记位于根目录；新建时 ``position`` 追加到目标文件夹末尾，
-         *     ``content_text``、``position`` 与时间戳由服务端生成，客户端传入一律忽略。
+         *     请求体只接收 ``title``、``content_md``、``folder_id`` 与 ``is_public``，
+         *     ``folder_id`` 可空，为空表示笔记位于根目录；``is_public`` 默认 false，
+         *     所属文件夹或祖先文件夹公开时笔记也会对他人只读可见。
+         *     新建时 ``position`` 追加到目标文件夹末尾，``content_text``、``position``
+         *     与时间戳由服务端生成，客户端传入一律忽略。
          */
         post: operations["notes_create"];
         delete?: never;
@@ -327,7 +352,8 @@ export interface paths {
          *
          *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
          *     详情在列表字段之外额外返回 ``resolved_plugins``，即按就近覆盖规则解析后的
-         *     最终插件开关字典。
+         *     最终插件开关字典；``is_public`` 表示笔记自身是否公开，所属祖先文件夹公开时
+         *     笔记同样会对其他已登录用户只读可见。
          */
         get: operations["notes_retrieve"];
         put?: never;
@@ -347,8 +373,9 @@ export interface paths {
          * @description 笔记的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
-         *     局部更新只写 ``title``、``content_md``、``folder_id``，``content_text`` 由服务端
-         *     按新的 Markdown 源重新提取，客户端传入一律忽略。
+         *     局部更新只写 ``title``、``content_md``、``folder_id`` 与 ``is_public``，
+         *     ``content_text`` 由服务端按新的 Markdown 源重新提取，客户端传入一律忽略；
+         *     ``is_public`` 在线切换笔记的公开状态，未传时保持原值。
          */
         patch: operations["notes_partial_update"];
         trace?: never;
@@ -372,6 +399,78 @@ export interface paths {
          *     恰好是目标组的全部主键；任一条不满足都返回 400，且数据库不留任何改动。
          */
         post: operations["notes_move_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/shared/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出共享笔记
+         * @description 共享笔记只读列表。
+         *
+         *     只返回「非当前用户所有且对当前用户可见」的公开笔记，按主键升序分页；
+         *     公开可见包括笔记自身公开，或所属文件夹及其任意祖先文件夹公开。
+         *     支持按 ``author``（用户名精确）、``title``（标题模糊）与 ``search``
+         *     （标题与搜索索引文本模糊）过滤；列表项不含正文源、作者的文件夹与排序位置。
+         */
+        get: operations["notes_shared_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/shared/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取共享笔记详情
+         * @description 共享笔记只读详情。
+         *
+         *     返回正文源与按作者插件配置解析后的 ``resolved_plugins``，不暴露作者的
+         *     ``folder_id`` 与 ``position``；作者本人也可经此路径读取自己的笔记。
+         *     其他用户访问私有笔记或不可见的记录一律返回 404。
+         */
+        get: operations["notes_shared_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/shared/{id}/copy/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 复制共享笔记为我的笔记
+         * @description 把可见的公开笔记复制成当前用户的笔记。
+         *
+         *     目标文件夹可选且必须是当前用户自己的文件夹；源笔记的 Markdown 源逐字
+         *     复制，搜索索引文本与排序位置由服务端重新计算。
+         */
+        post: operations["notes_shared_copy_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -853,6 +952,8 @@ export interface components {
             name: string;
             /** 排序位置 */
             readonly position: number;
+            /** 公开 */
+            is_public?: boolean;
             /**
              * 创建时间
              * Format: date-time
@@ -881,6 +982,11 @@ export interface components {
              * @description 账号对应的密码。
              */
             password: string;
+        };
+        /** @description 当前登录用户的最小身份信息，供前端缓存用户名等展示数据。 */
+        Me: {
+            readonly id: number;
+            readonly username: string;
         };
         /** @description 月历中单日的标记：是否有日程、是否有未完成待办到期。 */
         MiniCalendarDay: {
@@ -914,6 +1020,8 @@ export interface components {
             readonly content_text: string;
             /** 排序位置 */
             readonly position: number;
+            /** 公开 */
+            is_public?: boolean;
             /**
              * 创建时间
              * Format: date-time
@@ -943,6 +1051,8 @@ export interface components {
             readonly content_text: string;
             /** 排序位置 */
             readonly position: number;
+            /** 公开 */
+            is_public?: boolean;
             /**
              * 创建时间
              * Format: date-time
@@ -1013,6 +1123,21 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Note"][];
+        };
+        PaginatedSharedNoteListList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["SharedNoteList"][];
         };
         PaginatedStickyNoteList: {
             /** @example 123 */
@@ -1111,6 +1236,8 @@ export interface components {
             name?: string;
             /** 排序位置 */
             readonly position?: number;
+            /** 公开 */
+            is_public?: boolean;
             /**
              * 创建时间
              * Format: date-time
@@ -1142,6 +1269,8 @@ export interface components {
             readonly content_text?: string;
             /** 排序位置 */
             readonly position?: number;
+            /** 公开 */
+            is_public?: boolean;
             /**
              * 创建时间
              * Format: date-time
@@ -1341,6 +1470,53 @@ export interface components {
             todos: components["schemas"]["TodoSearchGroup"];
             events: components["schemas"]["EventSearchGroup"];
             notes: components["schemas"]["NoteSearchGroup"];
+        };
+        /** @description 共享笔记响应中的作者信息，仅暴露主键与用户名。 */
+        SharedAuthor: {
+            readonly id: number;
+            readonly username: string;
+        };
+        /** @description 复制共享笔记的请求体：可选目标文件夹，必须属于当前用户。 */
+        SharedNoteCopy: {
+            folder_id?: number | null;
+        };
+        /** @description 共享笔记详情：在列表字段上补充正文源与按作者配置解析的插件开关。 */
+        SharedNoteDetail: {
+            readonly id: number;
+            /** 标题 */
+            readonly title: string;
+            /** 纯文本 */
+            readonly content_text: string;
+            readonly author: components["schemas"]["SharedAuthor"];
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+            /** 公开 */
+            readonly is_public: boolean;
+            /** Markdown 源 */
+            readonly content_md: string;
+            /** @description 按作者自己的插件配置解析开关，保证只读预览与作者视角一致。 */
+            readonly resolved_plugins: {
+                [key: string]: boolean;
+            };
+        };
+        /** @description 共享笔记列表项：轻量字段集合，不含正文源与作者的私有结构。 */
+        SharedNoteList: {
+            readonly id: number;
+            /** 标题 */
+            readonly title: string;
+            /** 纯文本 */
+            readonly content_text: string;
+            readonly author: components["schemas"]["SharedAuthor"];
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+            /** 公开 */
+            readonly is_public: boolean;
         };
         /**
          * @description * `pending` - 待处理
@@ -1573,6 +1749,25 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    auth_me_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
             };
         };
     };
@@ -2107,6 +2302,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaginatedNoteList"];
+                };
+            };
+        };
+    };
+    notes_shared_list: {
+        parameters: {
+            query?: {
+                /** @description 按作者用户名精确过滤。 */
+                author?: string;
+                /** @description 分页结果集中的页码。 */
+                page?: number;
+                /** @description 搜索关键词，匹配标题与 ``content_text``。 */
+                search?: string;
+                /** @description 按标题模糊过滤。 */
+                title?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页返回对当前用户可见的公开笔记列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSharedNoteListList"];
+                };
+            };
+        };
+    };
+    notes_shared_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 笔记 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回共享笔记的只读详情。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedNoteDetail"];
+                };
+            };
+        };
+    };
+    notes_shared_copy_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 笔记 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["SharedNoteCopy"];
+                "application/x-www-form-urlencoded": components["schemas"]["SharedNoteCopy"];
+                "multipart/form-data": components["schemas"]["SharedNoteCopy"];
+            };
+        };
+        responses: {
+            /** @description 返回新建的自己的笔记。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Note"];
                 };
             };
         };

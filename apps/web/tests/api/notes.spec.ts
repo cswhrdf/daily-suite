@@ -1,7 +1,20 @@
 import { AxiosError } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { create, get, list, listNext, listPage, move, remove, update } from '@/api/notes'
+import {
+  copyShared,
+  create,
+  get,
+  getShared,
+  list,
+  listNext,
+  listPage,
+  listShared,
+  listSharedNext,
+  move,
+  remove,
+  update,
+} from '@/api/notes'
 
 beforeEach(() => {
   void allure.epic('笔记')
@@ -150,5 +163,68 @@ describe('notes api', () => {
     await expect(update(1, { folder_id: null })).rejects.toMatchObject({ kind: 'network' })
     await expect(move(1, { ordered_ids: [1] })).rejects.toMatchObject({ kind: 'network' })
     await expect(remove(1)).rejects.toMatchObject({ kind: 'network' })
+    await expect(listShared()).rejects.toMatchObject({ kind: 'network' })
+    await expect(listSharedNext('/notes/shared/?page=2')).rejects.toMatchObject({
+      kind: 'network',
+    })
+    await expect(getShared(1)).rejects.toMatchObject({ kind: 'network' })
+    await expect(copyShared(1)).rejects.toMatchObject({ kind: 'network' })
+  })
+
+  it('共享笔记列表映射筛选参数、裁剪空白并提供分页游标续页', async () => {
+    const sharedPage = {
+      count: 1,
+      next: '/notes/shared/?page=2',
+      previous: null,
+      results: [
+        {
+          id: 9,
+          title: '共享笔记',
+          content_text: '摘要',
+          author: { id: 2, username: 'bob' },
+          updated_at: '2026-12-01T08:00:00Z',
+          is_public: true,
+        },
+      ],
+    }
+    mocks.get.mockResolvedValue({ data: sharedPage })
+
+    await expect(
+      listShared({ search: '  关键词 ', author: 'bob', title: '  标题  ', page: 2 }),
+    ).resolves.toEqual(sharedPage)
+    expect(mocks.get).toHaveBeenNthCalledWith(1, '/notes/shared/', {
+      params: { search: '关键词', author: 'bob', title: '标题', page: 2 },
+    })
+
+    await listShared()
+    expect(mocks.get).toHaveBeenNthCalledWith(2, '/notes/shared/', { params: {} })
+    await listShared({ search: '  ', author: '', title: '   ' })
+    expect(mocks.get).toHaveBeenNthCalledWith(3, '/notes/shared/', { params: {} })
+
+    await expect(listSharedNext('/notes/shared/?page=2')).resolves.toEqual(sharedPage)
+    expect(mocks.get).toHaveBeenNthCalledWith(4, '/notes/shared/?page=2')
+  })
+
+  it('访问共享详情与复制动作端点', async () => {
+    const detail = {
+      id: 9,
+      title: '共享笔记',
+      content_text: '摘要',
+      author: { id: 2, username: 'bob' },
+      updated_at: '2026-12-01T08:00:00Z',
+      is_public: true,
+      content_md: '# 正文',
+      resolved_plugins: { mermaid: true },
+    }
+    mocks.get.mockResolvedValue({ data: detail })
+    mocks.post.mockResolvedValue({ data: first })
+
+    await expect(getShared(9)).resolves.toEqual(detail)
+    await expect(copyShared(9, { folder_id: 3 })).resolves.toEqual(first)
+    await expect(copyShared(9)).resolves.toEqual(first)
+
+    expect(mocks.get).toHaveBeenCalledWith('/notes/shared/9/')
+    expect(mocks.post).toHaveBeenNthCalledWith(1, '/notes/shared/9/copy/', { folder_id: 3 })
+    expect(mocks.post).toHaveBeenNthCalledWith(2, '/notes/shared/9/copy/', {})
   })
 })

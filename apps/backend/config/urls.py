@@ -21,7 +21,7 @@ from django.contrib import admin
 from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView
 
-from config.auth_views import LoginView, LogoutView, RefreshView
+from config.auth_views import LoginView, LogoutView, MeView, RefreshView
 from config.views import EchoView, health
 
 urlpatterns = [
@@ -33,6 +33,7 @@ urlpatterns = [
     path("api/auth/login/", LoginView.as_view(), name="auth-login"),
     path("api/auth/refresh/", RefreshView.as_view(), name="auth-refresh"),
     path("api/auth/logout/", LogoutView.as_view(), name="auth-logout"),
+    path("api/auth/me/", MeView.as_view(), name="auth-me"),
 ]
 
 # 开发/测试专用端点（api/echo、api/schema）：仅在 ENABLE_DEV_ENDPOINTS 为真时注册，

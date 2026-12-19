@@ -32,7 +32,7 @@ pytestmark = [
 ]
 
 # 文件夹读接口的完整字段集合，用于断言响应契约不漂移。
-FOLDER_FIELDS = {"id", "parent_id", "name", "position", "created_at", "updated_at"}
+FOLDER_FIELDS = {"id", "parent_id", "name", "position", "is_public", "created_at", "updated_at"}
 
 FOREIGN_PARENT_ERROR = "只能把文件夹挂到当前用户自己的文件夹下。"
 PARENT_NOT_FOUND_ERROR = "上级文件夹不存在。"

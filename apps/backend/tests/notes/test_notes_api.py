@@ -41,6 +41,7 @@ NOTE_FIELDS = {
     "content_md",
     "content_text",
     "position",
+    "is_public",
     "created_at",
     "updated_at",
 }

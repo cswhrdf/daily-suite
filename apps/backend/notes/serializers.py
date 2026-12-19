@@ -93,7 +93,15 @@ class FolderSerializer(serializers.ModelSerializer[Folder]):
         """序列化器配置：暴露字段与只读约束。"""
 
         model = Folder
-        fields = ("id", "parent_id", "name", "position", "created_at", "updated_at")
+        fields = (
+            "id",
+            "parent_id",
+            "name",
+            "position",
+            "is_public",
+            "created_at",
+            "updated_at",
+        )
         read_only_fields = ("id", "position", "created_at", "updated_at")
 
     def validate_parent_id(self, value: Folder | None) -> Folder | None:
@@ -152,6 +160,7 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
             "content_md",
             "content_text",
             "position",
+            "is_public",
             "created_at",
             "updated_at",
         )
@@ -204,6 +213,7 @@ class NoteDetailSerializer(NoteSerializer):
             "content_md",
             "content_text",
             "position",
+            "is_public",
             "created_at",
             "updated_at",
             "resolved_plugins",
@@ -221,6 +231,84 @@ class NoteDetailSerializer(NoteSerializer):
         """按就近覆盖规则解析当前笔记上每个插件的最终开关状态。"""
         user: User = self.context["request"].user
         return resolve_plugin_config(user, note)
+
+
+class SharedAuthorSerializer(serializers.Serializer[Any]):
+    """共享笔记响应中的作者信息，仅暴露主键与用户名。"""
+
+    id = serializers.IntegerField(read_only=True)
+    username = serializers.CharField(read_only=True)
+
+
+class SharedNoteListSerializer(serializers.ModelSerializer[Note]):
+    """共享笔记列表项：轻量字段集合，不含正文源与作者的私有结构。"""
+
+    author = SharedAuthorSerializer(source="owner", read_only=True)
+
+    class Meta:
+        """序列化器配置：所有字段只读，仅暴露公开所需的最小信息。"""
+
+        model = Note
+        fields = ("id", "title", "content_text", "author", "updated_at", "is_public")
+        read_only_fields = ("id", "title", "content_text", "author", "updated_at", "is_public")
+
+
+class SharedNoteDetailSerializer(serializers.ModelSerializer[Note]):
+    """共享笔记详情：在列表字段上补充正文源与按作者配置解析的插件开关。"""
+
+    author = SharedAuthorSerializer(source="owner", read_only=True)
+    resolved_plugins = serializers.SerializerMethodField()
+
+    class Meta:
+        """序列化器配置：详情追加 ``content_md`` 与 ``resolved_plugins``。"""
+
+        model = Note
+        fields = (
+            "id",
+            "title",
+            "content_text",
+            "author",
+            "updated_at",
+            "is_public",
+            "content_md",
+            "resolved_plugins",
+        )
+        read_only_fields = (
+            "id",
+            "title",
+            "content_text",
+            "author",
+            "updated_at",
+            "is_public",
+            "content_md",
+            "resolved_plugins",
+        )
+
+    def get_resolved_plugins(self, note: Note) -> dict[str, bool]:
+        """按作者自己的插件配置解析开关，保证只读预览与作者视角一致。"""
+        return resolve_plugin_config(note.owner, note)
+
+
+class SharedNoteCopySerializer(serializers.Serializer[Any]):
+    """复制共享笔记的请求体：可选目标文件夹，必须属于当前用户。"""
+
+    folder_id = serializers.PrimaryKeyRelatedField(
+        source="folder",
+        queryset=Folder.objects.all(),
+        required=False,
+        allow_null=True,
+        error_messages={"does_not_exist": "文件夹不存在。"},
+    )
+
+    def validate_folder_id(self, value: Folder | None) -> Folder | None:
+        """只允许把复制结果放进当前用户自己的文件夹。"""
+        if value is None:
+            return None
+        owner: User = self.context["request"].user
+        if value.owner_id != owner.pk:
+            msg = "只能把笔记放到当前用户自己的文件夹下。"
+            raise serializers.ValidationError(msg)
+        return value
 
 
 class PluginConfigSerializer(serializers.ModelSerializer[PluginConfig]):

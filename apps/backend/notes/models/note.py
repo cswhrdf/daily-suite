@@ -38,6 +38,7 @@ class Note(OwnedModel):
     content_md = models.TextField(verbose_name="Markdown 源")
     content_text = models.TextField(blank=True, default="", verbose_name="纯文本")
     position = models.PositiveIntegerField(verbose_name="排序位置")
+    is_public = models.BooleanField(default=False, verbose_name="公开")
 
     class Meta:
         """模型元信息：列表按手工位置升序，并按用户 + 文件夹 + 位置聚合查询。"""

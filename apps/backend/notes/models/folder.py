@@ -96,6 +96,7 @@ class Folder(OwnedModel):
     )
     name = models.CharField(max_length=200, verbose_name="名称")
     position = models.PositiveIntegerField(verbose_name="排序位置")
+    is_public = models.BooleanField(default=False, verbose_name="公开")
 
     objects = FolderManager()
 

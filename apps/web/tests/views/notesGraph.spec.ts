@@ -33,7 +33,18 @@ const mocks = vi.hoisted(() => ({
   listFolders: vi.fn(),
 }))
 
-vi.mock('@/api/notes', () => ({ list: mocks.list }))
+vi.mock('@/api/notes', () => ({
+  list: mocks.list,
+  get: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  move: vi.fn(),
+  remove: vi.fn(),
+  listShared: vi.fn(),
+  listSharedNext: vi.fn(),
+  getShared: vi.fn(),
+  copyShared: vi.fn(),
+}))
 vi.mock('@/api/folders', () => ({ list: mocks.listFolders }))
 vi.mock('@/components/notes/NotesGraphCanvas.vue', async () => {
   const { defineComponent, h } = await import('vue')

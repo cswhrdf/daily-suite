@@ -172,6 +172,24 @@ describe('应用路由 meta', () => {
         dynamicImport: true,
       },
       {
+        name: 'notes-shared',
+        path: 'notes/shared',
+        title: 'nav.sharedNotes',
+        icon: 'mdi-share-variant-outline',
+        showInNav: true,
+        requiresAuth: true,
+        dynamicImport: true,
+      },
+      {
+        name: 'notes-shared-detail',
+        path: 'notes/shared/:id',
+        title: 'nav.sharedNotes',
+        icon: undefined,
+        showInNav: undefined,
+        requiresAuth: true,
+        dynamicImport: true,
+      },
+      {
         name: 'notes-graph',
         path: 'notes/graph',
         title: 'nav.notesGraph',
@@ -206,6 +224,7 @@ describe('应用路由 meta', () => {
       { title: 'nav.home', to: '/', icon: 'mdi-home-outline' },
       { title: 'nav.todos', to: '/todos', icon: 'mdi-format-list-checks' },
       { title: 'nav.notes', to: '/notes', icon: 'mdi-notebook-outline' },
+      { title: 'nav.sharedNotes', to: '/notes/shared', icon: 'mdi-share-variant-outline' },
       { title: 'nav.calendar', to: '/calendar', icon: 'mdi-calendar-outline' },
     ])
     expect(router.hasRoute('sticky-notes')).toBe(false)
@@ -213,7 +232,14 @@ describe('应用路由 meta', () => {
 
   it('执行业务页面的懒加载并解析出组件', async () => {
     const layout = router.options.routes.find((route) => route.path === '/')
-    const lazyRoutes = ['todos', 'calendar', 'plugin-settings', 'notes-graph'].map((name) => {
+    const lazyRoutes = [
+      'todos',
+      'calendar',
+      'plugin-settings',
+      'notes-graph',
+      'notes-shared',
+      'notes-shared-detail',
+    ].map((name) => {
       const route = layout?.children?.find((child) => child.name === name)
       expect(route?.component).toBeTypeOf('function')
       return route?.component as () => Promise<{ default: object }>
@@ -221,7 +247,7 @@ describe('应用路由 meta', () => {
 
     const modules = await Promise.all(lazyRoutes.map((load) => load()))
 
-    expect(modules).toHaveLength(4)
+    expect(modules).toHaveLength(6)
     for (const module of modules) {
       expect(module.default).toBeTypeOf('object')
     }

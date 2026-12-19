@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import allure
 import jwt
@@ -11,6 +11,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import Client, override_settings
 from django.urls import reverse
+from rest_framework.test import APIClient
 from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken
 
 pytestmark = [
@@ -22,6 +23,7 @@ pytestmark = [
 
 if TYPE_CHECKING:
     # 只在类型检查时存在：django-stubs 用它标注测试客户端的响应类型。
+    from django.contrib.auth.base_user import AbstractBaseUser
     from django.db.models import Model
     from django.test.client import _MonkeyPatchedWSGIResponse
 
@@ -57,6 +59,25 @@ def set_refresh_cookie(client: Client, raw_token: str) -> None:
     Django 6 的测试客户端已不再支持 ``COOKIES=`` 请求参数，只能直接操作 CookieJar。
     """
     client.cookies[COOKIE_NAME] = raw_token
+
+
+@pytest.mark.django_db
+def test_me_requires_authentication() -> None:
+    response = APIClient().get(reverse("auth-me"))
+
+    assert response.status_code == 401
+
+
+@pytest.mark.django_db
+def test_me_returns_current_user_identity() -> None:
+    user = create_user()
+    client = APIClient()
+    client.force_authenticate(user=cast("AbstractBaseUser", user))
+
+    response = client.get(reverse("auth-me"))
+
+    assert response.status_code == 200
+    assert response.json() == {"id": user.pk, "username": USERNAME}
 
 
 @pytest.mark.django_db
