@@ -10,7 +10,8 @@
 # 说明：
 #   - 前后端与报告同属一次 run，因此用 actions/download-artifact 直接取同 run 产物，
 #     不再跨 workflow 按名称拉取；某一份缺失（例如只改了前端）不使聚合失败，
-#     只会在报告里少一部分结果。
+#     只会在报告里少一部分结果。后端结果下载前先用 API 探测 artifact 是否存在，
+#     缺失时直接跳过并提示，避免日志里的红色 error 噪音。
 #   - 历史链路：生成前从 main 分支最近一次 ci.yml 运行取回 allure-history；
 #     生成后仅在 push main 时把更新后的 history 历史文件回传，保证趋势链不断，
 #     且 PR 运行不会污染 main 的历史。
@@ -43,7 +44,28 @@ jobs:
         with:
           node-version: "26"
 
+      - name: 探测后端 allure-results 是否存在
+        # 只改前端的 PR 不会触发后端工作流，此时本 run 没有 backend-allure-results。
+        # 先用 API 探测再决定是否下载，避免缺失时下载步骤在日志里报一堆 error。
+        # 探测本身出错时退回「照常下载」，让下载步骤自己报错，不静默漏掉后端结果。
+        id: backend-results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          exists=true
+          if count=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts?name=backend-allure-results" \
+            --jq '.artifacts | length' 2>/dev/null); then
+            if [ "${count:-0}" -eq 0 ]; then
+              exists=false
+              echo "::warning::本次运行没有 backend-allure-results（例如只改了前端），跳过下载。"
+            fi
+          fi
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+
       - name: 下载后端 allure-results（同一 run 内）
+        if: steps.backend-results.outputs.exists == 'true'
         continue-on-error: true
         uses: actions/download-artifact@v8
         with:
@@ -86,7 +108,7 @@ jobs:
           done
           count=$(find merged -name '*-result.json' | wc -l)
           echo "合并后结果文件数：$count"
-          # 后端必然产出结果；为 0 说明上游 artifact 全缺，直接失败提示排查。
+          # 前后端至少有一份产出结果；为 0 说明上下游 artifact 全缺，直接失败提示排查。
           test "$count" -gt 0
 
       - name: 重写报告顶级分类（后端 / 前端单测 / 前端 E2E）

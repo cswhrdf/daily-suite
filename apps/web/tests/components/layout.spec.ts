@@ -122,6 +122,21 @@ describe('AppBottomNavigation', () => {
     expect(navigation.findComponent(VBottomNavigation).props('modelValue')).toBe('/todos')
     wrapper.unmount()
   })
+
+  it('未配置动作且没有目标路由的条目渲染为普通按钮', async () => {
+    const router = await testRouter('/')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppBottomNavigation, { items: [{ title: 'nav.home' }] }) },
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+    const button = wrapper.find('.v-btn')
+
+    expect(button.text()).toBe('首页')
+    expect(button.element.tagName).toBe('BUTTON')
+    expect(button.attributes('href')).toBeUndefined()
+    wrapper.unmount()
+  })
 })
 
 describe('AppNavigationDrawer', () => {
@@ -146,6 +161,22 @@ describe('AppNavigationDrawer', () => {
       '便签',
       '待办',
     ])
+    wrapper.unmount()
+  })
+
+  it('未配置动作且没有目标路由的条目渲染为无链接的列表项', async () => {
+    display.smAndDown = false
+    display.mdAndUp = true
+    const router = await testRouter('/')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppNavigationDrawer, { items: [{ title: 'nav.home' }] }) },
+      global: { plugins: [router] },
+    })
+    await flushPromises()
+    const item = wrapper.findAll('.v-list-item')[0]
+
+    expect(item?.text()).toBe('首页')
+    expect(item?.attributes('href')).toBeUndefined()
     wrapper.unmount()
   })
 })

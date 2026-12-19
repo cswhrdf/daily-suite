@@ -674,6 +674,16 @@ describe('GlobalStickyNoteDrawer', () => {
 
   it('续页失败显示回滚提示，越界移动不发起排序', async () => {
     const { wrapper, store } = await mountDrawer({ open: true })
+    // 越界移动必须在滚动前发出：滚到 800px 后虚拟列表窗口已移出这两项，
+    // 子组件不再渲染，挪到后面发出的 move 事件会被真实组件吞掉（无法覆盖守卫分支）。
+    const items = wrapper.findAllComponents(StickyNoteDrawerItem)
+    expect(items).toHaveLength(2)
+    items[0]?.vm.$emit('move', 1, -1)
+    items[1]?.vm.$emit('move', 2, 1)
+    items[0]?.vm.$emit('move', 999, 1)
+    await flushPromises()
+    expect(mocks.reorder).not.toHaveBeenCalled()
+
     const target = wrapper.get('[data-test="sticky-note-drawer-wall"]').element as HTMLElement
     setScrollMetrics(target)
     store.pagination.next = '/sticky-notes/?page=2'
@@ -684,13 +694,6 @@ describe('GlobalStickyNoteDrawer', () => {
     target.dispatchEvent(new Event('scroll'))
     await flushPromises()
     expect(useSnackbarState().state.message).toContain('续页失败')
-
-    const items = wrapper.findAllComponents(StickyNoteDrawerItem)
-    items[0]?.vm.$emit('move', 1, -1)
-    items[1]?.vm.$emit('move', 2, 1)
-    items[0]?.vm.$emit('move', 999, 1)
-    await flushPromises()
-    expect(mocks.reorder).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

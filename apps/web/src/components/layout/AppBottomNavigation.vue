@@ -42,7 +42,13 @@ const selectedPath = computed(() => {
       >
         <span class="text-caption">{{ t(item.title) }}</span>
       </v-btn>
-      <v-btn v-else :aria-label="t(item.title)" :to="item.to" :value="item.to" variant="text">
+      <v-btn
+        v-else
+        :aria-label="t(item.title)"
+        v-bind="item.to ? { to: item.to } : {}"
+        :value="item.to"
+        variant="text"
+      >
         <span class="text-caption">{{ t(item.title) }}</span>
       </v-btn>
     </template>

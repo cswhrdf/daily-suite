@@ -68,7 +68,7 @@ const hasFilters = computed(
       <v-btn
         :aria-pressed="pinnedFirst"
         class="sticky-note-pin-button"
-        :color="pinnedFirst ? 'primary' : undefined"
+        v-bind="pinnedFirst ? { color: 'primary' } : {}"
         data-test="sticky-note-pinned-first"
         :prepend-icon="pinnedFirst ? 'mdi-pin' : 'mdi-pin-outline'"
         :variant="pinnedFirst ? 'tonal' : 'outlined'"
@@ -78,7 +78,7 @@ const hasFilters = computed(
       </v-btn>
       <v-btn
         :aria-pressed="archived"
-        :color="archived ? 'secondary' : undefined"
+        v-bind="archived ? { color: 'secondary' } : {}"
         data-test="sticky-note-archive-toggle"
         :prepend-icon="archived ? 'mdi-archive' : 'mdi-archive-outline'"
         :variant="archived ? 'tonal' : 'outlined'"
