@@ -37,8 +37,7 @@ pnpm run lint && pnpm run lint:style && pnpm run typecheck && pnpm run test
 | `report.yml` | Backend / Frontend CI 结束后，可手动 | 合并前后端 `allure-results` 并生成 Allure 报告 artifact |
 | `security.yml` | 推送 `main`、依赖与 `docker/**` 变更的 PR、每周一、手动 | Trivy（fs / image）、gitleaks 扫完整历史，命中即失败 |
 | `dependency-review.yml` | PR → `main` | 只看本 PR 新引入/升级的依赖，`high` 及以上阻断 |
-| `dependabot-auto-approve.yml` | `dependabot[bot]` 的 PR | 兼容性评分达阈值且非 major 时自动 approve 并开启 auto-merge |
-| `dependabot.yml` | 每周一 04:00（Asia/Shanghai） | 更新 uv、npm（含 pnpm workspace）、github-actions |
+| `dependabot.yml` | 每周一 04:00（Asia/Shanghai） | 更新 uv、npm（含 pnpm workspace）、github-actions；按生态分组后直接对 `main` 开 PR |
 
 触发条件、各 workflow 的完整命令、需要配置的 Secrets / Variables、Renovate 与权限设置见 [docs/ci-cd.md](docs/ci-cd.md)。基础镜像的 digest 固定与升级流程见 [docs/base-image-updates.md](docs/base-image-updates.md)。
 

@@ -34,8 +34,7 @@
 | Dependabot | uv、npm、github-actions |
 | Renovate | 仅 Dockerfile 的 `FROM`（pin digest + digest 更新） |
 
-- `dependabot-auto-approve.yml` 的兼容性评分门禁不变。
-- Renovate PR 的 actor 不是 `dependabot[bot]`，因此不会被自动 approve／merge，需人工评审。
+- 依赖更新 PR（Dependabot / Renovate）一律人工评审后合并，不设自动 approve／auto-merge。
 
 ## 首次接入步骤
 
