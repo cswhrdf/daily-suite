@@ -6,6 +6,7 @@ import {
   create,
   get,
   getShared,
+  getSharedFolders,
   getSharedIndex,
   list,
   listNext,
@@ -205,6 +206,13 @@ describe('notes api', () => {
 
     await expect(listSharedNext('/notes/shared/?page=2')).resolves.toEqual(sharedPage)
     expect(mocks.get).toHaveBeenNthCalledWith(4, '/notes/shared/?page=2')
+
+    const controller = new AbortController()
+    await listShared({ search: '取消' }, { signal: controller.signal })
+    expect(mocks.get).toHaveBeenNthCalledWith(5, '/notes/shared/', {
+      params: { search: '取消' },
+      signal: controller.signal,
+    })
   })
 
   it('访问共享详情与复制动作端点', async () => {
@@ -239,5 +247,18 @@ describe('notes api', () => {
 
     await expect(getSharedIndex()).resolves.toEqual(entries)
     expect(mocks.get).toHaveBeenCalledWith('/notes/shared/index/')
+  })
+
+  it('读取共享路径索引端点并透传请求失败', async () => {
+    const entries = [
+      { id: 9, title: '共享笔记', username: 'bob', folder_path: ['目录'] },
+      { id: 10, title: '根笔记', username: 'alice', folder_path: [] },
+    ]
+    mocks.get.mockResolvedValueOnce({ data: entries })
+    await expect(getSharedFolders()).resolves.toEqual(entries)
+    expect(mocks.get).toHaveBeenCalledWith('/notes/shared/folders/')
+
+    mocks.get.mockRejectedValueOnce(new AxiosError('网络失败'))
+    await expect(getSharedFolders()).rejects.toMatchObject({ kind: 'network' })
   })
 })

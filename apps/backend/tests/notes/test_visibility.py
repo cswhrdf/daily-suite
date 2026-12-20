@@ -13,6 +13,7 @@ from notes.models.note import Note
 from notes.services.visibility import (
     is_folder_public,
     is_note_public,
+    public_folder_paths,
     public_note_queryset,
     visible_note_ids_for,
     visible_shared_queryset,
@@ -139,3 +140,41 @@ def test_public_note_queryset_tolerates_folder_cycle() -> None:
     Folder.objects.filter(pk=left.pk).update(parent_id=right.pk)
 
     assert list(public_note_queryset()) == []
+
+
+@pytest.mark.django_db
+def test_public_folder_paths_covers_root_public_inherited_private_and_missing() -> None:
+    owner = create_user("dave")
+    root_note = create_note(owner, title="根目录", is_public=True)
+    public_root = create_folder(owner, name="公开根", is_public=True)
+    child = create_folder(owner, name="子目录", parent=public_root)
+    inherited_note = create_note(owner, title="继承公开", folder=child)
+    private_folder = create_folder(owner, name="私有目录")
+    private_path_note = create_note(
+        owner,
+        title="私有目录公开",
+        folder=private_folder,
+        is_public=True,
+    )
+    mysterious_note = Note(owner=owner, title="缺失文件夹", folder_id=999_999)
+
+    paths = public_folder_paths(
+        [root_note, inherited_note, private_path_note, mysterious_note],
+    )
+
+    assert paths[root_note.pk] == []
+    assert paths[inherited_note.pk] == ["公开根", "子目录"]
+    assert paths[private_path_note.pk] is None
+    assert paths[mysterious_note.pk] is None
+    assert public_folder_paths([]) == {}
+
+
+@pytest.mark.django_db
+def test_public_folder_paths_tolerates_folder_cycle() -> None:
+    owner = create_user("erin")
+    left = create_folder(owner, name="左", is_public=True)
+    right = create_folder(owner, name="右", parent=left)
+    cycle_note = create_note(owner, title="环内笔记", folder=right)
+    Folder.objects.filter(pk=left.pk).update(parent_id=right.pk)
+
+    assert public_folder_paths([cycle_note]) == {cycle_note.pk: None}

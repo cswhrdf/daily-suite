@@ -176,6 +176,52 @@ def test_shared_index_returns_visible_public_titles_only(
 
 
 @pytest.mark.django_db
+def test_shared_folders_requires_authentication() -> None:
+    response = APIClient().get(reverse("shared-note-folders"))
+
+    assert response.status_code == 401
+
+
+@pytest.mark.django_db
+def test_shared_folders_returns_public_folder_paths_only(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    owner = create_owner()
+    public_folder = create_folder(owner, name="公开目录", is_public=True)
+    child = create_folder(owner, name="子目录", parent=public_folder)
+    inherited = create_note(owner, title="继承公开", folder=child)
+    root_note = create_note(owner, title="根公开", is_public=True)
+    private_folder = create_folder(owner, name="私有目录")
+    private_path_note = create_note(
+        owner,
+        title="私有目录公开",
+        folder=private_folder,
+        is_public=True,
+    )
+    create_note(owner, title="完全私有", folder=private_folder)
+    own_public = create_note(auth_user, title="自己的公开", is_public=True)
+
+    response = auth_client.get(reverse("shared-note-folders"))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["id"] for item in body] == sorted(
+        [inherited.pk, root_note.pk, private_path_note.pk]
+    )
+    by_id = {item["id"]: item for item in body}
+    assert by_id[inherited.pk] == {
+        "id": inherited.pk,
+        "title": "继承公开",
+        "username": owner.username,
+        "folder_path": ["公开目录", "子目录"],
+    }
+    assert by_id[root_note.pk]["folder_path"] == []
+    assert by_id[private_path_note.pk]["folder_path"] is None
+    assert own_public.pk not in by_id
+
+
+@pytest.mark.django_db
 def test_shared_detail_uses_author_plugin_config_and_hides_private_fields(
     auth_client: APIClient,
     auth_user: User,

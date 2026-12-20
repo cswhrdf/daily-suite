@@ -24,6 +24,7 @@ import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppInlineError from '@/components/shared/AppInlineError.vue'
 import { useSafeExecute } from '@/composables/useInitialStates'
+import { usePreviewNavigation } from '@/composables/usePreviewNavigation'
 import { useShortcut } from '@/composables/useShortcut'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useAuthStore } from '@/stores/auth'
@@ -48,6 +49,7 @@ const store = useNotesStore()
 const uiStore = useUiStore()
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
+const { scrollToAnchor, scrollToBlock } = usePreviewNavigation()
 const browserRef = ref<InstanceType<typeof NotesBrowser> | null>(null)
 const browserOpen = ref(false)
 const insertDialogOpen = ref(false)
@@ -118,6 +120,10 @@ const activeNoteIsPublic = computed(
     store.activeDetail !== null &&
     (store.activeDetail.is_public === true || activeNoteInheritedPublic.value),
 )
+/** 预览嵌入块的自嵌入/循环检测标识：草稿无主键时不启用。 */
+const activeSourceKey = computed(() =>
+  isCreating.value || store.activeNoteId === null ? '' : `own-${String(store.activeNoteId)}`,
+)
 const editorKey = computed(() =>
   isCreating.value ? `new-${String(createRevision.value)}` : `note-${String(store.activeNoteId)}`,
 )
@@ -160,6 +166,7 @@ const backlinksOpen = ref(false)
 const ambiguousTitle = ref('')
 const ambiguousCandidates = ref<number[]>([])
 const ambiguousAnchor = ref<string | null>(null)
+const ambiguousBlock = ref<string | null>(null)
 const ambiguousOpen = computed(() => ambiguousCandidates.value.length > 0)
 
 function runToolbarCommand(command: ToolbarCommand): void {
@@ -260,7 +267,12 @@ function showFailure(error: unknown): void {
 }
 
 async function loadInitial(): Promise<void> {
-  await Promise.allSettled([store.fetchFolders(), store.fetchNotes(), store.fetchSharedIndex()])
+  await Promise.allSettled([
+    store.fetchFolders(),
+    store.fetchNotes(),
+    store.fetchSharedIndex(),
+    store.fetchSharedFolders(),
+  ])
 }
 
 function startCreate(folderId: number | null = store.filters.folder): void {
@@ -352,9 +364,16 @@ function routeAnchor(): string {
   return typeof first === 'string' ? first.trim() : ''
 }
 
-function scrollToRouteAnchor(): void {
+function routeBlock(): string {
+  const raw = route.query['block']
+  const first = Array.isArray(raw) ? raw[0] : raw
+  return typeof first === 'string' ? first.trim() : ''
+}
+
+function scrollToRouteTarget(): void {
+  const block = routeBlock()
   const anchor = routeAnchor()
-  if (anchor === '') {
+  if (block === '' && anchor === '') {
     return
   }
   void nextTick(() => {
@@ -362,10 +381,11 @@ function scrollToRouteAnchor(): void {
     if (!(preview instanceof HTMLElement)) {
       return
     }
-    const heading = [...preview.querySelectorAll('h1, h2, h3, h4, h5, h6')].find(
-      (element) => element.textContent.trim() === anchor,
-    )
-    heading?.scrollIntoView({ block: 'start' })
+    if (block !== '') {
+      scrollToBlock(preview, block)
+      return
+    }
+    scrollToAnchor(preview, anchor)
   })
 }
 
@@ -377,7 +397,10 @@ async function selectNote(id: number): Promise<void> {
   const detail = await execute(() => store.fetchDetail(id))
   if (detail !== undefined) {
     applyDetail(detail)
-    scrollToRouteAnchor()
+    if (routeBlock() !== '') {
+      viewMode.value = 'preview'
+    }
+    scrollToRouteTarget()
   }
 }
 
@@ -390,7 +413,10 @@ async function retryDetail(): Promise<void> {
   const detail = await execute(() => store.fetchDetail(id))
   if (detail !== undefined && !preserveDraft) {
     applyDetail(detail)
-    scrollToRouteAnchor()
+    if (routeBlock() !== '') {
+      viewMode.value = 'preview'
+    }
+    scrollToRouteTarget()
   }
 }
 
@@ -409,19 +435,25 @@ function openFromQuery(): void {
 }
 
 /** 互链跳转：只替换 ?note= 深链，交由 watch 完成选中，不污染历史栈。 */
-function openNote(id: number, anchor?: string): void {
+function openNote(id: number, anchor?: string, blockId?: string): void {
   const query: Record<string, string> = { note: String(id) }
   if (anchor !== undefined && anchor !== '') {
     query['anchor'] = anchor
+  }
+  if (blockId !== undefined && blockId !== '') {
+    query['block'] = blockId
   }
   void router.replace({ query })
 }
 
 /** 跨用户互链跳转到共享详情。 */
-function openSharedNote(id: number, anchor?: string): void {
+function openSharedNote(id: number, anchor?: string, blockId?: string): void {
   const query: Record<string, string> = {}
   if (anchor !== undefined && anchor !== '') {
     query['anchor'] = anchor
+  }
+  if (blockId !== undefined && blockId !== '') {
+    query['block'] = blockId
   }
   void router.push({ name: 'notes-shared-detail', params: { id }, query })
 }
@@ -431,18 +463,26 @@ function openSharedSearch(username: string, title: string): void {
   void router.push({ name: 'notes-shared', query: { author: username, title } })
 }
 
-function showAmbiguousCandidates(title: string, candidates: number[], anchor?: string): void {
+function showAmbiguousCandidates(
+  title: string,
+  candidates: number[],
+  anchor?: string,
+  blockId?: string,
+): void {
   ambiguousTitle.value = title
   ambiguousCandidates.value = candidates
   ambiguousAnchor.value = anchor ?? null
+  ambiguousBlock.value = blockId ?? null
 }
 
 function pickAmbiguousCandidate(id: number): void {
   const anchor = ambiguousAnchor.value ?? undefined
+  const block = ambiguousBlock.value ?? undefined
   ambiguousCandidates.value = []
   ambiguousTitle.value = ''
   ambiguousAnchor.value = null
-  openNote(id, anchor)
+  ambiguousBlock.value = null
+  openNote(id, anchor, block)
 }
 
 function openBacklinkTarget(id: number): void {
@@ -649,7 +689,16 @@ watch(
   () => route.query['anchor'],
   () => {
     if (route.query['note'] !== undefined) {
-      scrollToRouteAnchor()
+      scrollToRouteTarget()
+    }
+  },
+)
+watch(
+  () => route.query['block'],
+  () => {
+    if (route.query['note'] !== undefined && routeBlock() !== '') {
+      viewMode.value = 'preview'
+      scrollToRouteTarget()
     }
   },
 )
@@ -869,10 +918,16 @@ onBeforeUnmount(() => {
                   class="notes-preview-pane"
                   :content="draftContent"
                   :current-username="auth.me?.username ?? ''"
+                  :load-shared-content="store.loadSharedContent"
                   :note-index="store.titleIndex"
+                  :own-notes="store.ordered"
+                  :own-path-index="store.ownPathIndex"
                   :plugin-keys="enabledPluginKeys"
                   :self-index="store.titleIndex"
+                  :shared-block-count="store.cachedSharedBlockCount"
                   :shared-index="store.sharedIndex"
+                  :shared-path-index="store.sharedPathIndex"
+                  :source-key="activeSourceKey"
                   @ambiguous-title="showAmbiguousCandidates"
                   @open-note="openNote"
                   @open-shared-note="openSharedNote"

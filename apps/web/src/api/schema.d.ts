@@ -479,6 +479,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notes/shared/folders/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出共享路径索引
+         * @description 共享路径只读索引。
+         *
+         *     返回「非当前用户所有且对当前用户可见」的公开笔记精简条目
+         *     （``id`` / ``title`` / ``username`` / ``folder_path``），供前端解析
+         *     ``[[@用户名/文件夹/标题]]`` 路径引用；不分页，作者自己的笔记不在结果内。
+         *     ``folder_path`` 为从根到所属文件夹的名称数组：根目录笔记为空数组；
+         *     所属文件夹链没有任何公开文件夹（或异常环、文件夹缺失）时为 ``null``，
+         *     不向其他用户泄露私有文件夹名。
+         */
+        get: operations["notes_shared_folders_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notes/shared/index/": {
         parameters: {
             query?: never;
@@ -1528,6 +1555,20 @@ export interface components {
                 [key: string]: boolean;
             };
         };
+        /**
+         * @description 共享路径索引项：只暴露主键、作者、标题与公开文件夹路径。
+         *
+         *     ``folder_path`` 为从根到所属文件夹的名称数组；根目录笔记为空数组；
+         *     文件夹链没有公开文件夹（或异常环）时为 ``null``，不泄露私有文件夹名。
+         */
+        SharedNoteFolderIndex: {
+            readonly id: number;
+            /** 标题 */
+            readonly title: string;
+            readonly username: string;
+            /** @description 读取视图预计算并注入的公开文件夹路径映射。 */
+            readonly folder_path: string[] | null;
+        };
         /** @description 共享标题索引项：只暴露定位跨用户引用所需的主键、作者与标题。 */
         SharedNoteIndex: {
             readonly id: number;
@@ -2416,6 +2457,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Note"];
+                };
+            };
+        };
+    };
+    notes_shared_folders_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回对当前用户可见的公开笔记路径精简索引数组。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedNoteFolderIndex"][];
                 };
             };
         };

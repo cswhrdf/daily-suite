@@ -1,0 +1,208 @@
+/** 笔记互链解析辅助：L4 路径索引、路径优先回退与 L2 锚点小节提取。 */
+import { sharedIndexKey } from '@/utils/noteGraph'
+
+export interface FolderPathNode {
+  id: number
+  name: string
+  parent_id: number | null
+}
+
+export interface NotePathNode {
+  id: number
+  title: string
+  folder_id: number | null
+}
+
+export interface SharedFolderEntry {
+  id: number
+  title: string
+  username: string
+  folder_path: readonly string[] | null
+}
+
+const SEGMENT_SEPARATOR = '\u0000'
+const TITLE_SEPARATOR = '\u0001'
+
+function pathSegmentsKey(folderPath: readonly string[]): string {
+  return folderPath.map((segment) => segment.trim()).join(SEGMENT_SEPARATOR)
+}
+
+/** 自己的笔记路径索引键：文件夹路径 + 标题。 */
+export function ownPathIndexKey(folderPath: readonly string[], title: string): string {
+  return `${pathSegmentsKey(folderPath)}${TITLE_SEPARATOR}${title.trim()}`
+}
+
+/** 跨用户路径索引键：用户名 + 文件夹路径 + 标题。 */
+export function sharedPathIndexKey(
+  username: string,
+  folderPath: readonly string[],
+  title: string,
+): string {
+  return `${username.trim()}${SEGMENT_SEPARATOR}${pathSegmentsKey(folderPath)}${TITLE_SEPARATOR}${title.trim()}`
+}
+
+function folderChain(
+  folderId: number,
+  foldersById: ReadonlyMap<number, FolderPathNode>,
+): string[] | null {
+  const chain: string[] = []
+  const seen = new Set<number>()
+  let currentId: number | null = folderId
+  while (currentId !== null) {
+    if (seen.has(currentId)) {
+      return null
+    }
+    seen.add(currentId)
+    const folder = foldersById.get(currentId)
+    if (folder === undefined) {
+      return null
+    }
+    chain.unshift(folder.name)
+    currentId = folder.parent_id
+  }
+  return chain
+}
+
+/** 构建自己笔记的「文件夹路径 + 标题 → 主键列表」索引；根目录与异常环不入索引。 */
+export function buildOwnPathIndex(
+  notes: readonly NotePathNode[],
+  folders: readonly FolderPathNode[],
+): ReadonlyMap<string, readonly number[]> {
+  const foldersById = new Map(folders.map((folder) => [folder.id, folder]))
+  const index = new Map<string, number[]>()
+  for (const note of notes) {
+    if (note.folder_id === null) {
+      continue
+    }
+    const chain = folderChain(note.folder_id, foldersById)
+    if (chain === null || chain.length === 0) {
+      continue
+    }
+    const key = ownPathIndexKey(chain, note.title)
+    const existing = index.get(key)
+    if (existing === undefined) {
+      index.set(key, [note.id])
+    } else {
+      existing.push(note.id)
+    }
+  }
+  return index
+}
+
+/** 构建公开笔记的路径索引，跳过没有公开路径（`null` 或根目录）的条目。 */
+export function buildSharedFolderPathIndex(
+  entries: readonly SharedFolderEntry[],
+): ReadonlyMap<string, readonly number[]> {
+  const index = new Map<string, number[]>()
+  for (const entry of entries) {
+    if (entry.folder_path === null || entry.folder_path.length === 0) {
+      continue
+    }
+    const key = sharedPathIndexKey(entry.username, entry.folder_path, entry.title)
+    const existing = index.get(key)
+    if (existing === undefined) {
+      index.set(key, [entry.id])
+    } else {
+      existing.push(entry.id)
+    }
+  }
+  return index
+}
+
+function resolveWithPath(
+  rawTitle: string,
+  exactLookup: (title: string) => readonly number[] | undefined,
+  pathLookup: (folderPath: readonly string[], title: string) => readonly number[] | undefined,
+): readonly number[] {
+  const title = rawTitle.trim()
+  if (title === '') {
+    return []
+  }
+  const exact = exactLookup(title)
+  if (exact !== undefined && exact.length > 0) {
+    return exact
+  }
+  if (!title.includes('/')) {
+    return []
+  }
+  const segments = title.split('/').map((segment) => segment.trim())
+  const found = new Set<number>()
+  for (let depth = 1; depth < segments.length; depth += 1) {
+    const folderPath = segments.slice(0, depth)
+    const titleCandidate = segments.slice(depth).join('/').trim()
+    if (folderPath.some((segment) => segment === '') || titleCandidate === '') {
+      continue
+    }
+    const ids = pathLookup(folderPath, titleCandidate)
+    if (ids !== undefined) {
+      for (const id of ids) {
+        found.add(id)
+      }
+    }
+  }
+  return [...found]
+}
+
+/**
+ * 解析自己的目标标题：优先完整标题命中，未命中且含 `/` 时按文件夹路径逐层尝试。
+ *
+ * 完整标题优先保证既有 L1「标题可含 `/`」语义不被破坏；路径匹配收集所有
+ * 可能的分段结果，多主键时交由调用方按歧义处理。
+ */
+export function resolveOwnTarget(
+  title: string,
+  titleIndex: ReadonlyMap<string, readonly number[]>,
+  pathIndex: ReadonlyMap<string, readonly number[]>,
+): readonly number[] {
+  return resolveWithPath(
+    title,
+    (candidate) => titleIndex.get(candidate),
+    (folderPath, candidate) => pathIndex.get(ownPathIndexKey(folderPath, candidate)),
+  )
+}
+
+/** 解析跨用户目标标题：完整标题优先，未命中且含 `/` 时按公开文件夹路径尝试。 */
+export function resolveSharedTarget(
+  username: string,
+  title: string,
+  sharedIndex: ReadonlyMap<string, readonly number[]>,
+  sharedPathIndex: ReadonlyMap<string, readonly number[]>,
+): readonly number[] {
+  return resolveWithPath(
+    title,
+    (candidate) => sharedIndex.get(sharedIndexKey(username, candidate)),
+    (folderPath, candidate) =>
+      sharedPathIndex.get(sharedPathIndexKey(username, folderPath, candidate)),
+  )
+}
+
+/** 提取 Markdown 中指定标题及其下属内容的小节；找不到返回 `null`。 */
+export function extractMarkdownSection(content: string, anchor: string): string | null {
+  const target = anchor.trim()
+  if (target === '') {
+    return null
+  }
+  const lines = content.split(/\r?\n/)
+  let start = -1
+  let level = 0
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    const match = /^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)
+    if (match === null) {
+      continue
+    }
+    const headingLevel = (match[1] ?? '#').length
+    const headingText = (match[2] ?? '').trim()
+    if (start === -1) {
+      if (headingText === target) {
+        start = index
+        level = headingLevel
+      }
+      continue
+    }
+    if (headingLevel <= level) {
+      return lines.slice(start, index).join('\n').trim()
+    }
+  }
+  return start === -1 ? null : lines.slice(start).join('\n').trim()
+}

@@ -5,6 +5,7 @@ import { ApiError } from '@/api/errors'
 import type { Folder, FolderInput } from '@/api/folders'
 import type { Note, NoteDetail, NoteInput } from '@/api/notes'
 import { useNotesStore } from '@/stores/notes'
+import { ownPathIndexKey } from '@/utils/noteResolution'
 
 import { copyMarkdownNoteFixtures, folderFixtures, toNoteDetail } from '../fixtures/entities'
 import { at, required } from '../utils/data'
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   listSharedNext: vi.fn(),
   getShared: vi.fn(),
   getSharedIndex: vi.fn(),
+  getSharedFolders: vi.fn(),
   copyShared: vi.fn(),
   listFolders: vi.fn(),
   createFolder: vi.fn(),
@@ -45,6 +47,7 @@ vi.mock('@/api/notes', () => ({
   listSharedNext: mocks.listSharedNext,
   getShared: mocks.getShared,
   getSharedIndex: mocks.getSharedIndex,
+  getSharedFolders: mocks.getSharedFolders,
   copyShared: mocks.copyShared,
 }))
 vi.mock('@/api/folders', () => ({
@@ -629,5 +632,61 @@ describe('notes store', () => {
     mocks.getSharedIndex.mockRejectedValueOnce(apiError('索引失败'))
     await expect(store.fetchSharedIndex()).resolves.toBeUndefined()
     expect(store.sharedIndex.get('alice\u0000公开')).toEqual([7, 8])
+  })
+
+  it('共享路径索引按用户名/文件夹/标题聚合并在失败时保留旧值', async () => {
+    const store = useNotesStore()
+    mocks.getSharedFolders.mockResolvedValueOnce([
+      { id: 7, username: 'alice', title: '公开', folder_path: ['目录', '子'] },
+      { id: 8, username: 'alice', title: '根笔记', folder_path: [] },
+      { id: 9, username: 'alice', title: '私有目录公开', folder_path: null },
+    ])
+    await expect(store.fetchSharedFolders()).resolves.toBeUndefined()
+    expect(store.sharedPathIndex.get('alice\u0000目录\u0000子\u0001公开')).toEqual([7])
+    expect(store.sharedPathIndex.size).toBe(1)
+
+    mocks.getSharedFolders.mockRejectedValueOnce(apiError('路径索引失败'))
+    await expect(store.fetchSharedFolders()).resolves.toBeUndefined()
+    expect(store.sharedPathIndex.size).toBe(1)
+  })
+
+  it('自己的路径索引随笔记与文件夹构建', async () => {
+    const store = useNotesStore()
+    mocks.list.mockResolvedValueOnce([
+      { ...at(copyMarkdownNoteFixtures(), 0), id: 21, title: '目标', folder_id: 1 },
+      { ...at(copyMarkdownNoteFixtures(), 0), id: 22, title: '深层', folder_id: 2 },
+    ])
+    mocks.listFolders.mockResolvedValueOnce(foldersCopy())
+    await store.fetchNotes()
+    await store.fetchFolders()
+    expect(store.ownPathIndex.get(ownPathIndexKey(['工作'], '目标'))).toEqual([21])
+    expect(store.ownPathIndex.get(ownPathIndexKey(['工作', '项目'], '深层'))).toEqual([22])
+  })
+
+  it('共享正文按主键缓存、并发去重并暴露缓存块计数', async () => {
+    const store = useNotesStore()
+    const detail = {
+      id: 11,
+      title: '共享详情',
+      content_text: '摘要',
+      author: { id: 2, username: 'bob' },
+      updated_at: '2026-12-01T08:00:00Z',
+      is_public: true,
+      content_md: '段落 ^blk\n\n另一段 ^blk',
+      resolved_plugins: { mermaid: true },
+    }
+    expect(store.cachedSharedBlockCount(11, 'blk')).toBeUndefined()
+    const request = deferred<typeof detail>()
+    mocks.getShared.mockReturnValueOnce(request.promise)
+    const first = store.loadSharedContent(11)
+    const second = store.loadSharedContent(11)
+    expect(mocks.getShared).toHaveBeenCalledTimes(1)
+    request.resolve(detail)
+    await expect(first).resolves.toEqual(detail)
+    await expect(second).resolves.toEqual(detail)
+    expect(store.cachedSharedBlockCount(11, 'blk')).toBe(2)
+    expect(store.cachedSharedBlockCount(11, 'missing')).toBe(0)
+    await expect(store.loadSharedContent(11)).resolves.toEqual(detail)
+    expect(mocks.getShared).toHaveBeenCalledTimes(1)
   })
 })

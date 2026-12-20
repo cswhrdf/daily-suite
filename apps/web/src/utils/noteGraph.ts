@@ -3,13 +3,36 @@ import type { Note } from '@/api/notes'
 /**
  * 解析出的 wiki 链接：``username`` 在跨用户引用（``@用户名/标题``）时为用户
  * 名，自己的笔记链接为 ``null``；``title`` 是目标标题，``label`` 是显示文本
- * （无别名时等于标题）。
+ * （无别名时等于标题）；``blockId`` 是可选块 ID，``embed`` 标记 ``![[...]]``。
  */
 export interface WikilinkMatch {
   username: string | null
   title: string
   anchor: string | null
   label: string
+  blockId: string | null
+  embed: boolean
+}
+
+const BLOCK_ID_PATTERN = /^[A-Za-z0-9_-]+$/
+
+/** 拆分目标末段未转义的 ``^块 ID``，并把转义的 ``\^`` 还原为字面量。 */
+function splitBlockId(target: string): { title: string; blockId: string | null } {
+  for (let index = target.length - 1; index >= 0; index -= 1) {
+    if (target[index] !== '^') {
+      continue
+    }
+    if (index > 0 && target[index - 1] === '\\') {
+      continue
+    }
+    const prefix = target.slice(0, index).trim()
+    const blockId = target.slice(index + 1).trim()
+    if (prefix === '' || !BLOCK_ID_PATTERN.test(blockId)) {
+      continue
+    }
+    return { title: prefix.replaceAll('\\^', '^'), blockId }
+  }
+  return { title: target.replaceAll('\\^', '^'), blockId: null }
 }
 
 /** 共享标题索引条目，与 ``GET /api/notes/shared/index/`` 的响应结构一致。 */
@@ -36,13 +59,16 @@ export function parseNoteIdList(raw: string | null): number[] {
 }
 
 /**
- * 解析 `[[...]]` 的内部原文，兼容自己的笔记、锚点与 `@用户名/标题` 跨用户引用。
+ * 解析 `[[...]]` 的内部原文，兼容自己的笔记、锚点、`@用户名/标题` 跨用户引用、
+ * L2 嵌入（由 `embed` 参数传入）、L3 块 ID 与 L4 路径（`/` 保留在标题中，
+ * 由解析层决定按完整标题还是文件夹路径命中）。
  *
  * `|` 取最末一个分隔显示文本；`#` 取首个分隔锚点（锚点可继续包含 `#`）；
+ * `^` 在锚点之前按「末尾未转义的 `^` + 受限块 ID」分隔块引用；
  * `@` 仅允许出现在目标开头，按首个 `/` 拆分为用户名与标题（标题可继续包含 `/`）；
  * 用户名或标题为空时回退为普通标题，锚点为空时省略。
  */
-export function parseWikilink(raw: string): WikilinkMatch | null {
+export function parseWikilink(raw: string, embed = false): WikilinkMatch | null {
   const trimmed = raw.trim()
   if (trimmed === '' || trimmed.includes('[') || trimmed.includes(']') || trimmed.includes('\n')) {
     return null
@@ -53,11 +79,13 @@ export function parseWikilink(raw: string): WikilinkMatch | null {
     return null
   }
   const hashIndex = targetWithAnchor.indexOf('#')
-  const target = hashIndex === -1 ? targetWithAnchor : targetWithAnchor.slice(0, hashIndex).trim()
+  const targetWithBlock =
+    hashIndex === -1 ? targetWithAnchor : targetWithAnchor.slice(0, hashIndex).trim()
   const rawAnchor = hashIndex === -1 ? '' : targetWithAnchor.slice(hashIndex + 1).trim()
-  if (target === '') {
+  if (targetWithBlock === '') {
     return null
   }
+  const { title: target, blockId } = splitBlockId(targetWithBlock)
   const anchor = rawAnchor === '' ? null : rawAnchor
   const rawLabel = separator === -1 ? '' : trimmed.slice(separator + 1).trim()
   if (target.startsWith('@')) {
@@ -66,11 +94,25 @@ export function parseWikilink(raw: string): WikilinkMatch | null {
       const username = target.slice(1, slash).trim()
       const title = target.slice(slash + 1).trim()
       if (username !== '' && title !== '') {
-        return { username, title, anchor, label: rawLabel === '' ? title : rawLabel }
+        return {
+          username,
+          title,
+          anchor,
+          label: rawLabel === '' ? title : rawLabel,
+          blockId,
+          embed,
+        }
       }
     }
   }
-  return { username: null, title: target, anchor, label: rawLabel === '' ? target : rawLabel }
+  return {
+    username: null,
+    title: target,
+    anchor,
+    label: rawLabel === '' ? target : rawLabel,
+    blockId,
+    embed,
+  }
 }
 
 /** 按出现顺序提取正文中全部 wiki 链接；未闭合的 `[[` 直接结束扫描。 */
@@ -86,7 +128,8 @@ export function extractWikilinks(contentMd: string): WikilinkMatch[] {
     if (close === -1) {
       break
     }
-    const parsed = parseWikilink(contentMd.slice(open + 2, close))
+    const embed = open > 0 && contentMd[open - 1] === '!'
+    const parsed = parseWikilink(contentMd.slice(open + 2, close), embed)
     if (parsed !== null) {
       matches.push(parsed)
     }

@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
   formatNoteLink,
+  isValidLinkBlockId,
+  isValidLinkFolderPath,
   isValidNoteLinkTitle,
+  normalizeLinkBlockId,
+  normalizeLinkFolderPath,
   sanitizeAnchor,
   sanitizeLinkSegment,
 } from '@/components/notes/noteLinkSyntax'
@@ -59,5 +63,47 @@ describe('笔记链接语法拼装', () => {
     expect(formatNoteLink({ title: '标题', alias: 'a|b[c]', anchor: '##a|b' })).toBe(
       '[[标题#ab|abc]]',
     )
+  })
+
+  it('规范化并校验文件夹路径与块 ID', () => {
+    expect(normalizeLinkFolderPath(' 项目 / 子目录 // ')).toBe('项目/子目录')
+    expect(normalizeLinkFolderPath('///')).toBe('')
+    expect(isValidLinkFolderPath('项目/子目录')).toBe(true)
+    expect(isValidLinkFolderPath('')).toBe(true)
+    expect(isValidLinkFolderPath('项目#子目录')).toBe(false)
+    expect(isValidLinkFolderPath('@坏/路径')).toBe(false)
+    expect(normalizeLinkBlockId(' ^^b1 ')).toBe('b1')
+    expect(isValidLinkBlockId('b1')).toBe(true)
+    expect(isValidLinkBlockId('bad id')).toBe(false)
+    expect(isValidLinkBlockId('')).toBe(false)
+  })
+
+  it('拼装 L2–L4 嵌入、路径、块与锚点组合，非法段自动省略', () => {
+    expect(formatNoteLink({ title: '标题', embed: true })).toBe('![[标题]]')
+    expect(formatNoteLink({ title: '标题', folderPath: ' 项目 / 子目录 // ' })).toBe(
+      '[[项目/子目录/标题]]',
+    )
+    expect(
+      formatNoteLink({
+        username: ' bob ',
+        title: '标题',
+        folderPath: '目录',
+        embed: true,
+      }),
+    ).toBe('![[@bob/目录/标题]]')
+    expect(formatNoteLink({ title: '标题', blockId: ' ^b1 ' })).toBe('[[标题^b1]]')
+    expect(
+      formatNoteLink({
+        username: 'bob',
+        title: '标题',
+        folderPath: '目录',
+        blockId: '^^b1',
+        anchor: '小节',
+        alias: '别名',
+        embed: true,
+      }),
+    ).toBe('![[@bob/目录/标题^b1#小节|别名]]')
+    expect(formatNoteLink({ title: '标题', blockId: 'bad id' })).toBe('[[标题]]')
+    expect(formatNoteLink({ title: '标题', folderPath: '坏#路径' })).toBe('[[标题]]')
   })
 })

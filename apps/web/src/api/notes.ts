@@ -10,6 +10,7 @@ type NoteDetailSchema = components['schemas']['NoteDetail']
 type SharedNoteListSchema = components['schemas']['SharedNoteList']
 type SharedNoteDetailSchema = components['schemas']['SharedNoteDetail']
 type SharedNoteIndexSchema = components['schemas']['SharedNoteIndex']
+type SharedNoteFolderIndexSchema = components['schemas']['SharedNoteFolderIndex']
 
 /** 读接口始终返回所属文件夹与正文源；生成类型因序列化器允许缺省而标为可选，故在此收窄。 */
 type NoteReadFields = 'folder_id' | 'content_md'
@@ -19,6 +20,8 @@ export type SharedNote = SharedNoteListSchema
 export type SharedNoteDetail = SharedNoteDetailSchema
 
 export type SharedNoteIndexEntry = SharedNoteIndexSchema
+
+export type SharedNoteFolderIndexEntry = SharedNoteFolderIndexSchema
 
 export type SharedNoteCopyInput = components['schemas']['SharedNoteCopy']
 
@@ -188,11 +191,18 @@ function normalizedText(value: string | undefined): string | undefined {
 }
 
 /** 读取一页共享笔记，支持按作者、标题与关键字筛选。 */
-export async function listShared(query: SharedNoteQuery = {}): Promise<SharedNotePage> {
+export async function listShared(
+  query: SharedNoteQuery = {},
+  options: { signal?: AbortSignal } = {},
+): Promise<SharedNotePage> {
   try {
-    const { data } = await http.get<SharedNotePage>('/notes/shared/', {
+    const config: { params: Record<string, string | number | boolean>; signal?: AbortSignal } = {
       params: sharedQueryParams(query),
-    })
+    }
+    if (options.signal !== undefined) {
+      config.signal = options.signal
+    }
+    const { data } = await http.get<SharedNotePage>('/notes/shared/', config)
     return data
   } catch (error: unknown) {
     throw toApiError(error)
@@ -213,6 +223,16 @@ export async function listSharedNext(url: string): Promise<SharedNotePage> {
 export async function getSharedIndex(): Promise<SharedNoteIndexEntry[]> {
   try {
     const { data } = await http.get<SharedNoteIndexEntry[]>('/notes/shared/index/')
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 读取对当前用户可见的公开笔记路径索引，供跨用户路径引用解析。 */
+export async function getSharedFolders(): Promise<SharedNoteFolderIndexEntry[]> {
+  try {
+    const { data } = await http.get<SharedNoteFolderIndexEntry[]>('/notes/shared/folders/')
     return data
   } catch (error: unknown) {
     throw toApiError(error)

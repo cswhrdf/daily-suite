@@ -2,6 +2,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { ApiError } from '@/api/errors'
 import NotePreview from '@/components/notes/NotePreview.vue'
 import {
   PLUGIN_KEY_HTML_STYLE,
@@ -381,6 +382,463 @@ describe('NotePreview', () => {
     expect(wrapper.get('h2').text()).toBe('新内容')
     expect(wrapper.text()).not.toContain('迟到结果')
     expect(stale.element.innerHTML).toBe('')
+    wrapper.unmount()
+  })
+})
+
+interface PreviewExtras {
+  noteIndex?: ReadonlyMap<string, readonly number[]>
+  sharedIndex?: ReadonlyMap<string, readonly number[]>
+  selfIndex?: ReadonlyMap<string, readonly number[]>
+  ownPathIndex?: ReadonlyMap<string, readonly number[]>
+  sharedPathIndex?: ReadonlyMap<string, readonly number[]>
+  ownNotes?: readonly { id: number; title: string; content_md: string }[]
+  loadSharedContent?: (id: number) => Promise<{
+    title: string
+    content_md: string
+    resolved_plugins: Record<string, boolean>
+  }>
+  sharedBlockCount?: (id: number, blockId: string) => number | undefined
+  sourceKey?: string
+  currentUsername?: string
+  pluginKeys?: readonly string[]
+}
+
+async function mountExtras(
+  content: string,
+  extras: PreviewExtras = {},
+): Promise<ReturnType<typeof mount<typeof NotePreview>>> {
+  const wrapper = mount(NotePreview, {
+    attachTo: document.body,
+    props: { content, ...extras },
+  })
+  await flushPromises()
+  return wrapper
+}
+
+function sharedDetail(
+  contentMd: string,
+  plugins: Record<string, boolean> = {},
+): { title: string; content_md: string; resolved_plugins: Record<string, boolean> } {
+  return { title: '公开', content_md: contentMd, resolved_plugins: plugins }
+}
+
+function deferredPromise<T>(): {
+  promise: Promise<T>
+  resolve: (value: T | PromiseLike<T>) => void
+  reject: (reason?: unknown) => void
+} {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
+}
+
+describe('NotePreview 嵌入块与块引用', () => {
+  it('同步渲染自己的嵌入内容、头部链接与点击跳转', async () => {
+    const note = { id: 22, title: '目标', content_md: '## 被嵌入\n\n正文内容' }
+    const wrapper = await mountExtras('![[目标]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [note],
+      sourceKey: 'own-1',
+    })
+    const figure = wrapper.get('figure.note-embed')
+    expect(figure.attributes('data-embed-state')).toBe('ready')
+    expect(figure.attributes('data-embed-depth')).toBe('1')
+    expect(figure.attributes('aria-label')).toBe('嵌入笔记：目标')
+    expect(figure.get('.note-embed-badge').text()).toBe('嵌入')
+    const link = figure.get('a.note-embed-title')
+    expect(link.text()).toBe('目标')
+    expect(link.attributes('href')).toBe('/notes?note=22')
+    expect(link.attributes('data-note-id')).toBe('22')
+    expect(figure.get('.note-embed-body h2').text()).toBe('被嵌入')
+    expect(figure.get('.note-embed-body').text()).toContain('正文内容')
+
+    link.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('open-note')).toEqual([[22]])
+    wrapper.unmount()
+  })
+
+  it('嵌入锚点仅渲染目标小节，找不到时回退全文', async () => {
+    const content = '# 其他\n\n## 小节\n\n小节内容\n\n## 下一节\n\n不应包含'
+    const note = { id: 22, title: '目标', content_md: content }
+    const wrapper = await mountExtras('![[目标#小节]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [note],
+    })
+    const body = wrapper.get('.note-embed-body')
+    expect(body.text()).toContain('小节内容')
+    expect(body.text()).not.toContain('不应包含')
+    const link = wrapper.get('a.note-embed-title')
+    expect(link.attributes('href')).toBe('/notes?note=22&anchor=%E5%B0%8F%E8%8A%82')
+    link.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('open-note')).toEqual([[22, '小节']])
+    wrapper.unmount()
+
+    const fallback = await mountExtras('![[目标#不存在]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [note],
+    })
+    expect(fallback.get('.note-embed-body').text()).toContain('不应包含')
+    fallback.unmount()
+  })
+
+  it('嵌入缺失、歧义与目标正文缺失时降级为失效态', async () => {
+    const missing = await mountExtras('![[缺失]]')
+    const missingFigure = missing.get('figure.note-embed')
+    expect(missingFigure.attributes('data-embed-state')).toBe('broken')
+    expect(missingFigure.attributes('data-embed-reason')).toBe('missing')
+    expect(missingFigure.get('.note-embed-title-broken').text()).toBe('缺失')
+    expect(missingFigure.get('.note-embed-fallback').text()).toContain('未找到')
+    expect(missingFigure.find('a.note-wikilink').exists()).toBe(false)
+    missing.unmount()
+
+    const ambiguous = await mountExtras('![[歧义]]', {
+      noteIndex: new Map([['歧义', [3, 4]]]),
+    })
+    expect(ambiguous.get('figure.note-embed').attributes('data-embed-reason')).toBe('ambiguous')
+    ambiguous.unmount()
+
+    const noBody = await mountExtras('![[目标]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [],
+    })
+    expect(noBody.get('figure.note-embed').attributes('data-embed-state')).toBe('broken')
+    noBody.unmount()
+  })
+
+  it('自嵌入与嵌套循环按路径检测并降级', async () => {
+    const self = await mountExtras('![[目标]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [{ id: 22, title: '目标', content_md: '自身内容' }],
+      sourceKey: 'own-22',
+    })
+    const selfFigure = self.get('figure.note-embed')
+    expect(selfFigure.attributes('data-embed-state')).toBe('cycle')
+    expect(selfFigure.attributes('data-embed-reason')).toBe('self')
+    expect(selfFigure.get('.note-embed-fallback').text()).toContain('自身')
+    self.unmount()
+
+    const notes = [
+      { id: 1, title: '一', content_md: '![[二]]' },
+      { id: 2, title: '二', content_md: '![[一]]' },
+    ]
+    const cycle = await mountExtras('![[二]]', {
+      noteIndex: new Map([
+        ['一', [1]],
+        ['二', [2]],
+      ]),
+      ownNotes: notes,
+      sourceKey: 'own-1',
+    })
+    expect(cycle.get('figure.note-embed').attributes('data-embed-state')).toBe('ready')
+    const nested = cycle.get('.note-embed-body figure.note-embed')
+    expect(nested.attributes('data-embed-state')).toBe('cycle')
+    expect(nested.attributes('data-embed-reason')).toBe('cycle')
+    expect(nested.get('.note-embed-fallback').text()).toContain('循环引用')
+    cycle.unmount()
+  })
+
+  it('嵌套深度超过 3 时降级为链接提示', async () => {
+    const notes = [
+      { id: 2, title: '二', content_md: '![[三]]' },
+      { id: 3, title: '三', content_md: '![[四]]' },
+      { id: 4, title: '四', content_md: '![[五]]' },
+      { id: 5, title: '五', content_md: '最深层' },
+    ]
+    const wrapper = await mountExtras('![[二]]', {
+      noteIndex: new Map([
+        ['二', [2]],
+        ['三', [3]],
+        ['四', [4]],
+        ['五', [5]],
+      ]),
+      ownNotes: notes,
+      sourceKey: 'own-1',
+    })
+    expect(wrapper.findAll('figure.note-embed[data-embed-state="ready"]')).toHaveLength(3)
+    const deep = wrapper.get('figure.note-embed[data-embed-state="too-deep"]')
+    expect(deep.attributes('data-embed-reason')).toBe('too-deep')
+    expect(deep.get('.note-embed-fallback').text()).toContain('层级过深')
+    wrapper.unmount()
+  })
+
+  it('公开笔记嵌入展示加载态，加载完成后按作者插件渲染', async () => {
+    let resolveDetail:
+      | ((value: {
+          title: string
+          content_md: string
+          resolved_plugins: Record<string, boolean>
+        }) => void)
+      | undefined
+    const loader = vi.fn(
+      () =>
+        new Promise<{
+          title: string
+          content_md: string
+          resolved_plugins: Record<string, boolean>
+        }>((resolve) => {
+          resolveDetail = resolve
+        }),
+    )
+    const wrapper = await mountExtras('![[@alice/公开]]', {
+      sharedIndex: new Map([['alice\u0000公开', [31]]]),
+      currentUsername: 'bob',
+      loadSharedContent: loader,
+    })
+    expect(loader).toHaveBeenCalledWith(31)
+    const figure = wrapper.get('figure.note-embed')
+    expect(figure.attributes('data-embed-state')).toBe('loading')
+    expect(figure.attributes('aria-busy')).toBe('true')
+    expect(figure.findAll('.note-embed-skeleton-line')).toHaveLength(2)
+    expect(figure.text()).toContain('正在加载嵌入笔记')
+
+    resolveDetail?.(sharedDetail('# 公开内容\n\n**粗体** $x$', { math_katex: true }))
+    await flushPromises()
+    expect(figure.attributes('data-embed-state')).toBe('ready')
+    expect(figure.attributes('aria-busy')).toBeUndefined()
+    expect(figure.get('.note-embed-origin').text()).toBe('@alice')
+    const link = figure.get('a.note-embed-title')
+    expect(link.attributes('href')).toBe('/notes/shared/31')
+    expect(link.attributes('data-shared-note-id')).toBe('31')
+    expect(figure.get('.note-embed-body h1').text()).toBe('公开内容')
+    expect(figure.get('.note-embed-body strong').text()).toBe('粗体')
+    expect(figure.find('.note-math-inline .katex').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('公开嵌入失败展示重试，重试成功后渲染；404 按失效处理', async () => {
+    const loader = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError('network', 'apiErrors.network', '嵌入失败', null))
+      .mockResolvedValueOnce(sharedDetail('重试成功'))
+    const wrapper = await mountExtras('![[@alice/公开]]', {
+      sharedIndex: new Map([['alice\u0000公开', [31]]]),
+      currentUsername: 'bob',
+      loadSharedContent: loader,
+    })
+    let figure = wrapper.get('figure.note-embed')
+    expect(figure.attributes('data-embed-state')).toBe('error')
+    expect(figure.get('.note-embed-fallback').text()).toContain('嵌入加载失败')
+    await figure.get('.note-embed-action').trigger('click')
+    await flushPromises()
+    figure = wrapper.get('figure.note-embed')
+    expect(figure.attributes('data-embed-state')).toBe('ready')
+    expect(figure.get('.note-embed-body').text()).toContain('重试成功')
+    wrapper.unmount()
+
+    const notFoundLoader = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError('not_found', 'apiErrors.notFound', '不存在', 404))
+    const notFound = await mountExtras('![[@alice/公开]]', {
+      sharedIndex: new Map([['alice\u0000公开', [31]]]),
+      currentUsername: 'bob',
+      loadSharedContent: notFoundLoader,
+    })
+    expect(notFound.get('figure.note-embed').attributes('data-embed-state')).toBe('broken')
+    notFound.unmount()
+
+    const noLoader = await mountExtras('![[@alice/公开]]', {
+      sharedIndex: new Map([['alice\u0000公开', [31]]]),
+      currentUsername: 'bob',
+    })
+    expect(noLoader.get('figure.note-embed').attributes('data-embed-state')).toBe('broken')
+    noLoader.unmount()
+  })
+
+  it('内容更新后丢弃迟到的公开嵌入结果与迟到失败', async () => {
+    let resolveDetail:
+      | ((value: {
+          title: string
+          content_md: string
+          resolved_plugins: Record<string, boolean>
+        }) => void)
+      | undefined
+    const loader = vi.fn(
+      () =>
+        new Promise<{
+          title: string
+          content_md: string
+          resolved_plugins: Record<string, boolean>
+        }>((resolve) => {
+          resolveDetail = resolve
+        }),
+    )
+    const wrapper = await mountExtras('![[@alice/公开]]', {
+      sharedIndex: new Map([['alice\u0000公开', [31]]]),
+      currentUsername: 'bob',
+      loadSharedContent: loader,
+    })
+    await wrapper.setProps({ content: '## 新内容' })
+    await flushPromises()
+    resolveDetail?.(sharedDetail('# 迟到内容'))
+    await flushPromises()
+    expect(wrapper.find('figure.note-embed').exists()).toBe(false)
+    expect(wrapper.get('h2').text()).toBe('新内容')
+    wrapper.unmount()
+
+    const stale = deferredPromise<{
+      title: string
+      content_md: string
+      resolved_plugins: Record<string, boolean>
+    }>()
+    const rejectingLoader = vi.fn(() => stale.promise)
+    const rejected = await mountExtras('![[@alice/公开]]', {
+      sharedIndex: new Map([['alice\u0000公开', [31]]]),
+      currentUsername: 'bob',
+      loadSharedContent: rejectingLoader,
+    })
+    await rejected.setProps({ content: '## 已更新' })
+    await flushPromises()
+    stale.reject(new ApiError('network', 'apiErrors.network', '迟到失败', null))
+    await flushPromises()
+    expect(rejected.find('figure.note-embed').exists()).toBe(false)
+    expect(rejected.get('h2').text()).toBe('已更新')
+    rejected.unmount()
+  })
+
+  it('长嵌入内容支持展开收起，短内容不出现切换按钮', async () => {
+    const lines = Array.from({ length: 13 }, (_, index) => `第${String(index)}行`).join('\n')
+    const wrapper = await mountExtras('![[长]]', {
+      noteIndex: new Map([['长', [22]]]),
+      ownNotes: [{ id: 22, title: '长', content_md: lines }],
+    })
+    const figure = wrapper.get('figure.note-embed')
+    expect(figure.attributes('data-embed-collapsible')).toBe('true')
+    expect(figure.attributes('data-embed-expanded')).toBe('false')
+    const toggle = figure.get('.note-embed-toggle')
+    expect(toggle.text()).toBe('展开全文')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    expect(figure.attributes('data-embed-expanded')).toBe('true')
+    expect(toggle.text()).toBe('收起')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    await toggle.trigger('click')
+    expect(figure.attributes('data-embed-expanded')).toBe('false')
+    expect(toggle.text()).toBe('展开全文')
+    wrapper.unmount()
+
+    const short = await mountExtras('![[短]]', {
+      noteIndex: new Map([['短', [23]]]),
+      ownNotes: [{ id: 23, title: '短', content_md: '短内容' }],
+    })
+    expect(short.find('.note-embed-toggle').exists()).toBe(false)
+    expect(short.get('figure.note-embed').attributes('data-embed-collapsible')).toBeUndefined()
+    short.unmount()
+  })
+
+  it('块引用渲染链接并携带块参数，缺失与重复块分别降级', async () => {
+    const wrapper = await mountExtras('[[目标^blk]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [{ id: 22, title: '目标', content_md: '段落内容 ^blk' }],
+    })
+    const link = wrapper.get('a.note-wikilink.note-wikilink-block')
+    expect(link.attributes('href')).toBe('/notes?note=22&block=blk')
+    expect(link.attributes('data-note-block')).toBe('blk')
+    expect(link.text()).toBe('目标^')
+    link.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('open-note')).toEqual([[22, undefined, 'blk']])
+    wrapper.unmount()
+
+    const anchored = await mountExtras('[[目标^blk#小节]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [{ id: 22, title: '目标', content_md: '段落内容 ^blk' }],
+    })
+    const anchoredLink = anchored.get('a.note-wikilink.note-wikilink-block')
+    expect(anchoredLink.attributes('href')).toBe(
+      '/notes?note=22&anchor=%E5%B0%8F%E8%8A%82&block=blk',
+    )
+    anchoredLink.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(anchored.emitted('open-note')).toEqual([[22, '小节', 'blk']])
+    anchored.unmount()
+
+    const missing = await mountExtras('[[目标^blk]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [{ id: 22, title: '目标', content_md: '无标记内容' }],
+    })
+    expect(missing.get('span.note-wikilink-broken.note-wikilink-block').text()).toBe('目标^')
+    missing.unmount()
+
+    const duplicate = await mountExtras('[[目标^blk]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [{ id: 22, title: '目标', content_md: '一 ^blk\n\n二 ^blk' }],
+    })
+    expect(duplicate.get('span.note-wikilink-block-ambiguous').attributes('data-note-block')).toBe(
+      'blk',
+    )
+    duplicate.unmount()
+  })
+
+  it('歧义标题带块引用选择候选后保留块参数，公开块引用按缓存计数校验', async () => {
+    const ambiguous = await mountExtras('[[重名^blk]]', {
+      noteIndex: new Map([['重名', [3, 4]]]),
+    })
+    const link = ambiguous.get('a.note-wikilink-ambiguous.note-wikilink-block')
+    link.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(ambiguous.emitted('ambiguous-title')).toEqual([['重名', [3, 4], undefined, 'blk']])
+    ambiguous.unmount()
+
+    const base = {
+      sharedIndex: new Map([['alice\u0000公开', [31]]]),
+      currentUsername: 'bob',
+    }
+    const missing = await mountExtras('[[@alice/公开^blk]]', {
+      ...base,
+      sharedBlockCount: () => 0,
+    })
+    expect(
+      missing.find('span.note-wikilink-remote.note-wikilink-broken.note-wikilink-block').exists(),
+    ).toBe(true)
+    missing.unmount()
+
+    const duplicate = await mountExtras('[[@alice/公开^blk]]', {
+      ...base,
+      sharedBlockCount: () => 2,
+    })
+    expect(duplicate.find('span.note-wikilink-remote.note-wikilink-block-ambiguous').exists()).toBe(
+      true,
+    )
+    duplicate.unmount()
+
+    const unknown = await mountExtras('[[@alice/公开^blk]]', base)
+    const remote = unknown.get('a.note-wikilink-remote.note-wikilink-block')
+    expect(remote.attributes('href')).toBe('/notes/shared/31?block=blk')
+    remote.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(unknown.emitted('open-shared-note')).toEqual([[31, undefined, 'blk']])
+    unknown.unmount()
+
+    const okCount = await mountExtras('[[@alice/公开^blk]]', {
+      ...base,
+      sharedBlockCount: () => 1,
+    })
+    expect(
+      okCount.get('a.note-wikilink-remote.note-wikilink-block').attributes('data-note-block'),
+    ).toBe('blk')
+    okCount.unmount()
+
+    const ownUnknown = await mountExtras('[[目标^blk]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [],
+    })
+    expect(ownUnknown.get('a.note-wikilink-block').attributes('data-note-block')).toBe('blk')
+    ownUnknown.unmount()
+  })
+
+  it('块标记从预览正文中隐藏但保留定位节点', async () => {
+    const wrapper = await mountPreview('段落内容 ^blk')
+    const marker = wrapper.get('.note-block-marker')
+    expect(marker.attributes('data-note-block-id')).toBe('blk')
+    expect(wrapper.text()).not.toContain('^blk')
+    expect(wrapper.get('p').text()).toBe('段落内容')
     wrapper.unmount()
   })
 })

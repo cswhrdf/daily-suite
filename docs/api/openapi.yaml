@@ -875,6 +875,32 @@ paths:
               schema:
                 $ref: '#/components/schemas/Note'
           description: 返回新建的自己的笔记。
+  /api/notes/shared/folders/:
+    get:
+      operationId: notes_shared_folders_retrieve
+      description: |-
+        共享路径只读索引。
+
+        返回「非当前用户所有且对当前用户可见」的公开笔记精简条目
+        （``id`` / ``title`` / ``username`` / ``folder_path``），供前端解析
+        ``[[@用户名/文件夹/标题]]`` 路径引用；不分页，作者自己的笔记不在结果内。
+        ``folder_path`` 为从根到所属文件夹的名称数组：根目录笔记为空数组；
+        所属文件夹链没有任何公开文件夹（或异常环、文件夹缺失）时为 ``null``，
+        不向其他用户泄露私有文件夹名。
+      summary: 列出共享路径索引
+      tags:
+      - notes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SharedNoteFolderIndex'
+          description: 返回对当前用户可见的公开笔记路径精简索引数组。
   /api/notes/shared/index/:
     get:
       operationId: notes_shared_index_retrieve
@@ -2855,6 +2881,36 @@ components:
       - resolved_plugins
       - title
       - updated_at
+    SharedNoteFolderIndex:
+      type: object
+      description: |-
+        共享路径索引项：只暴露主键、作者、标题与公开文件夹路径。
+
+        ``folder_path`` 为从根到所属文件夹的名称数组；根目录笔记为空数组；
+        文件夹链没有公开文件夹（或异常环）时为 ``null``，不泄露私有文件夹名。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+          title: 标题
+        username:
+          type: string
+          readOnly: true
+        folder_path:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: 读取视图预计算并注入的公开文件夹路径映射。
+          readOnly: true
+      required:
+      - folder_path
+      - id
+      - title
+      - username
     SharedNoteIndex:
       type: object
       description: 共享标题索引项：只暴露定位跨用户引用所需的主键、作者与标题。

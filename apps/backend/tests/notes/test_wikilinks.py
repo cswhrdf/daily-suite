@@ -122,3 +122,49 @@ def test_extract_wikilinks_scans_in_order_and_skips_invalid_fragments() -> None:
     assert extract_wikilinks("[[]] [[|b]] [[a]b]] [[甲]]") == [
         ParsedWikilink(WIKILINK_KIND_NOTE, None, "甲", None, "甲")
     ]
+
+
+def test_parse_block_references_and_escaping() -> None:
+    assert parse_wikilink("标题^blk") == ParsedWikilink(
+        WIKILINK_KIND_NOTE, None, "标题", None, "标题", block_id="blk"
+    )
+    assert parse_wikilink("标题^blk|别名") == ParsedWikilink(
+        WIKILINK_KIND_NOTE, None, "标题", None, "别名", block_id="blk"
+    )
+    assert parse_wikilink("标题^blk#小节|别名") == ParsedWikilink(
+        WIKILINK_KIND_NOTE, None, "标题", "小节", "别名", block_id="blk"
+    )
+    assert parse_wikilink("@alice/标题^blk-1") == ParsedWikilink(
+        WIKILINK_KIND_USER, "alice", "标题", None, "标题", block_id="blk-1"
+    )
+    assert parse_wikilink("标题#小节^块") == ParsedWikilink(
+        WIKILINK_KIND_NOTE, None, "标题", "小节^块", "标题"
+    )
+    assert parse_wikilink("标题^含空格") == ParsedWikilink(
+        WIKILINK_KIND_NOTE, None, "标题^含空格", None, "标题^含空格"
+    )
+    assert parse_wikilink("^块") == ParsedWikilink(WIKILINK_KIND_NOTE, None, "^块", None, "^块")
+    assert parse_wikilink("标题\\^字") == ParsedWikilink(
+        WIKILINK_KIND_NOTE, None, "标题^字", None, "标题^字"
+    )
+    assert parse_wikilink("前\\^中^blk") == ParsedWikilink(
+        WIKILINK_KIND_NOTE, None, "前^中", None, "前^中", block_id="blk"
+    )
+
+
+def test_parse_and_extract_embed_links() -> None:
+    assert parse_wikilink("标题", embed=True) == ParsedWikilink(
+        WIKILINK_KIND_NOTE, None, "标题", None, "标题", embed=True
+    )
+    links = extract_wikilinks("嵌入 ![[目标]] 与 ![[@alice/公开|别名]] 及普通 [[本地]]")
+    assert links == [
+        ParsedWikilink(WIKILINK_KIND_NOTE, None, "目标", None, "目标", embed=True),
+        ParsedWikilink(WIKILINK_KIND_USER, "alice", "公开", None, "别名", embed=True),
+        ParsedWikilink(WIKILINK_KIND_NOTE, None, "本地", None, "本地"),
+    ]
+
+
+def test_format_plain_text_strips_block_id_and_embed_prefix() -> None:
+    assert format_wikilink_plain_text("标题^blk") == "标题"
+    assert format_wikilink_plain_text("标题^blk|别名") == "标题 别名"
+    assert format_wikilink_plain_text("@alice/目录/标题^blk|别名") == "alice 目录/标题 别名"

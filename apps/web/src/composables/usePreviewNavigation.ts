@@ -1,0 +1,75 @@
+import { onBeforeUnmount } from 'vue'
+
+import {
+  BLOCK_HIGHLIGHT_CLASS,
+  BLOCK_HIGHLIGHT_DURATION_MS,
+  BLOCK_HIGHLIGHT_REDUCED_DURATION_MS,
+  findBlockMarker,
+  resolveBlockContainer,
+} from '@/utils/noteBlocks'
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+export interface PreviewNavigation {
+  clearHighlight: () => void
+  scrollToAnchor: (preview: HTMLElement, anchor: string) => boolean
+  scrollToBlock: (preview: HTMLElement, blockId: string) => boolean
+}
+
+/** 预览定位与块高亮：滚动到标题锚点或块标记，并短暂高亮目标块。 */
+export function usePreviewNavigation(): PreviewNavigation {
+  let highlightTimer: ReturnType<typeof setTimeout> | null = null
+  let highlighted: HTMLElement | null = null
+
+  function clearHighlight(): void {
+    if (highlightTimer !== null) {
+      clearTimeout(highlightTimer)
+      highlightTimer = null
+    }
+    if (highlighted !== null) {
+      highlighted.classList.remove(BLOCK_HIGHLIGHT_CLASS)
+      highlighted = null
+    }
+  }
+
+  function scrollToAnchor(preview: HTMLElement, anchor: string): boolean {
+    const heading = [...preview.querySelectorAll('h1, h2, h3, h4, h5, h6')].find(
+      (element) => element.textContent.trim() === anchor,
+    )
+    if (heading === undefined) {
+      return false
+    }
+    heading.scrollIntoView({ block: 'start' })
+    return true
+  }
+
+  function scrollToBlock(preview: HTMLElement, blockId: string): boolean {
+    const marker = findBlockMarker(preview, blockId)
+    if (marker === null) {
+      return false
+    }
+    const container = resolveBlockContainer(marker)
+    clearHighlight()
+    const reduced = prefersReducedMotion()
+    container.classList.add(BLOCK_HIGHLIGHT_CLASS)
+    container.setAttribute('tabindex', '-1')
+    container.focus({ preventScroll: true })
+    container.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
+    highlighted = container
+    highlightTimer = setTimeout(
+      () => {
+        container.classList.remove(BLOCK_HIGHLIGHT_CLASS)
+        highlightTimer = null
+        highlighted = null
+      },
+      reduced ? BLOCK_HIGHLIGHT_REDUCED_DURATION_MS : BLOCK_HIGHLIGHT_DURATION_MS,
+    )
+    return true
+  }
+
+  onBeforeUnmount(clearHighlight)
+
+  return { clearHighlight, scrollToAnchor, scrollToBlock }
+}

@@ -7,6 +7,7 @@ import { configureMermaidMarkdown } from '@/components/notes/extensions/mermaid'
 import {
   configureWikilinkMarkdown,
   type WikilinkResolver,
+  type WikilinkResolvers,
   type WikilinkSharedResolver,
   type WikilinkTitleResolver,
 } from '@/components/notes/extensions/wikilink'
@@ -284,5 +285,185 @@ describe('wiki 链接 Markdown 规则', () => {
     ).toBe('x')
     expect(combinedDoc.querySelector('pre[data-type="mermaid"]')?.textContent).toContain('graph TD')
     expect(combinedDoc.querySelector('[data-note-html-block]')).not.toBeNull()
+  })
+})
+
+function blockResolver(
+  status: 'ok' | 'missing' | 'duplicate' | 'unknown',
+  calls: { kind: string; id: number; blockId: string }[] = [],
+): WikilinkResolvers {
+  return {
+    resolveOwn: knownTitles,
+    resolveShared: (username, title) => {
+      if (username === 'alice' && title === '公开') {
+        return [7]
+      }
+      if (username === 'alice' && title === '重名') {
+        return [8, 9]
+      }
+      return undefined
+    },
+    currentUsername: 'me',
+    checkBlock: (target, blockId) => {
+      calls.push({ kind: target.kind, id: target.id, blockId })
+      return status
+    },
+  }
+}
+
+describe('L2–L4 扩展渲染', () => {
+  it('路径标题完整交给解析器，解析层可按完整标题或文件夹路径命中', () => {
+    const resolver: WikilinkResolver = {
+      resolveOwn: (title) => (title === '目录/目标' ? [12] : knownTitles(title)),
+    }
+    const link = parse(renderHtml('[[目录/目标|别名]]', resolver)).querySelector('a.note-wikilink')
+    expect(link?.getAttribute('data-note-id')).toBe('12')
+    expect(link?.textContent).toBe('别名')
+  })
+
+  it('块引用渲染块标记、查询参数并校验缺失/重复状态', () => {
+    const calls: { kind: string; id: number; blockId: string }[] = []
+    const doc = parse(renderHtml('[[目标^blk#小节|别名]]', blockResolver('ok', calls)))
+    const link = doc.querySelector('a.note-wikilink.note-wikilink-block')
+    expect(link?.getAttribute('href')).toBe('/notes?note=12&anchor=%E5%B0%8F%E8%8A%82&block=blk')
+    expect(link?.getAttribute('data-note-block')).toBe('blk')
+    expect(link?.getAttribute('data-note-anchor')).toBe('小节')
+    expect(link?.textContent).toBe('别名^')
+    const marker = link?.querySelector('.note-wikilink-block-marker')
+    expect(marker?.getAttribute('aria-hidden')).toBe('true')
+    expect(marker?.textContent).toBe('^')
+    expect(calls).toEqual([{ kind: 'own', id: 12, blockId: 'blk' }])
+
+    const missing = parse(renderHtml('[[目标^blk]]', blockResolver('missing')))
+    const broken = missing.querySelector('span.note-wikilink-broken.note-wikilink-block')
+    expect(broken?.getAttribute('data-note-block')).toBe('blk')
+    expect(broken?.textContent).toBe('目标^')
+    expect(missing.querySelector('a.note-wikilink')).toBeNull()
+
+    const duplicate = parse(renderHtml('[[目标^blk]]', blockResolver('duplicate')))
+    const ambiguous = duplicate.querySelector('span.note-wikilink-block-ambiguous')
+    expect(ambiguous?.getAttribute('data-note-block')).toBe('blk')
+    expect(ambiguous?.classList.contains('note-wikilink-broken')).toBe(false)
+
+    const unknown = parse(renderHtml('[[目标^blk]]', blockResolver('unknown')))
+    expect(unknown.querySelector('a.note-wikilink-block')?.getAttribute('data-note-block')).toBe(
+      'blk',
+    )
+
+    const withoutChecker = parse(renderHtml('[[目标^blk]]', knownTitles))
+    expect(withoutChecker.querySelector('a.note-wikilink-block')).not.toBeNull()
+  })
+
+  it('跨用户块引用、歧义块引用与当前用户块引用按各自目标校验', () => {
+    const calls: { kind: string; id: number; blockId: string }[] = []
+    const remote = parse(renderHtml('[[@alice/公开^blk]]', blockResolver('ok', calls)))
+    const link = remote.querySelector('a.note-wikilink-remote.note-wikilink-block')
+    expect(link?.getAttribute('href')).toBe('/notes/shared/7?block=blk')
+    expect(link?.getAttribute('data-shared-note-id')).toBe('7')
+    expect(calls).toEqual([{ kind: 'shared', id: 7, blockId: 'blk' }])
+
+    const missing = parse(renderHtml('[[@alice/公开^blk]]', blockResolver('missing')))
+    expect(
+      missing.querySelector('span.note-wikilink-remote.note-wikilink-broken.note-wikilink-block'),
+    ).not.toBeNull()
+    const duplicate = parse(renderHtml('[[@alice/公开^blk]]', blockResolver('duplicate')))
+    expect(
+      duplicate.querySelector('span.note-wikilink-remote.note-wikilink-block-ambiguous'),
+    ).not.toBeNull()
+
+    const ambiguousNote = parse(renderHtml('[[歧义^blk]]', blockResolver('ok')))
+    const ambiguousLink = ambiguousNote.querySelector('a.note-wikilink-ambiguous')
+    expect(ambiguousLink?.classList.contains('note-wikilink-block')).toBe(true)
+    expect(ambiguousLink?.getAttribute('data-note-block')).toBe('blk')
+
+    const selfCalls: { kind: string; id: number; blockId: string }[] = []
+    const self = parse(renderHtml('[[@me/目标^blk]]', blockResolver('ok', selfCalls)))
+    const selfLink = self.querySelector('a.note-wikilink-block')
+    expect(selfLink?.classList.contains('note-wikilink-remote')).toBe(false)
+    expect(selfCalls).toEqual([{ kind: 'own', id: 12, blockId: 'blk' }])
+  })
+
+  it('嵌入链接渲染占位 figure，区分自己、跨用户与未解析原因', () => {
+    const own = parse(renderHtml('![[目标]]'))
+    const ownFigure = own.querySelector('figure.note-embed')
+    expect(ownFigure?.getAttribute('data-note-embed')).toBe('true')
+    expect(ownFigure?.getAttribute('data-embed-kind')).toBe('own')
+    expect(ownFigure?.getAttribute('data-note-id')).toBe('12')
+    expect(ownFigure?.getAttribute('data-embed-state')).toBe('loading')
+    expect(ownFigure?.getAttribute('data-embed-title')).toBe('目标')
+    expect(ownFigure?.getAttribute('data-embed-label')).toBe('目标')
+    expect(own.body.textContent).not.toContain('!')
+
+    const aliased = parse(renderHtml('![[目标#小节|别名]]')).querySelector('figure.note-embed')
+    expect(aliased?.getAttribute('data-embed-anchor')).toBe('小节')
+    expect(aliased?.getAttribute('data-embed-label')).toBe('别名')
+
+    const blockTarget = parse(renderHtml('![[目标^blk]]')).querySelector('figure.note-embed')
+    expect(blockTarget?.getAttribute('data-note-id')).toBe('12')
+    expect(blockTarget?.hasAttribute('data-note-block')).toBe(false)
+
+    const missing = parse(renderHtml('![[不存在]]')).querySelector('figure.note-embed')
+    expect(missing?.getAttribute('data-embed-kind')).toBe('unresolved')
+    expect(missing?.getAttribute('data-embed-reason')).toBe('missing')
+    const ambiguous = parse(renderHtml('![[歧义]]')).querySelector('figure.note-embed')
+    expect(ambiguous?.getAttribute('data-embed-reason')).toBe('ambiguous')
+    const empty = parse(renderHtml('![[空数组]]')).querySelector('figure.note-embed')
+    expect(empty?.getAttribute('data-embed-reason')).toBe('missing')
+  })
+
+  it('跨用户嵌入与当前用户嵌入按共享索引/本人索引渲染', () => {
+    const resolver: WikilinkResolvers = {
+      resolveOwn: knownTitles,
+      resolveSelf: () => [99],
+      resolveShared: (username, title) => {
+        if (username === 'alice' && title === '公开') {
+          return [7]
+        }
+        if (username === 'alice' && title === '重名') {
+          return [8, 9]
+        }
+        return undefined
+      },
+      currentUsername: 'me',
+    }
+    const shared = parse(renderHtml('![[@alice/公开|别名]]', resolver)).querySelector(
+      'figure.note-embed',
+    )
+    expect(shared?.getAttribute('data-embed-kind')).toBe('shared')
+    expect(shared?.getAttribute('data-shared-note-id')).toBe('7')
+    expect(shared?.getAttribute('data-embed-username')).toBe('alice')
+    expect(shared?.getAttribute('data-embed-label')).toBe('别名')
+
+    const ambiguous = parse(renderHtml('![[@alice/重名]]', resolver)).querySelector(
+      'figure.note-embed',
+    )
+    expect(ambiguous?.getAttribute('data-embed-kind')).toBe('unresolved')
+    expect(ambiguous?.getAttribute('data-embed-reason')).toBe('ambiguous')
+
+    const missing = parse(renderHtml('![[@alice/不存在]]', resolver)).querySelector(
+      'figure.note-embed',
+    )
+    expect(missing?.getAttribute('data-embed-reason')).toBe('missing')
+
+    const noShared = parse(
+      renderHtml('![[@alice/公开]]', { resolveOwn: knownTitles, currentUsername: 'me' }),
+    ).querySelector('figure.note-embed')
+    expect(noShared?.getAttribute('data-embed-reason')).toBe('missing')
+
+    const self = parse(renderHtml('![[@me/目标]]', resolver)).querySelector('figure.note-embed')
+    expect(self?.getAttribute('data-embed-kind')).toBe('own')
+    expect(self?.getAttribute('data-note-id')).toBe('99')
+
+    const selfFallback = parse(
+      renderHtml('![[@me/目标]]', { resolveOwn: knownTitles, currentUsername: 'me' }),
+    ).querySelector('figure.note-embed')
+    expect(selfFallback?.getAttribute('data-note-id')).toBe('12')
+  })
+
+  it('非法嵌入不渲染 figure，普通 Markdown 图片不受影响', () => {
+    expect(parse(renderHtml('![[|b]]')).querySelector('figure.note-embed')).toBeNull()
+    const image = parse(renderHtml('![图](https://example.com/a.png)'))
+    expect(image.querySelector('figure.note-embed')).toBeNull()
+    expect(image.querySelector('img')?.getAttribute('alt')).toBe('图')
   })
 })

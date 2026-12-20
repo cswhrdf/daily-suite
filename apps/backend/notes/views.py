@@ -41,11 +41,16 @@ from notes.serializers import (
     PluginConfigSerializer,
     SharedNoteCopySerializer,
     SharedNoteDetailSerializer,
+    SharedNoteFolderIndexSerializer,
     SharedNoteIndexSerializer,
     SharedNoteListSerializer,
 )
 from notes.services.folder import validate_folder_parent
-from notes.services.visibility import public_note_queryset, visible_shared_queryset
+from notes.services.visibility import (
+    public_folder_paths,
+    public_note_queryset,
+    visible_shared_queryset,
+)
 from plugins.models.plugin import PluginConfig
 
 if TYPE_CHECKING:
@@ -477,6 +482,16 @@ SHARED_INDEX_DESCRIPTION = (
     "（``id`` / ``username`` / ``title``），供前端解析 ``[[@用户名/标题]]``\n"
     "跨用户引用；不包含正文，不分页；作者自己的笔记不在结果内。"
 )
+SHARED_FOLDERS_DESCRIPTION = (
+    "共享路径只读索引。\n"
+    "\n"
+    "返回「非当前用户所有且对当前用户可见」的公开笔记精简条目\n"
+    "（``id`` / ``title`` / ``username`` / ``folder_path``），供前端解析\n"
+    "``[[@用户名/文件夹/标题]]`` 路径引用；不分页，作者自己的笔记不在结果内。\n"
+    "``folder_path`` 为从根到所属文件夹的名称数组：根目录笔记为空数组；\n"
+    "所属文件夹链没有任何公开文件夹（或异常环、文件夹缺失）时为 ``null``，\n"
+    "不向其他用户泄露私有文件夹名。"
+)
 
 
 @extend_schema_view(
@@ -516,17 +531,19 @@ class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
         user = cast("User", self.request.user)
         if self.action in {"list", "copy"}:
             return public_note_queryset()
-        if self.action == "index":
+        if self.action in {"index", "folders"}:
             return visible_shared_queryset(user)
         visible_ids = visible_shared_queryset(user).values("pk")
         return Note.objects.filter(Q(owner=user) | Q(pk__in=visible_ids))
 
     def get_serializer_class(self) -> type[BaseSerializer[Note]]:
-        """列表、索引与详情使用不同字段集，写入动作复用详情序列化器供 schema 推导。"""
+        """列表、索引、路径与详情使用不同字段集，写入动作复用详情序列化器供 schema 推导。"""
         if self.action == "list":
             return SharedNoteListSerializer
         if self.action == "index":
             return SharedNoteIndexSerializer
+        if self.action == "folders":
+            return SharedNoteFolderIndexSerializer
         return SharedNoteDetailSerializer
 
     @extend_schema(
@@ -542,6 +559,26 @@ class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
         """返回当前用户可见公开笔记的标题索引，供前端解析跨用户引用。"""
         rows = self.get_queryset().order_by("pk")
         return Response(self.get_serializer(rows, many=True).data)
+
+    @extend_schema(
+        summary="列出共享路径索引",
+        description=SHARED_FOLDERS_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=SharedNoteFolderIndexSerializer(many=True),
+            description="返回对当前用户可见的公开笔记路径精简索引数组。",
+        ),
+    )
+    @action(detail=False, methods=["get"], url_path="folders", pagination_class=None)
+    def folders(self, request: Request) -> Response:  # noqa: ARG002 - 保持 DRF 动作签名
+        """返回当前用户可见公开笔记的公开文件夹路径索引，供前端解析路径引用。"""
+        rows = list(self.get_queryset().order_by("pk"))
+        folder_paths = public_folder_paths(rows)
+        serializer = self.get_serializer(
+            rows,
+            many=True,
+            context={"folder_paths": folder_paths},
+        )
+        return Response(serializer.data)
 
     @extend_schema(
         summary="复制共享笔记为我的笔记",

@@ -3,7 +3,13 @@ export interface NoteLinkInput {
   title: string
   alias?: string
   anchor?: string
+  embed?: boolean
+  folderPath?: string
+  blockId?: string
 }
+
+const BLOCK_ID_PATTERN = /^[A-Za-z0-9_-]+$/
+const FORBIDDEN_PATH_CHARS = /[[\]|#^@]/
 
 /** 标题进入 `[[...]]` 目标段前必须合法，否则渲染层会直接判为无效语法。 */
 export function isValidNoteLinkTitle(title: string): boolean {
@@ -30,18 +36,51 @@ export function sanitizeAnchor(value: string): string {
   return sanitizeLinkSegment(value).replace(/^#+/, '').trim()
 }
 
+/** 规范化文件夹路径：按 `/` 分段去空白并丢弃空段。 */
+export function normalizeLinkFolderPath(value: string): string {
+  return value
+    .split('/')
+    .map((segment) => segment.trim())
+    .filter((segment) => segment !== '')
+    .join('/')
+}
+
+/** 校验规范化后的文件夹路径不包含破坏语法或与 `@用户名/` 混淆的字符。 */
+export function isValidLinkFolderPath(value: string): boolean {
+  return !FORBIDDEN_PATH_CHARS.test(normalizeLinkFolderPath(value))
+}
+
+/** 规范化块 ID：去掉首尾空白与前导 `^`。 */
+export function normalizeLinkBlockId(value: string): string {
+  return value.trim().replace(/^\^+/, '')
+}
+
+/** 校验块 ID 符合受限字符集。 */
+export function isValidLinkBlockId(value: string): boolean {
+  return BLOCK_ID_PATTERN.test(normalizeLinkBlockId(value))
+}
+
 /**
- * 拼装 L1 笔记链接原文：`[[标题#锚点|别名]]` / `[[@用户名/标题#锚点|别名]]`。
+ * 拼装 L1–L4 笔记链接原文：
+ * `!?[[@用户名/文件夹/标题^块#锚点|别名]]`。
  *
- * 不生成 L2 嵌入、L3 块引用与 L4 路径前缀；别名与标题相同或为空时省略别名段。
+ * 顺序固定为嵌入前缀、用户名、文件夹路径、标题、块 ID、锚点、别名；
+ * 块 ID 或路径非法时对应段不进入结果，别名与标题相同或为空时省略别名段。
  */
 export function formatNoteLink(input: NoteLinkInput): string {
   const title = input.title.trim()
   const username = input.username?.trim() ?? ''
   const anchor = sanitizeAnchor(input.anchor ?? '')
   const alias = sanitizeLinkSegment(input.alias ?? '')
-  const target = username === '' ? title : `@${username}/${title}`
+  const path = normalizeLinkFolderPath(input.folderPath ?? '')
+  const safePath = path !== '' && isValidLinkFolderPath(path) ? path : ''
+  const blockId = normalizeLinkBlockId(input.blockId ?? '')
+  const safeBlockId = blockId !== '' && isValidLinkBlockId(blockId) ? blockId : ''
+  const targetWithPath = safePath === '' ? title : `${safePath}/${title}`
+  const target = username === '' ? targetWithPath : `@${username}/${targetWithPath}`
+  const blockSegment = safeBlockId === '' ? '' : `^${safeBlockId}`
   const anchorSegment = anchor === '' ? '' : `#${anchor}`
   const aliasSegment = alias === '' || alias === title ? '' : `|${alias}`
-  return `[[${target}${anchorSegment}${aliasSegment}]]`
+  const embedPrefix = input.embed === true ? '!' : ''
+  return `${embedPrefix}[[${target}${blockSegment}${anchorSegment}${aliasSegment}]]`
 }

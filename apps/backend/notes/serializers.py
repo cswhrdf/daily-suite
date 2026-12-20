@@ -304,6 +304,29 @@ class SharedNoteIndexSerializer(serializers.ModelSerializer[Note]):
         read_only_fields = ("id", "title", "username")
 
 
+class SharedNoteFolderIndexSerializer(serializers.ModelSerializer[Note]):
+    """共享路径索引项：只暴露主键、作者、标题与公开文件夹路径。
+
+    ``folder_path`` 为从根到所属文件夹的名称数组；根目录笔记为空数组；
+    文件夹链没有公开文件夹（或异常环）时为 ``null``，不泄露私有文件夹名。
+    """
+
+    username = serializers.CharField(source="owner.username", read_only=True)
+    folder_path = serializers.SerializerMethodField()
+
+    class Meta:
+        """序列化器配置：所有字段只读，不包含正文与私有结构。"""
+
+        model = Note
+        fields = ("id", "title", "username", "folder_path")
+        read_only_fields = ("id", "title", "username", "folder_path")
+
+    def get_folder_path(self, note: Note) -> list[str] | None:
+        """读取视图预计算并注入的公开文件夹路径映射。"""
+        folder_paths: dict[int, list[str] | None] = self.context["folder_paths"]
+        return folder_paths.get(note.pk)
+
+
 class SharedNoteCopySerializer(serializers.Serializer[Any]):
     """复制共享笔记的请求体：可选目标文件夹，必须属于当前用户。"""
 

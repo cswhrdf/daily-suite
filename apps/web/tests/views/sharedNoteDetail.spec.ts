@@ -44,6 +44,7 @@ vi.mock('vue-router', async (importOriginal) => {
 const mocks = vi.hoisted(() => ({
   getShared: vi.fn(),
   getSharedIndex: vi.fn(),
+  getSharedFolders: vi.fn(),
   copyShared: vi.fn(),
   list: vi.fn(),
 }))
@@ -51,6 +52,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/api/notes', () => ({
   getShared: mocks.getShared,
   getSharedIndex: mocks.getSharedIndex,
+  getSharedFolders: mocks.getSharedFolders,
   copyShared: mocks.copyShared,
   list: mocks.list,
   get: vi.fn(),
@@ -62,7 +64,7 @@ vi.mock('@/api/notes', () => ({
   listSharedNext: vi.fn(),
 }))
 vi.mock('@/api/folders', () => ({
-  list: vi.fn(),
+  list: vi.fn().mockResolvedValue([]),
   create: vi.fn(),
   update: vi.fn(),
   move: vi.fn(),
@@ -125,6 +127,7 @@ beforeEach(() => {
   navigation.push.mockReset()
   Object.values(mocks).forEach((mock) => mock.mockReset())
   mocks.getSharedIndex.mockResolvedValue([])
+  mocks.getSharedFolders.mockResolvedValue([])
   mocks.list.mockResolvedValue([])
   useSnackbarState().dismiss()
 })
@@ -278,6 +281,47 @@ describe('SharedNoteDetailView', () => {
     const { wrapper } = await mountView(1)
     await flushPromises()
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+    wrapper.unmount()
+  })
+
+  it('带块打开共享详情时滚动高亮目标块，并透传块参数跳转', async () => {
+    navigation.query = { block: 'blk' }
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
+    mocks.getShared.mockResolvedValueOnce(sharedDetail)
+    const root = document.createElement('div')
+    root.dataset['test'] = 'note-preview'
+    const paragraph = document.createElement('p')
+    paragraph.textContent = '目标段落'
+    const marker = document.createElement('span')
+    marker.className = 'note-block-marker'
+    marker.dataset['noteBlockId'] = 'blk'
+    paragraph.append(marker)
+    root.append(paragraph)
+    document.body.append(root)
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(paragraph, 'scrollIntoView', { value: scrollIntoView })
+
+    const { wrapper } = await mountView(1)
+    await flushPromises()
+    await vi.waitFor(() => {
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+      expect(paragraph.classList.contains('note-block-highlight')).toBe(true)
+    })
+
+    const preview = wrapper.findComponent(NotePreviewStub)
+    preview.vm.$emit('open-shared-note', 9, undefined, 'blk')
+    await flushPromises()
+    expect(navigation.push).toHaveBeenCalledWith({
+      name: 'notes-shared-detail',
+      params: { id: 9 },
+      query: { block: 'blk' },
+    })
+    preview.vm.$emit('open-note', 5, '小节', 'blk')
+    await flushPromises()
+    expect(navigation.push).toHaveBeenCalledWith({
+      path: '/notes',
+      query: { note: '5', anchor: '小节', block: 'blk' },
+    })
     wrapper.unmount()
   })
 

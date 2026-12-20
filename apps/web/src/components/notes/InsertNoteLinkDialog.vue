@@ -7,7 +7,15 @@ import type { ApiError } from '@/api/errors'
 import { listShared, type SharedNote } from '@/api/notes'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppInlineError from '@/components/shared/AppInlineError.vue'
-import { formatNoteLink, isValidNoteLinkTitle } from '@/components/notes/noteLinkSyntax'
+import {
+  formatNoteLink,
+  isValidLinkBlockId,
+  isValidLinkFolderPath,
+  isValidNoteLinkTitle,
+  normalizeLinkBlockId,
+  normalizeLinkFolderPath,
+} from '@/components/notes/noteLinkSyntax'
+import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 
 const props = withDefaults(
@@ -38,12 +46,16 @@ interface InsertLinkCandidate {
 
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
+const auth = useAuthStore()
 const store = useNotesStore()
 const searchInput = ref<{ focus: () => void } | null>(null)
 const query = ref('')
 const selected = ref<InsertLinkCandidate | null>(null)
 const alias = ref('')
 const anchor = ref('')
+const embed = ref(false)
+const folderPath = ref('')
+const blockId = ref('')
 const sharedNotes = ref<SharedNote[]>([])
 const sharedLoading = ref(false)
 const sharedError = ref<ApiError | null>(null)
@@ -51,9 +63,19 @@ const sharedHasMore = ref(false)
 const activeIndex = ref(-1)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let requestSequence = 0
+let sharedAbortController: AbortController | null = null
 
 const keyword = computed(() => query.value.trim())
 const canSearchShared = computed(() => Array.from(keyword.value).length >= 2)
+const normalizedPath = computed(() => normalizeLinkFolderPath(folderPath.value))
+const pathInvalid = computed(
+  () => normalizedPath.value !== '' && !isValidLinkFolderPath(normalizedPath.value),
+)
+const normalizedBlock = computed(() => normalizeLinkBlockId(blockId.value))
+const blockInvalid = computed(
+  () => normalizedBlock.value !== '' && !isValidLinkBlockId(normalizedBlock.value),
+)
+const hasValidationError = computed(() => pathInvalid.value || blockInvalid.value)
 
 const matchedOwnNotes = computed(() => {
   const term = keyword.value.toLocaleLowerCase()
@@ -79,10 +101,16 @@ const ownCandidates = computed<InsertLinkCandidate[]>(() =>
 )
 
 const ownOverflow = computed(() => matchedOwnNotes.value.length > OWN_LIMIT)
+function isOwnSharedCandidate(note: SharedNote): boolean {
+  if (store.byId(note.id) !== undefined) {
+    return true
+  }
+  return auth.me !== null && note.author.username === auth.me.username
+}
 
 const sharedCandidates = computed<InsertLinkCandidate[]>(() =>
   sharedNotes.value
-    .filter((note) => isValidNoteLinkTitle(note.title))
+    .filter((note) => isValidNoteLinkTitle(note.title) && !isOwnSharedCandidate(note))
     .map((note) => ({
       key: `shared-${String(note.id)}`,
       kind: 'shared',
@@ -122,6 +150,9 @@ function formatSelectedLink(candidate: InsertLinkCandidate): string {
     title: candidate.title,
     alias: alias.value,
     anchor: anchor.value,
+    embed: embed.value && !isCurrentNote(candidate),
+    folderPath: pathInvalid.value ? '' : normalizedPath.value,
+    blockId: blockInvalid.value ? '' : normalizedBlock.value,
   })
 }
 
@@ -136,30 +167,48 @@ function cancelPending(): void {
     clearTimeout(debounceTimer)
     debounceTimer = null
   }
+  if (sharedAbortController !== null) {
+    sharedAbortController.abort()
+    sharedAbortController = null
+  }
   requestSequence += 1
 }
 
-async function loadShared(keywordValue: string, sequence: number): Promise<void> {
+async function loadShared(
+  keywordValue: string,
+  sequence: number,
+  signal: AbortSignal,
+): Promise<void> {
   try {
-    const page = await listShared({ search: keywordValue, page: 1 })
-    if (sequence !== requestSequence) {
+    const page = await listShared({ search: keywordValue, page: 1 }, { signal })
+    if (signal.aborted || sequence !== requestSequence) {
       return
     }
     sharedNotes.value = page.results
     sharedHasMore.value = page.next !== null
     sharedError.value = null
   } catch (error: unknown) {
-    if (sequence !== requestSequence) {
+    if (signal.aborted || sequence !== requestSequence) {
       return
     }
     sharedError.value = error as ApiError
     sharedNotes.value = []
     sharedHasMore.value = false
   } finally {
+    if (sharedAbortController?.signal === signal) {
+      sharedAbortController = null
+    }
     if (sequence === requestSequence) {
       sharedLoading.value = false
     }
   }
+}
+
+function startSharedRequest(keywordValue: string): void {
+  const sequence = requestSequence
+  const controller = new AbortController()
+  sharedAbortController = controller
+  void loadShared(keywordValue, sequence, controller.signal)
 }
 
 function scheduleSharedSearch(): void {
@@ -173,17 +222,16 @@ function scheduleSharedSearch(): void {
     return
   }
   sharedLoading.value = true
-  const sequence = requestSequence
   debounceTimer = setTimeout(() => {
     debounceTimer = null
-    void loadShared(keywordValue, sequence)
+    startSharedRequest(keywordValue)
   }, SHARED_DEBOUNCE_MS)
 }
 
 function retryShared(): void {
   cancelPending()
   sharedLoading.value = true
-  void loadShared(keyword.value, requestSequence)
+  startSharedRequest(keyword.value)
 }
 
 function resetState(): void {
@@ -192,6 +240,9 @@ function resetState(): void {
   selected.value = null
   alias.value = ''
   anchor.value = ''
+  embed.value = false
+  folderPath.value = ''
+  blockId.value = ''
   sharedNotes.value = []
   sharedLoading.value = false
   sharedError.value = null
@@ -223,8 +274,19 @@ function isCurrentNote(candidate: InsertLinkCandidate): boolean {
   return candidate.kind === 'own' && candidate.id === store.activeNoteId
 }
 
-function selectCandidate(candidate: InsertLinkCandidate): void {
+const embedDisabled = computed(() => {
+  const current = selected.value
+  return current === null || isCurrentNote(current)
+})
+
+function selectCandidate(candidate: InsertLinkCandidate, focusSearch = true): void {
   selected.value = candidate
+  if (isCurrentNote(candidate)) {
+    embed.value = false
+  }
+  if (focusSearch) {
+    focusSearchInput()
+  }
 }
 
 function clearSelection(): void {
@@ -233,6 +295,9 @@ function clearSelection(): void {
 
 function chooseAndInsert(candidate: InsertLinkCandidate): void {
   selected.value = candidate
+  if (isCurrentNote(candidate)) {
+    embed.value = false
+  }
   insertSelected()
 }
 
@@ -252,7 +317,7 @@ function selectActive(): void {
 }
 
 function insertSelected(): void {
-  if (selected.value === null) {
+  if (selected.value === null || hasValidationError.value) {
     return
   }
   emit('insert', formatSelectedLink(selected.value))
@@ -303,12 +368,12 @@ function clearSearch(): void {
         <v-text-field
           ref="searchInput"
           v-model="query"
-          :aria-label="t('notes.editor.insertLink.searchLabel')"
           clearable
           color="secondary"
           data-test="insert-link-search"
           density="compact"
           hide-details
+          :label="t('notes.editor.insertLink.searchLabel')"
           :placeholder="t('notes.editor.insertLink.searchPlaceholder')"
           prepend-inner-icon="mdi-magnify"
           rounded="lg"
@@ -450,7 +515,7 @@ function clearSearch(): void {
               </v-list-item>
             </v-list>
             <p v-if="sharedHasMore" class="insert-link-hint" data-test="insert-link-shared-limit">
-              {{ t('notes.editor.insertLink.limitHint', { count: sharedNotes.length }) }}
+              {{ t('notes.editor.insertLink.limitHint', { count: sharedCandidates.length }) }}
             </p>
           </section>
         </template>
@@ -474,12 +539,13 @@ function clearSearch(): void {
             {{ t('notes.editor.insertLink.selectedHidden') }}
           </p>
         </div>
-        <p v-if="selected === null" class="insert-link-hint">
+        <p v-if="selected === null" id="insert-link-select-first" class="insert-link-hint">
           {{ t('notes.editor.insertLink.selectFirst') }}
         </p>
         <div class="insert-link-fields">
           <v-text-field
             v-model="alias"
+            :aria-describedby="selected === null ? 'insert-link-select-first' : undefined"
             data-test="insert-link-alias"
             density="compact"
             :disabled="selected === null"
@@ -491,6 +557,7 @@ function clearSearch(): void {
           />
           <v-text-field
             v-model="anchor"
+            :aria-describedby="selected === null ? 'insert-link-select-first' : undefined"
             data-test="insert-link-anchor"
             density="compact"
             :disabled="selected === null"
@@ -501,22 +568,50 @@ function clearSearch(): void {
             @keydown.enter.prevent="insertSelected"
           />
         </div>
+        <div class="insert-link-fields">
+          <v-text-field
+            v-model="folderPath"
+            :aria-describedby="selected === null ? 'insert-link-select-first' : undefined"
+            autocapitalize="off"
+            data-test="insert-link-path"
+            density="compact"
+            :disabled="selected === null"
+            :error="pathInvalid"
+            :error-messages="pathInvalid ? t('notes.editor.insertLink.pathInvalid') : []"
+            hide-details="auto"
+            :label="t('notes.editor.insertLink.pathLabel')"
+            :placeholder="t('notes.editor.insertLink.pathPlaceholder')"
+            spellcheck="false"
+            variant="outlined"
+            @keydown.enter.prevent="insertSelected"
+          />
+          <v-text-field
+            v-model="blockId"
+            :aria-describedby="selected === null ? 'insert-link-select-first' : undefined"
+            autocapitalize="off"
+            data-test="insert-link-block"
+            density="compact"
+            :disabled="selected === null"
+            :error="blockInvalid"
+            :error-messages="blockInvalid ? t('notes.editor.insertLink.blockInvalid') : []"
+            hide-details="auto"
+            :label="t('notes.editor.insertLink.blockLabel')"
+            :placeholder="t('notes.editor.insertLink.blockPlaceholder')"
+            spellcheck="false"
+            variant="outlined"
+            @keydown.enter.prevent="insertSelected"
+          />
+        </div>
         <div class="insert-link-advanced">
           <v-switch
-            disabled
+            v-model="embed"
+            data-test="insert-link-embed"
+            density="compact"
+            :disabled="embedDisabled"
             hide-details
             :label="t('notes.editor.insertLink.embedLabel')"
-            :model-value="false"
           />
-          <v-chip disabled size="small" variant="outlined">
-            {{ t('notes.editor.insertLink.pathLabel') }}
-          </v-chip>
-          <v-chip disabled size="small" variant="outlined">
-            {{ t('notes.editor.insertLink.blockLabel') }}
-          </v-chip>
         </div>
-        <p class="insert-link-hint">{{ t('notes.editor.insertLink.embedSoon') }}</p>
-        <p class="insert-link-hint">{{ t('notes.editor.insertLink.futureHint') }}</p>
         <div v-if="selected !== null" class="insert-link-preview" data-test="insert-link-preview">
           <span>{{ t('notes.editor.insertLink.previewLabel') }}</span>
           <code data-test="insert-link-preview-text">{{ formatSelectedLink(selected) }}</code>
@@ -530,7 +625,7 @@ function clearSearch(): void {
         <v-btn
           color="primary"
           data-test="insert-link-submit"
-          :disabled="selected === null"
+          :disabled="selected === null || hasValidationError"
           variant="flat"
           @click="insertSelected"
         >
@@ -559,6 +654,7 @@ function clearSearch(): void {
 
 .insert-link-content {
   flex: 1;
+  max-height: min(52vh, 420px);
   min-height: 0;
   padding-inline: var(--v-style-spacing-4);
   overflow-y: auto;
@@ -647,6 +743,21 @@ function clearSearch(): void {
     font-family: monospace;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+@media (width <= 600px) {
+  .insert-link-dialog {
+    max-height: none;
+  }
+
+  .insert-link-content {
+    max-height: none;
+  }
+
+  .insert-link-fields {
+    flex-direction: column;
+    gap: var(--v-style-spacing-2);
   }
 }
 </style>

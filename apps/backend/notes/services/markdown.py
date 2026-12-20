@@ -126,9 +126,10 @@ def _extract_text_from_html(fragment: str) -> str:
 def _extract_wikilink_text(text: str) -> str:
     """把普通文本中的 wiki 链接转换为可搜索文本。
 
-    支持 ``[[标题]]`` / ``[[标题|别名]]`` 与 ``[[@用户名/标题]]`` / 带别名的
-    跨用户写法；只替换完整且合法的链接，未闭合或语法不合法片段原样保留，扫描规则
-    与前端 ``extractWikilinks`` 保持一致。
+    支持 ``[[标题]]`` / ``[[标题|别名]]``、``[[@用户名/标题]]`` 与 L2–L4 的
+    嵌入前缀、块引用、路径写法；嵌入按普通链接文本提取且不保留前导 ``!``，
+    块 ID 不进入索引。只替换完整且合法的链接，未闭合或语法不合法片段原样保留，
+    扫描规则与前端 ``extractWikilinks`` 保持一致。
     """
     parts: list[str] = []
     cursor = 0
@@ -141,11 +142,14 @@ def _extract_wikilink_text(text: str) -> str:
         if close_index == -1:
             parts.append(text[cursor:])
             break
-        parts.append(text[cursor:open_index])
         parsed = format_wikilink_plain_text(text[open_index + 2 : close_index])
         if parsed is None:
-            parts.append(text[open_index : close_index + 2])
+            parts.append(text[cursor : close_index + 2])
         else:
+            link_start = open_index
+            if open_index > cursor and text[open_index - 1] == "!":
+                link_start = open_index - 1
+            parts.append(text[cursor:link_start])
             parts.append(parsed)
         cursor = close_index + 2
     return "".join(parts)

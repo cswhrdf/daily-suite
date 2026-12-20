@@ -64,6 +64,7 @@ const mocks = vi.hoisted(() => ({
   listConfigs: vi.fn(),
   updateConfigs: vi.fn(),
   getSharedIndex: vi.fn(),
+  getSharedFolders: vi.fn(),
 }))
 
 vi.mock('@/api/notes', () => ({
@@ -77,6 +78,7 @@ vi.mock('@/api/notes', () => ({
   listSharedNext: vi.fn(),
   getShared: vi.fn(),
   getSharedIndex: mocks.getSharedIndex,
+  getSharedFolders: mocks.getSharedFolders,
   copyShared: vi.fn(),
 }))
 vi.mock('@/api/folders', () => ({
@@ -489,6 +491,9 @@ describe('NotesView', () => {
         wrapper.get(`[data-test="note-toolbar-${command}"]`).attributes('disabled'),
       ).toBeDefined()
     }
+    expect(
+      wrapper.get('[data-test="note-toolbar-insert-note-link"]').attributes('disabled'),
+    ).toBeDefined()
 
     await wrapper.get('[data-test="note-view-split"]').trigger('click')
     await flushPromises()
@@ -1905,6 +1910,43 @@ describe('NotesView', () => {
     await clickDocument('ambiguous-select-3')
     await vi.waitFor(() => {
       expect(router.currentRoute.value.query).toMatchObject({ note: '3', anchor: '小节' })
+      expect(mocks.get).toHaveBeenLastCalledWith(3)
+    })
+    wrapper.unmount()
+  })
+
+  it('带块引用的互链切换到预览、滚动高亮目标块，歧义选择保留 block', async () => {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
+    const { wrapper, router } = await mountView('/notes?note=1')
+    await wrapper.get('[data-test="note-view-preview"]').trigger('click')
+    await flushPromises()
+    const previewElement = document.createElement('div')
+    previewElement.dataset['test'] = 'note-preview'
+    const paragraph = document.createElement('p')
+    paragraph.textContent = '目标段落'
+    const marker = document.createElement('span')
+    marker.className = 'note-block-marker'
+    marker.dataset['noteBlockId'] = 'blk'
+    paragraph.append(marker)
+    previewElement.append(paragraph)
+    document.body.append(previewElement)
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(paragraph, 'scrollIntoView', { value: scrollIntoView })
+
+    wrapper.findComponent(NotePreview).vm.$emit('open-note', 1, undefined, 'blk')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.query).toMatchObject({ note: '1', block: 'blk' })
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+      expect(paragraph.classList.contains('note-block-highlight')).toBe(true)
+    })
+
+    wrapper
+      .findComponent(NotePreview)
+      .vm.$emit('ambiguous-title', '项目决策记录', [1, 3], undefined, 'blk')
+    await flushPromises()
+    await clickDocument('ambiguous-select-3')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.query).toMatchObject({ note: '3', block: 'blk' })
       expect(mocks.get).toHaveBeenLastCalledWith(3)
     })
     wrapper.unmount()

@@ -7,6 +7,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import {
+  configureBlockMarkersMarkdown,
   configureHtmlMarkdown,
   configureMathMarkdown,
   configureMermaidMarkdown,
@@ -15,10 +16,29 @@ import {
   PLUGIN_KEY_MATH,
   PLUGIN_KEY_MERMAID,
   sanitizeNoteHtml,
+  type WikilinkResolvers,
 } from '@/components/notes/extensions'
-import { attributeText, parseNoteIdList, sharedIndexKey } from '@/utils/noteGraph'
+import { attributeText, parseNoteIdList } from '@/utils/noteGraph'
+import { countBlockId } from '@/utils/noteBlocks'
+import {
+  extractMarkdownSection,
+  resolveOwnTarget,
+  resolveSharedTarget,
+} from '@/utils/noteResolution'
 
 import 'katex/dist/katex.min.css'
+
+interface PreviewOwnNote {
+  id: number
+  title: string
+  content_md: string
+}
+
+interface PreviewSharedContent {
+  title: string
+  content_md: string
+  resolved_plugins: Record<string, boolean>
+}
 
 const props = withDefaults(
   defineProps<{
@@ -26,6 +46,12 @@ const props = withDefaults(
     noteIndex?: ReadonlyMap<string, readonly number[]>
     sharedIndex?: ReadonlyMap<string, readonly number[]>
     selfIndex?: ReadonlyMap<string, readonly number[]>
+    ownPathIndex?: ReadonlyMap<string, readonly number[]>
+    sharedPathIndex?: ReadonlyMap<string, readonly number[]>
+    ownNotes?: readonly PreviewOwnNote[]
+    loadSharedContent?: ((id: number) => Promise<PreviewSharedContent>) | undefined
+    sharedBlockCount?: ((id: number, blockId: string) => number | undefined) | undefined
+    sourceKey?: string
     currentUsername?: string
     pluginKeys?: readonly string[]
   }>(),
@@ -33,18 +59,26 @@ const props = withDefaults(
     noteIndex: () => new Map<string, readonly number[]>(),
     sharedIndex: () => new Map<string, readonly number[]>(),
     selfIndex: () => new Map<string, readonly number[]>(),
+    ownPathIndex: () => new Map<string, readonly number[]>(),
+    sharedPathIndex: () => new Map<string, readonly number[]>(),
+    ownNotes: () => [],
+    loadSharedContent: undefined,
+    sharedBlockCount: undefined,
+    sourceKey: '',
     currentUsername: '',
     pluginKeys: () => [],
   },
 )
 
 const emit = defineEmits<{
-  'open-note': [id: number, anchor?: string]
-  'open-shared-note': [id: number, anchor?: string]
+  'open-note': [id: number, anchor?: string, blockId?: string]
+  'open-shared-note': [id: number, anchor?: string, blockId?: string]
   'open-shared-search': [username: string, title: string]
-  'ambiguous-title': [title: string, candidates: number[], anchor?: string]
+  'ambiguous-title': [title: string, candidates: number[], anchor?: string, blockId?: string]
 }>()
 
+const MAX_EMBED_DEPTH = 3
+const EMBED_COLLAPSE_LINE_THRESHOLD = 12
 let nextDiagramId = 0
 
 interface MermaidTarget {
@@ -54,22 +88,73 @@ interface MermaidTarget {
   source: string
 }
 
+interface EmbedState {
+  depth: number
+  path: ReadonlySet<string>
+  pluginKeys: readonly string[]
+}
+
+interface EmbedRenderContext {
+  state: EmbedState
+  revision: number
+}
+
+interface EmbedTargetInfo {
+  kind: 'own' | 'shared' | 'unresolved'
+  id: number | null
+  title: string
+  label: string
+  anchor: string | null
+  username: string | null
+  reason: 'missing' | 'ambiguous' | null
+}
+
 const { t } = useI18n()
 const previewElement = ref<HTMLElement | null>(null)
+const embedContexts = new WeakMap<HTMLElement, EmbedRenderContext>()
 let renderRevision = 0
 
-const renderedHtml = computed(() => {
-  const enabled = new Set(props.pluginKeys)
+const ownNotesById = computed(() => new Map(props.ownNotes.map((note) => [note.id, note] as const)))
+
+const wikilinkResolvers = computed<WikilinkResolvers>(() => ({
+  resolveOwn: (title) => resolveOwnTarget(title, props.noteIndex, props.ownPathIndex),
+  resolveShared: (username, title) =>
+    resolveSharedTarget(username, title, props.sharedIndex, props.sharedPathIndex),
+  resolveSelf: (title) => resolveOwnTarget(title, props.selfIndex, props.ownPathIndex),
+  currentUsername: props.currentUsername,
+  checkBlock: (target, blockId) => {
+    if (target.kind === 'own') {
+      const note = ownNotesById.value.get(target.id)
+      if (note === undefined) {
+        return 'unknown'
+      }
+      const count = countBlockId(note.content_md, blockId)
+      return count === 0 ? 'missing' : count > 1 ? 'duplicate' : 'ok'
+    }
+    const count = props.sharedBlockCount?.(target.id, blockId)
+    if (count === undefined) {
+      return 'unknown'
+    }
+    return count === 0 ? 'missing' : count > 1 ? 'duplicate' : 'ok'
+  },
+}))
+
+function sanitizeRenderedHtml(html: string): string {
+  return DOMPurify.sanitize(html, {
+    FORBID_ATTR: ['style'],
+    FORBID_CONTENTS: ['script', 'iframe', 'object', 'style'],
+    FORBID_TAGS: ['script', 'iframe', 'object', 'style'],
+  })
+}
+
+function renderMarkdown(content: string, pluginKeys: readonly string[]): string {
+  const enabled = new Set(pluginKeys)
   const parser = new MarkdownIt({
     html: enabled.has(PLUGIN_KEY_HTML_STYLE),
     linkify: true,
   })
-  configureWikilinkMarkdown(parser, {
-    resolveOwn: (title) => props.noteIndex.get(title),
-    resolveShared: (username, title) => props.sharedIndex.get(sharedIndexKey(username, title)),
-    resolveSelf: (title) => props.selfIndex.get(title),
-    currentUsername: props.currentUsername,
-  })
+  configureBlockMarkersMarkdown(parser)
+  configureWikilinkMarkdown(parser, wikilinkResolvers.value)
   if (enabled.has(PLUGIN_KEY_MATH)) {
     configureMathMarkdown(parser)
   }
@@ -79,12 +164,10 @@ const renderedHtml = computed(() => {
   if (enabled.has(PLUGIN_KEY_HTML_STYLE)) {
     configureHtmlMarkdown(parser)
   }
-  return DOMPurify.sanitize(parser.render(props.content), {
-    FORBID_ATTR: ['style'],
-    FORBID_CONTENTS: ['script', 'iframe', 'object', 'style'],
-    FORBID_TAGS: ['script', 'iframe', 'object', 'style'],
-  })
-})
+  return sanitizeRenderedHtml(parser.render(content))
+}
+
+const renderedHtml = computed(() => renderMarkdown(props.content, props.pluginKeys))
 
 /** 水合编辑器扩展输出的安全占位节点，避免预览维护另一套 Markdown 规则。 */
 function hydrateStaticPlugins(root: HTMLElement): void {
@@ -113,6 +196,35 @@ function readAnchor(anchorElement: Element): string | null {
   return raw === null || raw === '' ? null : raw
 }
 
+function readBlock(anchorElement: Element): string | null {
+  const raw = anchorElement.getAttribute('data-note-block')
+  return raw === null || raw === '' ? null : raw
+}
+
+function emitOpenNote(id: number, anchor: string | null, blockId: string | null): void {
+  if (blockId === null) {
+    if (anchor === null) {
+      emit('open-note', id)
+    } else {
+      emit('open-note', id, anchor)
+    }
+    return
+  }
+  emit('open-note', id, anchor ?? undefined, blockId)
+}
+
+function emitOpenSharedNote(id: number, anchor: string | null, blockId: string | null): void {
+  if (blockId === null) {
+    if (anchor === null) {
+      emit('open-shared-note', id)
+    } else {
+      emit('open-shared-note', id, anchor)
+    }
+    return
+  }
+  emit('open-shared-note', id, anchor ?? undefined, blockId)
+}
+
 function onWikilinkClick(event: MouseEvent): void {
   const anchor = (event.target as Element).closest('a.note-wikilink')
   if (anchor === null) {
@@ -120,13 +232,10 @@ function onWikilinkClick(event: MouseEvent): void {
   }
   event.preventDefault()
   const noteAnchor = readAnchor(anchor)
+  const blockId = readBlock(anchor)
   const sharedNoteId = anchor.getAttribute('data-shared-note-id')
   if (sharedNoteId !== null) {
-    if (noteAnchor === null) {
-      emit('open-shared-note', Number(sharedNoteId))
-    } else {
-      emit('open-shared-note', Number(sharedNoteId), noteAnchor)
-    }
+    emitOpenSharedNote(Number(sharedNoteId), noteAnchor, blockId)
     return
   }
   const sharedUsername = anchor.getAttribute('data-shared-username')
@@ -140,20 +249,384 @@ function onWikilinkClick(event: MouseEvent): void {
   }
   const noteId = anchor.getAttribute('data-note-id')
   if (noteId !== null) {
-    if (noteAnchor === null) {
-      emit('open-note', Number(noteId))
-    } else {
-      emit('open-note', Number(noteId), noteAnchor)
-    }
+    emitOpenNote(Number(noteId), noteAnchor, blockId)
     return
   }
   const title = attributeText(anchor.getAttribute('data-note-title'))
   const ids = parseNoteIdList(anchor.getAttribute('data-note-ids'))
-  if (noteAnchor === null) {
-    emit('ambiguous-title', title, ids)
-  } else {
-    emit('ambiguous-title', title, ids, noteAnchor)
+  if (blockId === null) {
+    if (noteAnchor === null) {
+      emit('ambiguous-title', title, ids)
+    } else {
+      emit('ambiguous-title', title, ids, noteAnchor)
+    }
+    return
   }
+  emit('ambiguous-title', title, ids, noteAnchor ?? undefined, blockId)
+}
+
+function enabledPluginKeysOf(plugins: Record<string, boolean>): string[] {
+  return Object.entries(plugins)
+    .filter(([, enabled]) => enabled)
+    .map(([key]) => key)
+    .sort()
+}
+
+function readEmbedInfo(figure: HTMLElement): EmbedTargetInfo {
+  const rawKind = figure.dataset['embedKind']
+  const kind = rawKind === 'own' || rawKind === 'shared' ? rawKind : 'unresolved'
+  const rawId = kind === 'shared' ? figure.dataset['sharedNoteId'] : figure.dataset['noteId']
+  const parsedId = Number(rawId ?? Number.NaN)
+  const id = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null
+  const rawReason = figure.dataset['embedReason']
+  const reason = rawReason === 'missing' || rawReason === 'ambiguous' ? rawReason : null
+  const title = figure.dataset['embedTitle'] ?? ''
+  return {
+    kind,
+    id,
+    title,
+    label: figure.dataset['embedLabel'] ?? title,
+    anchor: figure.dataset['embedAnchor'] ?? null,
+    username: figure.dataset['embedUsername'] ?? null,
+    reason,
+  }
+}
+
+function embedTargetHref(info: EmbedTargetInfo): string {
+  const idText = String(info.id)
+  const base = info.kind === 'shared' ? `/notes/shared/${idText}` : `/notes?note=${idText}`
+  if (info.anchor === null) {
+    return base
+  }
+  return `${base}${info.kind === 'shared' ? '?' : '&'}anchor=${encodeURIComponent(info.anchor)}`
+}
+
+function buildEmbedHeader(info: EmbedTargetInfo): HTMLElement {
+  const header = document.createElement('div')
+  header.className = 'note-embed-header'
+  const badge = document.createElement('span')
+  badge.className = 'note-embed-badge'
+  badge.setAttribute('aria-hidden', 'true')
+  badge.textContent = t('notes.embed.badge')
+  header.append(badge)
+  const displayLabel = info.label === '' ? info.title : info.label
+  if (info.kind === 'unresolved' || info.id === null) {
+    const span = document.createElement('span')
+    span.className = 'note-embed-title note-embed-title-broken'
+    span.textContent = displayLabel
+    header.append(span)
+  } else {
+    const link = document.createElement('a')
+    link.className =
+      info.kind === 'shared'
+        ? 'note-embed-title note-wikilink note-wikilink-remote'
+        : 'note-embed-title note-wikilink'
+    link.textContent = displayLabel
+    link.setAttribute('href', embedTargetHref(info))
+    if (info.kind === 'shared') {
+      link.setAttribute('data-shared-note-id', String(info.id))
+    } else {
+      link.setAttribute('data-note-id', String(info.id))
+    }
+    if (info.anchor !== null) {
+      link.setAttribute('data-note-anchor', info.anchor)
+    }
+    header.append(link)
+  }
+  if (info.username !== null) {
+    const origin = document.createElement('span')
+    origin.className = 'note-embed-origin'
+    origin.textContent = `@${info.username}`
+    header.append(origin)
+  }
+  return header
+}
+
+function renderEmbedFallback(
+  figure: HTMLElement,
+  info: EmbedTargetInfo,
+  state: 'error' | 'broken' | 'cycle' | 'too-deep',
+  icon: string,
+  message: string,
+  retry = false,
+): void {
+  figure.innerHTML = ''
+  figure.append(buildEmbedHeader(info))
+  figure.dataset['embedState'] = state
+  figure.removeAttribute('aria-busy')
+  const fallback = document.createElement('div')
+  fallback.className = 'note-embed-fallback'
+  const iconElement = document.createElement('span')
+  iconElement.className = `note-embed-icon mdi ${icon}`
+  iconElement.setAttribute('aria-hidden', 'true')
+  const text = document.createElement('span')
+  text.className = 'note-embed-fallback-text'
+  text.textContent = message
+  fallback.append(iconElement, text)
+  if (retry) {
+    const retryButton = document.createElement('button')
+    retryButton.type = 'button'
+    retryButton.className = 'note-embed-action'
+    retryButton.dataset['embedRetry'] = 'true'
+    retryButton.textContent = t('notes.embed.retry')
+    fallback.append(retryButton)
+  }
+  figure.append(fallback)
+}
+
+function renderEmbedLoading(figure: HTMLElement, info: EmbedTargetInfo): void {
+  figure.innerHTML = ''
+  figure.append(buildEmbedHeader(info))
+  figure.dataset['embedState'] = 'loading'
+  figure.setAttribute('aria-busy', 'true')
+  const skeleton = document.createElement('div')
+  skeleton.className = 'note-embed-body note-embed-skeleton'
+  skeleton.setAttribute('aria-hidden', 'true')
+  for (const width of ['wide', 'narrow']) {
+    const line = document.createElement('span')
+    line.className = `note-embed-skeleton-line note-embed-skeleton-line-${width}`
+    skeleton.append(line)
+  }
+  figure.append(skeleton)
+  const status = document.createElement('span')
+  status.className = 'note-embed-sr-only'
+  status.setAttribute('role', 'status')
+  status.textContent = t('notes.embed.loading')
+  figure.append(status)
+}
+
+function setupEmbedCollapse(
+  figure: HTMLElement,
+  body: HTMLElement,
+  content: string,
+  depth: number,
+): void {
+  if (depth !== 1) {
+    return
+  }
+  const lineCount = content.split('\n').filter((line) => line.trim() !== '').length
+  const overflows =
+    body.scrollHeight > body.clientHeight || lineCount > EMBED_COLLAPSE_LINE_THRESHOLD
+  if (!overflows) {
+    return
+  }
+  figure.dataset['embedCollapsible'] = 'true'
+  figure.dataset['embedExpanded'] = 'false'
+  const toggle = document.createElement('button')
+  toggle.type = 'button'
+  toggle.className = 'note-embed-toggle'
+  toggle.dataset['embedToggle'] = 'true'
+  toggle.setAttribute('aria-expanded', 'false')
+  toggle.textContent = t('notes.embed.expand')
+  figure.append(toggle)
+}
+
+function renderEmbedReady(
+  figure: HTMLElement,
+  info: EmbedTargetInfo,
+  content: string,
+  pluginKeys: readonly string[],
+  state: EmbedState,
+  revision: number,
+): void {
+  figure.innerHTML = ''
+  figure.append(buildEmbedHeader(info))
+  figure.dataset['embedState'] = 'ready'
+  figure.dataset['embedDepth'] = String(state.depth)
+  figure.removeAttribute('aria-busy')
+  const body = document.createElement('div')
+  body.className = 'note-embed-body'
+  body.innerHTML = renderMarkdown(content, pluginKeys)
+  figure.append(body)
+  hydrateStaticPlugins(body)
+  const mermaidTargets = prepareMermaidTargets(body, revision)
+  hydrateEmbeds(
+    body,
+    {
+      depth: state.depth + 1,
+      path: new Set([...state.path, `${info.kind}-${String(info.id)}`]),
+      pluginKeys,
+    },
+    revision,
+  )
+  for (const target of mermaidTargets) {
+    void renderMermaid(target, revision)
+  }
+  setupEmbedCollapse(figure, body, content, state.depth)
+}
+
+function contentForEmbed(content: string, anchor: string | null): string {
+  if (anchor === null) {
+    return content
+  }
+  return extractMarkdownSection(content, anchor) ?? content
+}
+
+function isNotFoundError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'kind' in error &&
+    (error as { kind?: unknown }).kind === 'not_found'
+  )
+}
+
+function hydrateEmbed(figure: HTMLElement, state: EmbedState, revision: number): void {
+  const info = readEmbedInfo(figure)
+  embedContexts.set(figure, { state, revision })
+  figure.setAttribute('aria-label', t('notes.embed.ariaLabel', { title: info.label || info.title }))
+  if (info.kind === 'unresolved' || info.id === null) {
+    figure.dataset['embedReason'] = info.reason ?? 'missing'
+    renderEmbedFallback(
+      figure,
+      info,
+      'broken',
+      'mdi-link-variant-off',
+      t('notes.embed.broken', { title: info.title || info.label }),
+    )
+    return
+  }
+  const targetKey = `${info.kind}-${String(info.id)}`
+  if (state.path.has(targetKey)) {
+    const isSelf = state.depth === 1 && props.sourceKey === targetKey
+    figure.dataset['embedReason'] = isSelf ? 'self' : 'cycle'
+    renderEmbedFallback(
+      figure,
+      info,
+      'cycle',
+      'mdi-sync-off',
+      isSelf ? t('notes.embed.self') : t('notes.embed.cycle'),
+    )
+    return
+  }
+  if (state.depth > MAX_EMBED_DEPTH) {
+    figure.dataset['embedReason'] = 'too-deep'
+    renderEmbedFallback(
+      figure,
+      info,
+      'too-deep',
+      'mdi-layers-triple-outline',
+      t('notes.embed.tooDeep'),
+    )
+    return
+  }
+  if (info.kind === 'own') {
+    const note = ownNotesById.value.get(info.id)
+    if (note === undefined) {
+      renderEmbedFallback(
+        figure,
+        info,
+        'broken',
+        'mdi-link-variant-off',
+        t('notes.embed.broken', { title: info.title || info.label }),
+      )
+      return
+    }
+    renderEmbedReady(
+      figure,
+      info,
+      contentForEmbed(note.content_md, info.anchor),
+      state.pluginKeys,
+      state,
+      revision,
+    )
+    return
+  }
+  const loader = props.loadSharedContent
+  if (loader === undefined) {
+    renderEmbedFallback(
+      figure,
+      info,
+      'broken',
+      'mdi-link-variant-off',
+      t('notes.embed.broken', { title: info.title || info.label }),
+    )
+    return
+  }
+  renderEmbedLoading(figure, info)
+  void loader(info.id)
+    .then((detail) => {
+      if (revision !== renderRevision || !figure.isConnected) {
+        return
+      }
+      renderEmbedReady(
+        figure,
+        info,
+        contentForEmbed(detail.content_md, info.anchor),
+        enabledPluginKeysOf(detail.resolved_plugins),
+        state,
+        revision,
+      )
+    })
+    .catch((error: unknown) => {
+      if (revision !== renderRevision || !figure.isConnected) {
+        return
+      }
+      if (isNotFoundError(error)) {
+        renderEmbedFallback(
+          figure,
+          info,
+          'broken',
+          'mdi-link-variant-off',
+          t('notes.embed.broken', { title: info.title || info.label }),
+        )
+        return
+      }
+      renderEmbedFallback(
+        figure,
+        info,
+        'error',
+        'mdi-link-variant-off',
+        t('notes.embed.error'),
+        true,
+      )
+    })
+}
+
+function hydrateEmbeds(root: HTMLElement, state: EmbedState, revision: number): void {
+  for (const figure of [...root.querySelectorAll<HTMLElement>('[data-note-embed]')]) {
+    hydrateEmbed(figure, state, revision)
+  }
+}
+
+function retryEmbed(retryButton: HTMLElement): void {
+  const figure = retryButton.closest<HTMLElement>('figure.note-embed')
+  if (figure === null) {
+    return
+  }
+  const context = embedContexts.get(figure)
+  if (context === undefined) {
+    return
+  }
+  hydrateEmbed(figure, context.state, context.revision)
+}
+
+function toggleEmbed(toggle: HTMLElement): void {
+  const figure = toggle.closest<HTMLElement>('figure.note-embed')
+  if (figure === null) {
+    return
+  }
+  const expanded = figure.dataset['embedExpanded'] === 'true'
+  figure.dataset['embedExpanded'] = expanded ? 'false' : 'true'
+  toggle.setAttribute('aria-expanded', expanded ? 'false' : 'true')
+  toggle.textContent = expanded ? t('notes.embed.expand') : t('notes.embed.collapse')
+}
+
+function onPreviewClick(event: MouseEvent): void {
+  const target = event.target as Element
+  const toggle = target.closest<HTMLElement>('[data-embed-toggle]')
+  if (toggle !== null) {
+    event.preventDefault()
+    toggleEmbed(toggle)
+    return
+  }
+  const retry = target.closest<HTMLElement>('[data-embed-retry]')
+  if (retry !== null) {
+    event.preventDefault()
+    retryEmbed(retry)
+    return
+  }
+  onWikilinkClick(event)
 }
 
 function prepareMermaidTargets(root: HTMLElement, revision: number): MermaidTarget[] {
@@ -210,12 +683,32 @@ function updatePreview(): void {
   const revision = renderRevision
   root.innerHTML = renderedHtml.value
   hydrateStaticPlugins(root)
-  for (const target of prepareMermaidTargets(root, revision)) {
+  const mermaidTargets = prepareMermaidTargets(root, revision)
+  hydrateEmbeds(
+    root,
+    {
+      depth: 1,
+      path: new Set(props.sourceKey === '' ? [] : [props.sourceKey]),
+      pluginKeys: props.pluginKeys,
+    },
+    revision,
+  )
+  for (const target of mermaidTargets) {
     void renderMermaid(target, revision)
   }
 }
 
-watch(renderedHtml, updatePreview, { flush: 'post' })
+watch(
+  [
+    renderedHtml,
+    () => props.ownNotes,
+    () => props.ownPathIndex,
+    () => props.sharedPathIndex,
+    () => props.sourceKey,
+  ],
+  updatePreview,
+  { flush: 'post' },
+)
 onMounted(updatePreview)
 onBeforeUnmount(() => {
   renderRevision += 1
@@ -231,7 +724,7 @@ onBeforeUnmount(() => {
     data-test="note-preview"
     role="document"
     tabindex="0"
-    @click="onWikilinkClick"
+    @click="onPreviewClick"
   />
 </template>
 
@@ -325,10 +818,348 @@ onBeforeUnmount(() => {
   border-bottom: 1px dashed currentcolor;
 }
 
+.note-preview :deep(.note-block-marker) {
+  display: none;
+}
+
+.note-preview :deep(a.note-wikilink:focus-visible) {
+  border-radius: var(--v-style-radius-sm);
+  outline: 2px solid rgb(var(--v-theme-secondary));
+  outline-offset: 2px;
+}
+
+.note-preview :deep(.note-wikilink-block-marker) {
+  margin-inline-start: 2px;
+  font-size: 0.72em;
+  opacity: 0.75;
+  vertical-align: super;
+}
+
+.note-preview :deep(.note-wikilink-block-ambiguous) {
+  color: rgb(var(--v-theme-warning));
+  border-bottom: 1px dashed currentcolor;
+}
+
+.note-preview :deep(.note-block-highlight) {
+  background: rgb(var(--v-theme-primary), 0.12);
+  border-radius: var(--v-style-radius-md);
+  box-shadow: inset 2px 0 0 0 rgb(var(--v-theme-secondary));
+  scroll-margin-block: var(--v-style-spacing-6);
+  transition: background-color 600ms ease-out;
+}
+
+.note-preview :deep(.note-block-highlight:focus) {
+  outline: none;
+}
+
+.note-preview :deep(figure.note-embed) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v-style-spacing-2);
+  min-width: 0;
+  margin: var(--v-style-spacing-4) 0;
+  padding: var(--v-style-spacing-3) var(--v-style-spacing-4);
+  overflow: hidden;
+  background: rgb(var(--v-theme-surface));
+  border: var(--v-style-border-subtle);
+  border-left: 3px solid rgb(var(--v-theme-primary), 0.35);
+  border-radius: var(--v-style-radius-lg);
+}
+
+.note-preview :deep(figure.note-embed[data-embed-depth='2']) {
+  padding: var(--v-style-spacing-3);
+  background: rgb(var(--v-theme-surface-variant));
+  border: var(--v-style-border-divider);
+  border-radius: var(--v-style-radius-md);
+}
+
+.note-preview :deep(figure.note-embed[data-embed-depth='3']) {
+  padding: var(--v-style-spacing-2) var(--v-style-spacing-3);
+  background: transparent;
+  border: var(--v-style-border-dashed);
+  border-radius: var(--v-style-radius-md);
+}
+
+.note-preview :deep(figure.note-embed[data-embed-state='broken']),
+.note-preview :deep(figure.note-embed[data-embed-state='error']),
+.note-preview :deep(figure.note-embed[data-embed-state='cycle']),
+.note-preview :deep(figure.note-embed[data-embed-state='too-deep']) {
+  padding: var(--v-style-spacing-3);
+  background: transparent;
+  border: var(--v-style-border-dashed);
+  border-radius: var(--v-style-radius-lg);
+}
+
+.note-preview :deep(.note-embed-header) {
+  display: flex;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.note-preview :deep(.note-embed-badge) {
+  flex: none;
+  padding: 2px 6px;
+  font-size: 11px;
+  line-height: 1;
+  color: rgb(var(--v-theme-on-surface-variant));
+  background: rgb(var(--v-theme-surface-variant));
+  border-radius: var(--v-style-radius-sm);
+}
+
+.note-preview :deep(figure.note-embed[data-embed-depth='2'] .note-embed-badge),
+.note-preview :deep(figure.note-embed[data-embed-depth='3'] .note-embed-badge) {
+  background: transparent;
+  border: var(--v-style-border-subtle);
+}
+
+.note-preview :deep(.note-embed-title) {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  color: rgb(var(--v-theme-primary));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-preview :deep(a.note-embed-title) {
+  text-decoration: none;
+  border-bottom: none;
+  cursor: pointer;
+}
+
+.note-preview :deep(.note-embed-title-broken) {
+  color: rgb(var(--v-theme-error));
+  border-bottom: 1px dashed currentcolor;
+}
+
+.note-preview :deep(.note-embed-origin) {
+  flex: none;
+  font-size: 12px;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
+.note-preview :deep(.note-embed-body) {
+  position: relative;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+.note-preview :deep(.note-embed-body > :first-child) {
+  margin-top: 0;
+}
+
+.note-preview :deep(.note-embed-body > :last-child) {
+  margin-bottom: 0;
+}
+
+.note-preview :deep(.note-embed-body h1),
+.note-preview :deep(.note-embed-body h2),
+.note-preview :deep(.note-embed-body h3),
+.note-preview :deep(.note-embed-body h4),
+.note-preview :deep(.note-embed-body h5),
+.note-preview :deep(.note-embed-body h6) {
+  margin-block: 0.75em 0.4em;
+  font-size: 1.15em;
+  line-height: 1.35;
+}
+
+.note-preview :deep(.note-embed-body p) {
+  margin-block: 0.5em;
+}
+
+.note-preview :deep(.note-embed-body ul),
+.note-preview :deep(.note-embed-body ol) {
+  padding-inline-start: var(--v-style-spacing-5);
+}
+
+.note-preview :deep(.note-embed-body pre),
+.note-preview :deep(.note-embed-body table) {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.note-preview
+  :deep(
+    figure.note-embed[data-embed-collapsible='true'][data-embed-expanded='false'] .note-embed-body
+  ) {
+  max-height: 360px;
+  overflow: hidden;
+}
+
+.note-preview
+  :deep(figure.note-embed[data-embed-depth='2'][data-embed-state='ready'] .note-embed-body) {
+  max-height: 240px;
+  overflow: hidden;
+}
+
+.note-preview
+  :deep(figure.note-embed[data-embed-depth='3'][data-embed-state='ready'] .note-embed-body) {
+  max-height: 200px;
+  overflow: hidden;
+}
+
+.note-preview
+  :deep(
+    figure.note-embed[data-embed-collapsible='true'][data-embed-expanded='false']
+      .note-embed-body::after
+  ) {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 56px;
+  pointer-events: none;
+  content: '';
+  background: linear-gradient(to bottom, transparent, rgb(var(--v-theme-surface)));
+}
+
+.note-preview :deep(.note-embed-toggle) {
+  align-self: center;
+  min-height: 40px;
+  padding-inline: var(--v-style-spacing-3);
+  font-size: 13px;
+  color: rgb(var(--v-theme-primary));
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--v-style-radius-sm);
+}
+
+.note-preview :deep(.note-embed-toggle:hover) {
+  background: rgb(var(--v-theme-primary), 0.08);
+}
+
+.note-preview :deep(.note-embed-toggle:focus-visible),
+.note-preview :deep(.note-embed-action:focus-visible) {
+  border-radius: var(--v-style-radius-sm);
+  outline: 2px solid rgb(var(--v-theme-secondary));
+  outline-offset: 2px;
+}
+
+.note-preview :deep(.note-embed-fallback) {
+  display: flex;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  font-size: 0.875rem;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
+.note-preview :deep(.note-embed-icon) {
+  flex: none;
+  font-size: 16px;
+}
+
+.note-preview :deep(.note-embed-fallback-text) {
+  flex: 1;
+  min-width: 0;
+}
+
+.note-preview :deep(figure.note-embed[data-embed-state='broken'] .note-embed-icon),
+.note-preview :deep(figure.note-embed[data-embed-state='error'] .note-embed-icon) {
+  color: rgb(var(--v-theme-error));
+}
+
+.note-preview :deep(figure.note-embed[data-embed-state='cycle'] .note-embed-icon),
+.note-preview :deep(figure.note-embed[data-embed-state='too-deep'] .note-embed-icon) {
+  color: rgb(var(--v-theme-warning));
+}
+
+.note-preview :deep(.note-embed-action) {
+  flex: none;
+  padding: 0;
+  font-size: 13px;
+  color: rgb(var(--v-theme-primary));
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--v-style-radius-sm);
+}
+
+.note-preview :deep(.note-embed-skeleton) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v-style-spacing-2);
+  min-height: 88px;
+}
+
+.note-preview :deep(.note-embed-skeleton-line) {
+  height: 12px;
+  background: rgb(var(--v-theme-on-surface), 0.08);
+  border-radius: var(--v-style-radius-md);
+  animation: note-embed-skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+.note-preview :deep(.note-embed-skeleton-line-wide) {
+  width: 80%;
+}
+
+.note-preview :deep(.note-embed-skeleton-line-narrow) {
+  width: 60%;
+}
+
+.note-preview :deep(.note-embed-sr-only) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes note-embed-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+
+  50% {
+    opacity: 0.8;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-preview :deep(.note-block-highlight) {
+    transition: none;
+  }
+
+  .note-preview :deep(.note-embed-skeleton-line) {
+    animation: none;
+  }
+}
+
 @media (width <= 600px) {
   .note-preview {
     min-height: 360px;
     padding-bottom: var(--v-style-spacing-8);
+  }
+
+  .note-preview :deep(figure.note-embed) {
+    margin-block: var(--v-style-spacing-3);
+    padding: var(--v-style-spacing-3);
+  }
+
+  .note-preview :deep(figure.note-embed[data-embed-depth='2']) {
+    padding: var(--v-style-spacing-2);
+  }
+
+  .note-preview
+    :deep(
+      figure.note-embed[data-embed-collapsible='true'][data-embed-expanded='false'] .note-embed-body
+    ) {
+    max-height: 300px;
+  }
+
+  .note-preview
+    :deep(figure.note-embed[data-embed-depth='2'][data-embed-state='ready'] .note-embed-body) {
+    max-height: 200px;
+  }
+
+  .note-preview
+    :deep(figure.note-embed[data-embed-depth='3'][data-embed-state='ready'] .note-embed-body) {
+    max-height: 168px;
   }
 }
 </style>

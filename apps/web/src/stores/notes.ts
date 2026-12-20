@@ -18,6 +18,7 @@ import {
   create as createNote,
   get as getNote,
   getShared as getSharedNote,
+  getSharedFolders as getSharedFoldersApi,
   getSharedIndex as getSharedIndexApi,
   list as listNotes,
   listShared as listSharedNotes,
@@ -34,6 +35,7 @@ import {
   type SharedNoteDetail,
 } from '@/api/notes'
 import { createRequestState, type RequestState } from '@/types/request'
+import { countBlockId } from '@/utils/noteBlocks'
 import {
   ids as entityIds,
   itemsById as indexById,
@@ -42,6 +44,7 @@ import {
   upsertInto,
 } from '@/utils/normalize'
 import { backlinksOf, buildSharedIndex, buildTitleIndex } from '@/utils/noteGraph'
+import { buildOwnPathIndex, buildSharedFolderPathIndex } from '@/utils/noteResolution'
 import { buildFolderTree, flattenFolderTree } from '@/utils/notes'
 
 const CREATE_NOTE_KEY = 'note:create'
@@ -85,6 +88,9 @@ export const useNotesStore = defineStore('notes', () => {
   const sharedDetailRequest = ref<RequestState<ApiError>>(createRequestState<ApiError>())
   const sharedLoadingMore = ref(false)
   const sharedIndex = ref<ReadonlyMap<string, readonly number[]>>(new Map())
+  const sharedPathIndex = ref<ReadonlyMap<string, readonly number[]>>(new Map())
+  const sharedContentCache = new Map<number, SharedNoteDetail>()
+  const sharedContentPending = new Map<number, Promise<SharedNoteDetail>>()
   let listSequence = 0
   let detailSequence = 0
   let sharedListSequence = 0
@@ -118,6 +124,8 @@ export const useNotesStore = defineStore('notes', () => {
   const flatFolders = computed(() => flattenFolderTree(folderTree.value))
   /** 标题 → 主键列表的索引，互链渲染解析标题用；仅依赖 ordered，筛选变化不触发重算。 */
   const titleIndex = computed(() => buildTitleIndex(ordered.value))
+  /** 自己的「文件夹路径 + 标题」索引，供 L4 路径引用消歧同名标题。 */
+  const ownPathIndex = computed(() => buildOwnPathIndex(ordered.value, folders.value))
   /**
    * 每篇笔记的反向链接列表（正文唯一引用该笔记标题、且标题唯一的笔记）；
    * 只收录有反向链接的笔记，无反链时键缺失，读取方用 `get(id) ?? []` 兜底。
@@ -306,6 +314,43 @@ export const useNotesStore = defineStore('notes', () => {
     }
   }
 
+  /** 读取公开笔记路径索引；失败时保留已有索引，路径引用按失效样式降级。 */
+  async function fetchSharedFolders(): Promise<void> {
+    try {
+      sharedPathIndex.value = buildSharedFolderPathIndex(await getSharedFoldersApi())
+    } catch {
+      // 跨用户路径索引同样只是增强信息，失败不阻断页面加载。
+    }
+  }
+
+  /** 读取并缓存共享笔记详情，供嵌入块异步渲染与块 ID 校验复用（并发去重）。 */
+  function loadSharedContent(id: number): Promise<SharedNoteDetail> {
+    const cached = sharedContentCache.get(id)
+    if (cached !== undefined) {
+      return Promise.resolve(cached)
+    }
+    const pending = sharedContentPending.get(id)
+    if (pending !== undefined) {
+      return pending
+    }
+    const request = getSharedNote(id)
+      .then((detail) => {
+        sharedContentCache.set(id, detail)
+        return detail
+      })
+      .finally(() => {
+        sharedContentPending.delete(id)
+      })
+    sharedContentPending.set(id, request)
+    return request
+  }
+
+  /** 读取已缓存共享笔记的块 ID 出现次数；未缓存时返回 undefined 表示乐观放行。 */
+  function cachedSharedBlockCount(id: number, blockId: string): number | undefined {
+    const detail = sharedContentCache.get(id)
+    return detail === undefined ? undefined : countBlockId(detail.content_md, blockId)
+  }
+
   async function create(input: NoteInput): Promise<Note | undefined> {
     if (mutationPendingIds.value.has(CREATE_NOTE_KEY)) {
       return undefined
@@ -468,6 +513,7 @@ export const useNotesStore = defineStore('notes', () => {
     sharedDetailRequest,
     sharedLoadingMore,
     sharedIndex,
+    sharedPathIndex,
     ordered,
     visible,
     byId,
@@ -475,6 +521,7 @@ export const useNotesStore = defineStore('notes', () => {
     folderTree,
     flatFolders,
     titleIndex,
+    ownPathIndex,
     backlinksById,
     fetchFolders,
     fetchNotes,
@@ -486,6 +533,9 @@ export const useNotesStore = defineStore('notes', () => {
     clearSharedDetail,
     copySharedNote,
     fetchSharedIndex,
+    fetchSharedFolders,
+    loadSharedContent,
+    cachedSharedBlockCount,
     create,
     update,
     moveNote: moveNoteEntry,

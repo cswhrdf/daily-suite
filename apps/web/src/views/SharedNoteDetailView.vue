@@ -8,6 +8,7 @@ import type { ApiError } from '@/api/errors'
 import NotePreview from '@/components/notes/NotePreview.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
+import { usePreviewNavigation } from '@/composables/usePreviewNavigation'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
@@ -20,6 +21,7 @@ const router = useRouter()
 const auth = useAuthStore()
 const store = useNotesStore()
 const snackbar = useSnackbar()
+const { scrollToAnchor, scrollToBlock } = usePreviewNavigation()
 const copying = ref(false)
 
 const noteId = computed(() => Number(route.params['id']))
@@ -36,6 +38,9 @@ function enabledPluginKeysOf(plugins: Record<string, boolean>): string[] {
 const noteIndex = computed(() =>
   isMine.value ? store.titleIndex : new Map<string, readonly number[]>(),
 )
+const sourceKey = computed(() =>
+  isMine.value ? `own-${String(noteId.value)}` : `shared-${String(noteId.value)}`,
+)
 const notFound = computed(() => store.sharedDetailRequest.error?.kind === 'not_found')
 const showLoading = computed(
   () => detail.value === null && store.sharedDetailRequest.status === 'loading',
@@ -50,9 +55,16 @@ function routeAnchor(): string {
   return typeof first === 'string' ? first.trim() : ''
 }
 
-function scrollToRouteAnchor(): void {
+function routeBlock(): string {
+  const raw = route.query['block']
+  const first = Array.isArray(raw) ? raw[0] : raw
+  return typeof first === 'string' ? first.trim() : ''
+}
+
+function scrollToRouteTarget(): void {
+  const block = routeBlock()
   const anchor = routeAnchor()
-  if (anchor === '') {
+  if (block === '' && anchor === '') {
     return
   }
   void nextTick(() => {
@@ -60,21 +72,26 @@ function scrollToRouteAnchor(): void {
     if (!(preview instanceof HTMLElement)) {
       return
     }
-    const heading = [...preview.querySelectorAll('h1, h2, h3, h4, h5, h6')].find(
-      (element) => element.textContent.trim() === anchor,
-    )
-    heading?.scrollIntoView({ block: 'start' })
+    if (block !== '') {
+      scrollToBlock(preview, block)
+      return
+    }
+    scrollToAnchor(preview, anchor)
   })
 }
 
 async function loadDetail(): Promise<void> {
   void store.fetchSharedIndex()
+  void store.fetchSharedFolders()
+  void store.fetchFolders().catch(() => {
+    // 自己的文件夹路径索引仅用于解析本人路径引用，加载失败时保持失效降级。
+  })
   void store.fetchNotes().catch(() => {
     // 自己的标题索引仅用于解析本人跨用户引用，加载失败时保持既有失效降级。
   })
   try {
     await store.fetchSharedDetail(noteId.value)
-    scrollToRouteAnchor()
+    scrollToRouteTarget()
   } catch {
     // 错误由 sharedDetailRequest 承载，404 走已不再公开的空态，其余走错误态。
   }
@@ -92,18 +109,24 @@ function openMine(): void {
   void router.push({ path: '/notes', query: { note: String(noteId.value) } })
 }
 
-function openOwnNote(id: number, anchor?: string): void {
+function openOwnNote(id: number, anchor?: string, blockId?: string): void {
   const query: Record<string, string> = { note: String(id) }
   if (anchor !== undefined && anchor !== '') {
     query['anchor'] = anchor
   }
+  if (blockId !== undefined && blockId !== '') {
+    query['block'] = blockId
+  }
   void router.push({ path: '/notes', query })
 }
 
-function openSharedNote(id: number, anchor?: string): void {
+function openSharedNote(id: number, anchor?: string, blockId?: string): void {
   const query: Record<string, string> = {}
   if (anchor !== undefined && anchor !== '') {
     query['anchor'] = anchor
+  }
+  if (blockId !== undefined && blockId !== '') {
+    query['block'] = blockId
   }
   void router.push({ name: 'notes-shared-detail', params: { id }, query })
 }
@@ -140,7 +163,13 @@ watch(
 watch(
   () => route.query['anchor'],
   () => {
-    scrollToRouteAnchor()
+    scrollToRouteTarget()
+  },
+)
+watch(
+  () => route.query['block'],
+  () => {
+    scrollToRouteTarget()
   },
 )
 </script>
@@ -239,10 +268,16 @@ watch(
         <note-preview
           :content="detail.content_md"
           :current-username="auth.me?.username ?? ''"
+          :load-shared-content="store.loadSharedContent"
           :note-index="noteIndex"
+          :own-notes="store.ordered"
+          :own-path-index="store.ownPathIndex"
           :plugin-keys="enabledPluginKeysOf(detail.resolved_plugins)"
           :self-index="store.titleIndex"
+          :shared-block-count="store.cachedSharedBlockCount"
           :shared-index="store.sharedIndex"
+          :shared-path-index="store.sharedPathIndex"
+          :source-key="sourceKey"
           @open-note="openOwnNote"
           @open-shared-note="openSharedNote"
           @open-shared-search="openSharedSearch"

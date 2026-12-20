@@ -35,134 +35,92 @@ function note(id: number, folderId: number | null, title: string, content: strin
   }
 }
 
+function parsedLink(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  const title = typeof overrides['title'] === 'string' ? overrides['title'] : ''
+  return {
+    username: null,
+    title,
+    anchor: null,
+    label: title,
+    blockId: null,
+    embed: false,
+    ...overrides,
+  }
+}
+
 describe('wiki 链接语法解析', () => {
   it('解析普通链接、别名与多竖线取最后并去除首尾空白', () => {
-    expect(parseWikilink('目标')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: null,
-      label: '目标',
-    })
-    expect(parseWikilink('  目标  ')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: null,
-      label: '目标',
-    })
-    expect(parseWikilink('目标|别名')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: null,
-      label: '别名',
-    })
-    expect(parseWikilink(' 目标 | 别名 ')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: null,
-      label: '别名',
-    })
-    expect(parseWikilink('a|b|c')).toEqual({
-      username: null,
-      title: 'a|b',
-      anchor: null,
-      label: 'c',
-    })
-    expect(parseWikilink('目标|')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: null,
-      label: '目标',
-    })
-    expect(parseWikilink('目标|   ')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: null,
-      label: '目标',
-    })
+    expect(parseWikilink('目标')).toEqual(parsedLink({ title: '目标' }))
+    expect(parseWikilink('  目标  ')).toEqual(parsedLink({ title: '目标' }))
+    expect(parseWikilink('目标|别名')).toEqual(parsedLink({ title: '目标', label: '别名' }))
+    expect(parseWikilink(' 目标 | 别名 ')).toEqual(parsedLink({ title: '目标', label: '别名' }))
+    expect(parseWikilink('a|b|c')).toEqual(parsedLink({ title: 'a|b', label: 'c' }))
+    expect(parseWikilink('目标|')).toEqual(parsedLink({ title: '目标' }))
+    expect(parseWikilink('目标|   ')).toEqual(parsedLink({ title: '目标' }))
   })
 
   it('解析锚点、别名组合与锚点内包含井号', () => {
-    expect(parseWikilink('目标#小节')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: '小节',
-      label: '目标',
-    })
-    expect(parseWikilink(' 目标 # 小节 | 别名 ')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: '小节',
-      label: '别名',
-    })
-    expect(parseWikilink('目标#一级#二级')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: '一级#二级',
-      label: '目标',
-    })
-    expect(parseWikilink('目标#')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: null,
-      label: '目标',
-    })
-    expect(parseWikilink('目标#小节|别名#保留')).toEqual({
-      username: null,
-      title: '目标',
-      anchor: '小节',
-      label: '别名#保留',
-    })
+    expect(parseWikilink('目标#小节')).toEqual(parsedLink({ title: '目标', anchor: '小节' }))
+    expect(parseWikilink(' 目标 # 小节 | 别名 ')).toEqual(
+      parsedLink({ title: '目标', anchor: '小节', label: '别名' }),
+    )
+    expect(parseWikilink('目标#一级#二级')).toEqual(
+      parsedLink({ title: '目标', anchor: '一级#二级' }),
+    )
+    expect(parseWikilink('目标#')).toEqual(parsedLink({ title: '目标' }))
+    expect(parseWikilink('目标#小节|别名#保留')).toEqual(
+      parsedLink({ title: '目标', anchor: '小节', label: '别名#保留' }),
+    )
   })
 
   it('解析跨用户引用并支持标题内斜杠与非法目标回退', () => {
-    expect(parseWikilink('@alice/公开笔记')).toEqual({
-      username: 'alice',
-      title: '公开笔记',
-      anchor: null,
-      label: '公开笔记',
-    })
-    expect(parseWikilink(' @alice / 子目录/标题 | 别名 ')).toEqual({
-      username: 'alice',
-      title: '子目录/标题',
-      anchor: null,
-      label: '别名',
-    })
-    expect(parseWikilink('@alice/标题|')).toEqual({
-      username: 'alice',
-      title: '标题',
-      anchor: null,
-      label: '标题',
-    })
-    expect(parseWikilink('@alice/标题#小节')).toEqual({
-      username: 'alice',
-      title: '标题',
-      anchor: '小节',
-      label: '标题',
-    })
-    expect(parseWikilink('@alice/标题#小节|别名')).toEqual({
-      username: 'alice',
-      title: '标题',
-      anchor: '小节',
-      label: '别名',
-    })
-    expect(parseWikilink('@/标题')).toEqual({
-      username: null,
-      title: '@/标题',
-      anchor: null,
-      label: '@/标题',
-    })
-    expect(parseWikilink('@alice/')).toEqual({
-      username: null,
-      title: '@alice/',
-      anchor: null,
-      label: '@alice/',
-    })
-    expect(parseWikilink('@alice')).toEqual({
-      username: null,
-      title: '@alice',
-      anchor: null,
-      label: '@alice',
-    })
+    expect(parseWikilink('@alice/公开笔记')).toEqual(
+      parsedLink({ username: 'alice', title: '公开笔记' }),
+    )
+    expect(parseWikilink(' @alice / 子目录/标题 | 别名 ')).toEqual(
+      parsedLink({ username: 'alice', title: '子目录/标题', label: '别名' }),
+    )
+    expect(parseWikilink('@alice/标题|')).toEqual(parsedLink({ username: 'alice', title: '标题' }))
+    expect(parseWikilink('@alice/标题#小节')).toEqual(
+      parsedLink({ username: 'alice', title: '标题', anchor: '小节' }),
+    )
+    expect(parseWikilink('@alice/标题#小节|别名')).toEqual(
+      parsedLink({ username: 'alice', title: '标题', anchor: '小节', label: '别名' }),
+    )
+    expect(parseWikilink('@/标题')).toEqual(parsedLink({ title: '@/标题' }))
+    expect(parseWikilink('@alice/')).toEqual(parsedLink({ title: '@alice/' }))
+    expect(parseWikilink('@alice')).toEqual(parsedLink({ title: '@alice' }))
+  })
+
+  it('解析块引用、别名锚点组合与转义写法', () => {
+    expect(parseWikilink('标题^blk')).toEqual(parsedLink({ title: '标题', blockId: 'blk' }))
+    expect(parseWikilink('标题^blk|别名')).toEqual(
+      parsedLink({ title: '标题', label: '别名', blockId: 'blk' }),
+    )
+    expect(parseWikilink('标题^blk#小节|别名')).toEqual(
+      parsedLink({ title: '标题', anchor: '小节', label: '别名', blockId: 'blk' }),
+    )
+    expect(parseWikilink('@alice/目录/标题^blk-1')).toEqual(
+      parsedLink({ username: 'alice', title: '目录/标题', blockId: 'blk-1' }),
+    )
+    expect(parseWikilink('标题#小节^块')).toEqual(parsedLink({ title: '标题', anchor: '小节^块' }))
+    expect(parseWikilink('标题^含空格')).toEqual(parsedLink({ title: '标题^含空格' }))
+    expect(parseWikilink('^块')).toEqual(parsedLink({ title: '^块' }))
+    expect(parseWikilink('标题\\^字')).toEqual(parsedLink({ title: '标题^字' }))
+    expect(parseWikilink('前\\^中^blk')).toEqual(parsedLink({ title: '前^中', blockId: 'blk' }))
+  })
+
+  it('解析嵌入标记并保留嵌入标志', () => {
+    expect(parseWikilink('标题', true)).toEqual(parsedLink({ title: '标题', embed: true }))
+    expect(parseWikilink('@alice/公开#小节|别名', true)).toEqual(
+      parsedLink({
+        username: 'alice',
+        title: '公开',
+        anchor: '小节',
+        label: '别名',
+        embed: true,
+      }),
+    )
   })
 
   it('空原文、非法字符与空标题返回 null', () => {
@@ -175,30 +133,33 @@ describe('wiki 链接语法解析', () => {
     expect(parseWikilink('a\nb')).toBeNull()
   })
 
-  it('按出现顺序提取链接，跳过非法片段并支持相邻链接', () => {
+  it('按出现顺序提取链接，跳过非法片段并支持相邻链接与嵌入', () => {
     expect(extractWikilinks('前 [[甲]] 与 [[乙|别名]] 后')).toEqual([
-      { username: null, title: '甲', anchor: null, label: '甲' },
-      { username: null, title: '乙', anchor: null, label: '别名' },
+      parsedLink({ title: '甲' }),
+      parsedLink({ title: '乙', label: '别名' }),
     ])
     expect(extractWikilinks('[[甲]][[乙]]')).toEqual([
-      { username: null, title: '甲', anchor: null, label: '甲' },
-      { username: null, title: '乙', anchor: null, label: '乙' },
+      parsedLink({ title: '甲' }),
+      parsedLink({ title: '乙' }),
     ])
     expect(extractWikilinks('[[]] [[|b]] [[a]b]] [[甲#小节]]')).toEqual([
-      { username: null, title: '甲', anchor: '小节', label: '甲' },
+      parsedLink({ title: '甲', anchor: '小节' }),
     ])
     expect(extractWikilinks('[[@alice/公开|别名]] 与 [[甲]]')).toEqual([
-      { username: 'alice', title: '公开', anchor: null, label: '别名' },
-      { username: null, title: '甲', anchor: null, label: '甲' },
+      parsedLink({ username: 'alice', title: '公开', label: '别名' }),
+      parsedLink({ title: '甲' }),
+    ])
+    expect(extractWikilinks('嵌入 ![[目标]] 与 ![[@alice/公开|别名]] 及 [[本地]]')).toEqual([
+      parsedLink({ title: '目标', embed: true }),
+      parsedLink({ username: 'alice', title: '公开', label: '别名', embed: true }),
+      parsedLink({ title: '本地' }),
     ])
   })
 
   it('空内容、无链接与未闭合链接停止扫描', () => {
     expect(extractWikilinks('')).toEqual([])
     expect(extractWikilinks('没有链接')).toEqual([])
-    expect(extractWikilinks('[[甲]] [[乙')).toEqual([
-      { username: null, title: '甲', anchor: null, label: '甲' },
-    ])
+    expect(extractWikilinks('[[甲]] [[乙')).toEqual([parsedLink({ title: '甲' })])
     expect(extractWikilinks('[[未闭合')).toEqual([])
   })
 })

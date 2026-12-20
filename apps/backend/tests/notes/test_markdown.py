@@ -125,6 +125,25 @@ def test_extract_plain_text_parses_remote_wikilinks_for_search() -> None:
     assert "]]" not in text
 
 
+def test_extract_plain_text_handles_embed_block_and_path_links() -> None:
+    text = extract_plain_text(
+        "见 ![[嵌入目标]]、![[@alice/公开|别名]]、[[标题^blk]] 与 [[目录/标题]]"
+    )
+
+    assert "嵌入目标" in text
+    assert "alice 公开 别名" in text
+    assert "标题" in text
+    assert "blk" not in text
+    assert "目录/标题" in text
+    assert "!" not in text
+    assert "[[" not in text
+    assert "]]" not in text
+
+
+def test_extract_plain_text_keeps_exclamation_before_malformed_embed() -> None:
+    assert extract_plain_text("前![[坏[值]] 后") == "前![[坏[值]] 后"
+
+
 def test_extract_plain_text_keeps_malformed_or_unclosed_wikilinks() -> None:
     assert extract_plain_text("[[]][[a[b]][[|别名]]") == "[[]][[a[b]][[|别名]]"
     assert extract_plain_text("前文 [[未闭合") == "前文 [[未闭合"

@@ -2,11 +2,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { VDialog } from 'vuetify/components'
+import { VDialog, VSwitch } from 'vuetify/components'
 
 import { ApiError } from '@/api/errors'
 import type { Note, SharedNote, SharedNotePage } from '@/api/notes'
 import InsertNoteLinkDialog from '@/components/notes/InsertNoteLinkDialog.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 
 const mocks = vi.hoisted(() => ({
@@ -212,6 +213,87 @@ describe('InsertNoteLinkDialog', () => {
     wrapper.unmount()
   })
 
+  it('支持嵌入、路径与块 ID 拼装，非法输入展示错误并禁用插入', async () => {
+    const wrapper = await mountDialog()
+    expect(input('insert-link-path').disabled).toBe(true)
+    expect(input('insert-link-block').disabled).toBe(true)
+    expect(wrapper.findComponent(VSwitch).props('disabled')).toBe(true)
+
+    element('[data-test="insert-link-item-own-1"]').click()
+    await nextTick()
+    expect(input('insert-link-path').disabled).toBe(false)
+    expect(input('insert-link-block').disabled).toBe(false)
+    expect(wrapper.findComponent(VSwitch).props('disabled')).toBe(false)
+
+    setInput('insert-link-path', ' 项目 / 子目录 // ')
+    setInput('insert-link-block', ' ^b1 ')
+    setInput('insert-link-anchor', '小节')
+    setInput('insert-link-alias', '别名')
+    wrapper.findComponent(VSwitch).vm.$emit('update:modelValue', true)
+    await nextTick()
+    expect(element('[data-test="insert-link-preview-text"]').textContent).toBe(
+      '![[项目/子目录/项目决策记录^b1#小节|别名]]',
+    )
+    element('[data-test="insert-link-submit"]').click()
+    await flushPromises()
+    expect(wrapper.emitted('insert')).toEqual([['![[项目/子目录/项目决策记录^b1#小节|别名]]']])
+    wrapper.unmount()
+
+    const invalid = await mountDialog()
+    element('[data-test="insert-link-item-own-1"]').click()
+    await nextTick()
+    setInput('insert-link-block', 'bad id')
+    await nextTick()
+    expect(document.body.textContent).toContain('块 ID 仅支持字母、数字、- 和 _')
+    expect(element('[data-test="insert-link-preview-text"]').textContent).toBe('[[项目决策记录]]')
+    expect(element('[data-test="insert-link-submit"]').hasAttribute('disabled')).toBe(true)
+    element('[data-test="insert-link-submit"]').click()
+    await flushPromises()
+    expect(invalid.emitted('insert')).toBeUndefined()
+
+    setInput('insert-link-block', 'b1')
+    setInput('insert-link-path', '项目#目录')
+    await nextTick()
+    expect(document.body.textContent).toContain('路径不能包含方括号、井号、脱字符、艾特符号或竖线')
+    expect(element('[data-test="insert-link-preview-text"]').textContent).toBe(
+      '[[项目决策记录^b1]]',
+    )
+    expect(element('[data-test="insert-link-submit"]').hasAttribute('disabled')).toBe(true)
+    invalid.unmount()
+  })
+
+  it('选中当前笔记时禁用嵌入开关并清除已有嵌入状态', async () => {
+    const wrapper = await mountDialog()
+    useNotesStore().activeNoteId = 1
+    await nextTick()
+    const switchWrapper = wrapper.findComponent(VSwitch)
+
+    element('[data-test="insert-link-item-own-2"]').click()
+    await nextTick()
+    expect(switchWrapper.props('disabled')).toBe(false)
+    switchWrapper.vm.$emit('update:modelValue', true)
+    await nextTick()
+    expect(element('[data-test="insert-link-preview-text"]').textContent).toBe('![[会议清单]]')
+
+    element('[data-test="insert-link-item-own-1"]').click()
+    await nextTick()
+    expect(switchWrapper.props('disabled')).toBe(true)
+    expect(switchWrapper.props('modelValue')).toBe(false)
+    expect(element('[data-test="insert-link-preview-text"]').textContent).toBe('[[项目决策记录]]')
+
+    element('[data-test="insert-link-item-own-2"]').click()
+    await nextTick()
+    expect(switchWrapper.props('disabled')).toBe(false)
+    switchWrapper.vm.$emit('update:modelValue', true)
+    await nextTick()
+    element('[data-test="insert-link-item-own-1"]').dispatchEvent(
+      new MouseEvent('dblclick', { bubbles: true }),
+    )
+    await flushPromises()
+    expect(wrapper.emitted('insert')?.at(-1)).toEqual(['[[项目决策记录]]'])
+    wrapper.unmount()
+  })
+
   it('公开笔记搜索防抖且过滤竞态，失败可重试，两区皆空提供清空搜索', async () => {
     let resolveStale: ((page: SharedNotePage) => void) | undefined
     mocks.listShared
@@ -233,11 +315,17 @@ describe('InsertNoteLinkDialog', () => {
     setInput('insert-link-search', '公开')
     await waitDebounce()
     expect(mocks.listShared).toHaveBeenCalledTimes(1)
-    expect(mocks.listShared).toHaveBeenLastCalledWith({ search: '公开', page: 1 })
+    expect(mocks.listShared.mock.calls[0]?.[0]).toEqual({ search: '公开', page: 1 })
+    const firstOptions = mocks.listShared.mock.calls[0]?.[1] as { signal?: AbortSignal } | undefined
+    expect(firstOptions?.signal).toBeInstanceOf(AbortSignal)
     setInput('insert-link-search', '公开笔')
     await waitDebounce()
     expect(mocks.listShared).toHaveBeenCalledTimes(2)
-    expect(mocks.listShared).toHaveBeenLastCalledWith({ search: '公开笔', page: 1 })
+    expect(mocks.listShared.mock.calls[1]?.[0]).toEqual({ search: '公开笔', page: 1 })
+    const secondOptions = mocks.listShared.mock.calls[1]?.[1] as
+      { signal?: AbortSignal } | undefined
+    expect(secondOptions?.signal).toBeInstanceOf(AbortSignal)
+    expect(firstOptions?.signal?.aborted).toBe(true)
     resolveStale?.(sharedPage([{ ...sharedNote, id: 99, title: '过期结果' }]))
     await flushPromises()
     expect(document.querySelector('[data-test="insert-link-item-shared-99"]')).toBeNull()
@@ -413,6 +501,65 @@ describe('InsertNoteLinkDialog', () => {
     wrapper.findComponent(VDialog).vm.$emit('update:modelValue', false)
     await flushPromises()
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([false])
+    wrapper.unmount()
+  })
+
+  it('公开候选排除自己的公开笔记，未选中字段关联提示，选中后焦点回到搜索框', async () => {
+    const ownPublic = {
+      ...sharedNote,
+      id: 1,
+      title: '项目决策记录',
+      author: { id: 1, username: 'alice' },
+    }
+    const ownByUsername = {
+      ...sharedNote,
+      id: 99,
+      title: '自己的公开',
+      author: { id: 1, username: 'alice' },
+    }
+    mocks.listShared.mockResolvedValueOnce(sharedPage([ownPublic, ownByUsername, sharedNote]))
+    const wrapper = await mountDialog()
+    useAuthStore().me = { id: 1, username: 'alice' }
+    expect(input('insert-link-alias').getAttribute('aria-describedby')).toBe(
+      'insert-link-select-first',
+    )
+    expect(document.getElementById('insert-link-select-first')).not.toBeNull()
+
+    setInput('insert-link-search', '公开')
+    await waitDebounce()
+    expect(document.querySelector('[data-test="insert-link-item-shared-1"]')).toBeNull()
+    expect(document.querySelector('[data-test="insert-link-item-shared-99"]')).toBeNull()
+    expect(document.querySelector('[data-test="insert-link-item-shared-11"]')).not.toBeNull()
+
+    setInput('insert-link-search', '')
+    await nextTick()
+    const item = element('[data-test="insert-link-item-own-1"]')
+    item.focus()
+    item.click()
+    await nextTick()
+    expect(document.activeElement).toBe(input('insert-link-search'))
+    expect(input('insert-link-alias').getAttribute('aria-describedby')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('关闭对话框时中止进行中的公开请求，取消后不写入错误', async () => {
+    let rejectRequest: ((error: unknown) => void) | undefined
+    mocks.listShared.mockReturnValueOnce(
+      new Promise<SharedNotePage>((_resolve, reject) => {
+        rejectRequest = reject
+      }),
+    )
+    const wrapper = await mountDialog()
+    setInput('insert-link-search', '公开')
+    await waitDebounce()
+    const options = mocks.listShared.mock.calls.at(-1)?.[1] as { signal?: AbortSignal } | undefined
+    expect(options?.signal?.aborted).toBe(false)
+    await wrapper.setProps({ modelValue: false })
+    await flushPromises()
+    expect(options?.signal?.aborted).toBe(true)
+    rejectRequest?.(new ApiError('network', 'apiErrors.network', '已取消', null))
+    await flushPromises()
+    expect(document.querySelector('[data-test="insert-link-shared-error"]')).toBeNull()
     wrapper.unmount()
   })
 

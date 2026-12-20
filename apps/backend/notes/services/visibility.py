@@ -16,6 +16,8 @@ from notes.models.folder import Folder
 from notes.models.note import Note
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from django.contrib.auth.models import User
     from django.db.models import QuerySet
 
@@ -94,3 +96,54 @@ def visible_shared_queryset(user: User) -> QuerySet[Note]:
 def visible_note_ids_for(user: User) -> list[int]:
     """返回对 ``user`` 可见的全部公开笔记主键列表（不含自己的笔记）。"""
     return list(visible_shared_queryset(user).values_list("pk", flat=True))
+
+
+def _public_path_for_folder(folder: Folder, folder_map: dict[int, Folder]) -> list[str] | None:
+    """返回从根到 ``folder`` 的公开文件夹名称路径，链上无公开文件夹时返回 ``None``。
+
+    路径包含中间层级的名称，只要文件夹自身或任意祖先 ``is_public`` 为真即可
+    对外暴露；父链出现异常环时按不可公开处理，避免无限循环。
+    """
+    names: list[str] = []
+    seen: set[int] = set()
+    current: Folder | None = folder
+    public = False
+    while current is not None:
+        if current.pk in seen:
+            return None
+        seen.add(current.pk)
+        names.append(current.name)
+        if current.is_public:
+            public = True
+        parent_id = current.parent_id
+        current = folder_map.get(parent_id) if parent_id is not None else None
+    if not public:
+        return None
+    names.reverse()
+    return names
+
+
+def public_folder_paths(notes: Iterable[Note]) -> dict[int, list[str] | None]:
+    """计算每篇笔记的公开文件夹路径映射。
+
+    根目录笔记映射为空列表；所属文件夹或任意祖先公开时，返回从根到所属文件夹
+    的名称数组；所属文件夹链没有公开文件夹、文件夹缺失或出现异常环时返回
+    ``None``，避免向其他用户泄露私有文件夹名。
+    """
+    note_rows = list(notes)
+    owner_ids = {note.owner_id for note in note_rows}
+    folders_by_owner: dict[int, dict[int, Folder]] = {}
+    if owner_ids:
+        for folder in Folder.objects.filter(owner_id__in=owner_ids):
+            folders_by_owner.setdefault(folder.owner_id, {})[folder.pk] = folder
+    paths: dict[int, list[str] | None] = {}
+    for note in note_rows:
+        if note.folder_id is None:
+            paths[note.pk] = []
+            continue
+        folder_map = folders_by_owner.get(note.owner_id, {})
+        current_folder = folder_map.get(note.folder_id)
+        paths[note.pk] = (
+            None if current_folder is None else _public_path_for_folder(current_folder, folder_map)
+        )
+    return paths
