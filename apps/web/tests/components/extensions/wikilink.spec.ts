@@ -202,6 +202,12 @@ describe('wiki 链接 Markdown 规则', () => {
     expect(own?.getAttribute('data-note-anchor')).toBe('小节')
     expect(own?.textContent).toBe('别名')
 
+    const ownOrdinal = parse(renderHtml('[[目标#小节#2|别名]]', resolver)).querySelector(
+      'a.note-wikilink',
+    )
+    expect(ownOrdinal?.getAttribute('href')).toBe('/notes?note=12&anchor=%E5%B0%8F%E8%8A%82%232')
+    expect(ownOrdinal?.getAttribute('data-note-anchor')).toBe('小节#2')
+
     const ownAmbiguous = parse(renderHtml('[[歧义#小节]]', resolver)).querySelector(
       'a.note-wikilink-ambiguous',
     )
@@ -397,6 +403,11 @@ describe('L2–L4 扩展渲染', () => {
     const aliased = parse(renderHtml('![[目标#小节|别名]]')).querySelector('figure.note-embed')
     expect(aliased?.getAttribute('data-embed-anchor')).toBe('小节')
     expect(aliased?.getAttribute('data-embed-label')).toBe('别名')
+
+    const ordinalEmbed = parse(renderHtml('![[目标#小节#2|别名]]')).querySelector(
+      'figure.note-embed',
+    )
+    expect(ordinalEmbed?.getAttribute('data-embed-anchor')).toBe('小节#2')
 
     const blockTarget = parse(renderHtml('![[目标^blk]]')).querySelector('figure.note-embed')
     expect(blockTarget?.getAttribute('data-note-id')).toBe('12')

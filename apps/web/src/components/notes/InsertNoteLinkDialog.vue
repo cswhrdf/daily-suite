@@ -22,6 +22,7 @@ import {
   extractMarkdownHeadings,
   extractMarkdownSection,
   folderPathOf,
+  parseSectionAnchor,
 } from '@/utils/noteResolution'
 
 const props = withDefaults(
@@ -53,9 +54,11 @@ interface InsertLinkCandidate {
 }
 
 interface AnchorSuggestion {
+  key: string
   text: string
   level: number
-  count: number
+  ordinal: number
+  total: number
 }
 
 interface BlockSuggestion {
@@ -117,17 +120,19 @@ const blockInvalid = computed(
 const hasValidationError = computed(() => pathInvalid.value || blockInvalid.value)
 
 const headingSuggestions = computed<AnchorSuggestion[]>(() => {
-  const unique = new Map<string, AnchorSuggestion>()
-  for (const heading of extractMarkdownHeadings(selectedContent.value)) {
-    const existing = unique.get(heading.text)
-    unique.set(
-      heading.text,
-      existing === undefined
-        ? { text: heading.text, level: heading.level, count: 1 }
-        : { ...existing, count: existing.count + 1 },
-    )
-  }
-  return [...unique.values()]
+  const headings = extractMarkdownHeadings(selectedContent.value)
+  const occurrences = new Map<string, number>()
+  return headings.map((heading) => {
+    const ordinal = (occurrences.get(heading.text) ?? 0) + 1
+    occurrences.set(heading.text, ordinal)
+    return {
+      key: `${heading.text}#${String(ordinal)}`,
+      text: heading.text,
+      level: heading.level,
+      ordinal,
+      total: headings.filter((item) => item.text === heading.text).length,
+    }
+  })
 })
 
 const anchorTarget = computed(() => anchor.value.trim().replace(/^#+/, '').trim())
@@ -168,7 +173,10 @@ const blockSuggestions = computed<BlockSuggestion[]>(() => {
   return [...unique.values()]
 })
 
-const anchorQuery = computed(() => anchorTarget.value.toLocaleLowerCase())
+const anchorQuery = computed(() => {
+  const parsed = parseSectionAnchor(anchorTarget.value)
+  return (parsed === null ? anchorTarget.value : parsed.text).toLocaleLowerCase()
+})
 const blockQuery = computed(() => blockId.value.trim().replace(/^\^+/, '').toLocaleLowerCase())
 
 const filteredAnchorSuggestions = computed<AnchorSuggestion[]>(() => {
@@ -377,6 +385,21 @@ function closeSuggestionMenus(): void {
   blockActiveIndex.value = -1
 }
 
+function initialAnchorActiveIndex(options: readonly AnchorSuggestion[]): number {
+  if (options.length === 0) {
+    return -1
+  }
+  const parsed = parseSectionAnchor(anchorTarget.value)
+  if (parsed !== null && parsed.ordinal !== null) {
+    const key = `${parsed.text}#${String(parsed.ordinal)}`
+    const index = options.findIndex((option) => option.key === key)
+    if (index !== -1) {
+      return index
+    }
+  }
+  return 0
+}
+
 function openSuggestionMenu(kind: 'anchor' | 'block'): void {
   if (selected.value === null) {
     return
@@ -385,7 +408,7 @@ function openSuggestionMenu(kind: 'anchor' | 'block'): void {
     anchorMenuOpen.value = true
     const anchorWidth = anchorFieldRef.value?.clientWidth ?? 0
     anchorMenuWidth.value = anchorWidth > 0 ? anchorWidth : DEFAULT_SUGGESTION_MENU_WIDTH
-    anchorActiveIndex.value = filteredAnchorSuggestions.value.length > 0 ? 0 : -1
+    anchorActiveIndex.value = initialAnchorActiveIndex(filteredAnchorSuggestions.value)
     return
   }
   blockMenuOpen.value = true
@@ -437,7 +460,7 @@ function moveBlockCursor(delta: number): void {
 }
 
 function chooseAnchorSuggestion(option: AnchorSuggestion): void {
-  anchor.value = option.text
+  anchor.value = option.ordinal === 1 ? option.text : `${option.text}#${String(option.ordinal)}`
   closeAnchorMenu()
 }
 
@@ -691,7 +714,7 @@ watch(
 watch(
   filteredAnchorSuggestions,
   (options) => {
-    anchorActiveIndex.value = options.length > 0 ? 0 : -1
+    anchorActiveIndex.value = initialAnchorActiveIndex(options)
   },
   { flush: 'sync' },
 )
@@ -1084,7 +1107,7 @@ function clearSearch(): void {
                 <template v-if="filteredAnchorSuggestions.length > 0">
                   <v-list-item
                     v-for="(option, index) in filteredAnchorSuggestions"
-                    :key="option.text"
+                    :key="option.key"
                     :active="index === anchorActiveIndex"
                     :class="{ 'insert-link-cursor': index === anchorActiveIndex }"
                     :data-test="`insert-link-anchor-option-${String(index)}`"
@@ -1103,11 +1126,15 @@ function clearSearch(): void {
                       </v-chip>
                     </template>
                     <v-list-item-title>{{ option.text }}</v-list-item-title>
-                    <template v-if="option.count > 1" #append>
-                      <v-chip color="warning" size="x-small" variant="tonal">
+                    <template v-if="option.total > 1" #append>
+                      <v-chip
+                        :color="option.ordinal === 1 ? 'on-surface-variant' : 'warning'"
+                        size="x-small"
+                        variant="tonal"
+                      >
                         {{
-                          t('notes.editor.insertLink.suggestDuplicate', {
-                            count: option.count,
+                          t('notes.editor.insertLink.suggestOccurrence', {
+                            ordinal: option.ordinal,
                           })
                         }}
                       </v-chip>

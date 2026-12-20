@@ -463,6 +463,34 @@ describe('NotePreview 嵌入块与块引用', () => {
     wrapper.unmount()
   })
 
+  it('嵌入锚点带 #N 时仅渲染第 N 个同名小节', async () => {
+    const content = [
+      '## 小节',
+      '',
+      '第一节内容',
+      '',
+      '## 小节',
+      '',
+      '第二节内容',
+      '',
+      '## 下一节',
+      '',
+      '尾部内容',
+    ].join('\n')
+    const wrapper = await mountExtras('![[目标#小节#2]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [{ id: 22, title: '目标', content_md: content }],
+    })
+    const body = wrapper.get('.note-embed-body')
+    expect(body.text()).toContain('第二节内容')
+    expect(body.text()).not.toContain('第一节内容')
+    expect(body.text()).not.toContain('尾部内容')
+    const link = wrapper.get('a.note-embed-title')
+    expect(link.attributes('href')).toBe('/notes?note=22&anchor=%E5%B0%8F%E8%8A%82%232')
+    expect(link.attributes('data-note-anchor')).toBe('小节#2')
+    wrapper.unmount()
+  })
+
   it('嵌入块按块裁剪内容，并受小节范围限制', async () => {
     const content = [
       '# 其他',

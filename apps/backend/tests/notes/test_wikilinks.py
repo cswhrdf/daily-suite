@@ -50,6 +50,9 @@ def test_parse_anchors_supports_alias_and_hash_in_anchor() -> None:
     assert parse_wikilink("标题#一级#二级") == ParsedWikilink(
         WIKILINK_KIND_NOTE, None, "标题", "一级#二级", "标题"
     )
+    assert parse_wikilink("标题#小节#2") == ParsedWikilink(
+        WIKILINK_KIND_NOTE, None, "标题", "小节#2", "标题"
+    )
     assert parse_wikilink("标题#") == ParsedWikilink(WIKILINK_KIND_NOTE, None, "标题", None, "标题")
     assert parse_wikilink("标题#小节|别名#不带锚点") == ParsedWikilink(
         WIKILINK_KIND_NOTE, None, "标题", "小节", "别名#不带锚点"
@@ -99,6 +102,7 @@ def test_format_plain_text_covers_own_remote_anchor_and_invalid() -> None:
     assert format_wikilink_plain_text("标题|别名") == "标题 别名"
     assert format_wikilink_plain_text("标题|标题") == "标题"
     assert format_wikilink_plain_text("标题#小节") == "标题"
+    assert format_wikilink_plain_text("标题#小节#2") == "标题"
     assert format_wikilink_plain_text("@alice/项目") == "alice 项目"
     assert format_wikilink_plain_text("@alice/项目|显示") == "alice 项目 显示"
     assert format_wikilink_plain_text("@alice/项目|项目") == "alice 项目"

@@ -6,8 +6,10 @@ import {
   buildSharedFolderPathMap,
   extractMarkdownHeadings,
   extractMarkdownSection,
+  extractMarkdownSections,
   folderPathOf,
   ownPathIndexKey,
+  parseSectionAnchor,
   resolveOwnTarget,
   resolveSharedTarget,
   sharedPathIndexKey,
@@ -177,5 +179,65 @@ describe('嵌入锚点小节提取', () => {
     expect(extractMarkdownSection(content, '  ')).toBeNull()
     expect(extractMarkdownSection('正文\n无标题', '小节')).toBeNull()
     expect(extractMarkdownSection('## 小节 ##\r\n\r\n内容', '小节')).toBe('## 小节 ##\n\n内容')
+  })
+
+  it('解析锚点基名与正整数序号，非法序号按普通文本处理', () => {
+    expect(parseSectionAnchor('  小节  ')).toEqual({ text: '小节', ordinal: null })
+    expect(parseSectionAnchor('小节#2')).toEqual({ text: '小节', ordinal: 2 })
+    expect(parseSectionAnchor(' 小节 #2 ')).toEqual({ text: '小节', ordinal: 2 })
+    expect(parseSectionAnchor('小节 # 2')).toEqual({ text: '小节 # 2', ordinal: null })
+    expect(parseSectionAnchor('一级#二级')).toEqual({ text: '一级#二级', ordinal: null })
+    expect(parseSectionAnchor('小节#0')).toEqual({ text: '小节#0', ordinal: null })
+    expect(parseSectionAnchor('#2')).toEqual({ text: '#2', ordinal: null })
+    expect(parseSectionAnchor('小节#')).toEqual({ text: '小节#', ordinal: null })
+    expect(parseSectionAnchor('   ')).toBeNull()
+  })
+
+  it('按出现顺序提取同名小节并跳过代码块内标题', () => {
+    const content = [
+      '# 总览',
+      '',
+      '## 小节',
+      '',
+      '第一节',
+      '',
+      '```md',
+      '## 小节',
+      '```',
+      '',
+      '### 子节',
+      '',
+      '子节内容',
+      '',
+      '## 小节',
+      '',
+      '第二节',
+      '',
+      '## 下一节',
+    ].join('\n')
+    expect(extractMarkdownSections(content, '小节')).toEqual([
+      '## 小节\n\n第一节\n\n```md\n## 小节\n```\n\n### 子节\n\n子节内容',
+      '## 小节\n\n第二节',
+    ])
+    expect(extractMarkdownSections(content, '总览')).toEqual([content])
+    expect(extractMarkdownSections(content, '不存在')).toEqual([])
+    expect(extractMarkdownSections(content, '  ')).toEqual([])
+  })
+
+  it('完整文本优先，未命中再按 #N 取第 N 个同名小节', () => {
+    const content = ['## 小节', '', '第一节', '', '## 小节', '', '第二节', '', '## 下一节'].join(
+      '\n',
+    )
+    expect(extractMarkdownSection(content, '小节')).toBe('## 小节\n\n第一节')
+    expect(extractMarkdownSection(content, '小节#1')).toBe('## 小节\n\n第一节')
+    expect(extractMarkdownSection(content, '小节#2')).toBe('## 小节\n\n第二节')
+    expect(extractMarkdownSection(content, '小节#3')).toBeNull()
+    expect(extractMarkdownSection(content, ' 小节 #2 ')).toBe('## 小节\n\n第二节')
+    expect(extractMarkdownSection(content, '  ')).toBeNull()
+  })
+
+  it('存在字面量同名标题时优先完整文本匹配', () => {
+    const content = ['## 小节', '', '第一节', '', '## 小节#2', '', '字面量'].join('\n')
+    expect(extractMarkdownSection(content, '小节#2')).toBe('## 小节#2\n\n字面量')
   })
 })

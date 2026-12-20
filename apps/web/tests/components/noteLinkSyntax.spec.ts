@@ -32,6 +32,7 @@ describe('笔记链接语法拼装', () => {
   it('清洗别名与锚点片段，并去掉锚点前导井号', () => {
     expect(sanitizeLinkSegment(' a[b]|c\n d ')).toBe('abc  d')
     expect(sanitizeAnchor(' ##小节#二 ')).toBe('小节#二')
+    expect(sanitizeAnchor('小节#2')).toBe('小节#2')
     expect(sanitizeAnchor('###')).toBe('')
   })
 
@@ -39,6 +40,7 @@ describe('笔记链接语法拼装', () => {
     expect(formatNoteLink({ title: ' 标题 ' })).toBe('[[标题]]')
     expect(formatNoteLink({ title: '标题', alias: '别名' })).toBe('[[标题|别名]]')
     expect(formatNoteLink({ title: '标题', anchor: '#小节' })).toBe('[[标题#小节]]')
+    expect(formatNoteLink({ title: '标题', anchor: '小节#2' })).toBe('[[标题#小节#2]]')
     expect(formatNoteLink({ title: '标题', anchor: '小节', alias: '别名' })).toBe(
       '[[标题#小节|别名]]',
     )

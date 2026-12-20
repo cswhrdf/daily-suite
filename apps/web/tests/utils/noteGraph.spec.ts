@@ -67,6 +67,7 @@ describe('wiki 链接语法解析', () => {
     expect(parseWikilink('目标#一级#二级')).toEqual(
       parsedLink({ title: '目标', anchor: '一级#二级' }),
     )
+    expect(parseWikilink('目标#小节#2')).toEqual(parsedLink({ title: '目标', anchor: '小节#2' }))
     expect(parseWikilink('目标#')).toEqual(parsedLink({ title: '目标' }))
     expect(parseWikilink('目标#小节|别名#保留')).toEqual(
       parsedLink({ title: '目标', anchor: '小节', label: '别名#保留' }),

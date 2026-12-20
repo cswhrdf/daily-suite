@@ -679,6 +679,7 @@ const en = {
         blockSectionEmpty: 'This section has no block markers; type manually',
         blockSectionMissing: 'Section “{anchor}” not found; cannot suggest blocks',
         suggestDuplicate: 'Duplicate ×{count}',
+        suggestOccurrence: 'No. {ordinal}',
         headingLevelBadge: 'H{level}',
         pathLoading: 'Loading folder path…',
         pathLoadFailed: 'Failed to load folder path; enter it manually',

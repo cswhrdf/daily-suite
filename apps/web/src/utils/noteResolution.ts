@@ -202,12 +202,16 @@ export function resolveSharedTarget(
   )
 }
 
-/** 提取 Markdown 中的全部 ATX 标题，跳过围栏代码块并忽略空标题。 */
-export function extractMarkdownHeadings(content: string): MarkdownHeading[] {
-  const headings: MarkdownHeading[] = []
+interface HeadingLine extends MarkdownHeading {
+  index: number
+}
+
+function scanHeadingLines(content: string): HeadingLine[] {
+  const headings: HeadingLine[] = []
+  const lines = content.split(/\r?\n/)
   let fenceChar = ''
   let fenceLength = 0
-  for (const line of content.split(/\r?\n/)) {
+  for (const [index, line] of lines.entries()) {
     if (fenceChar === '') {
       const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line)
       if (fenceMatch !== null) {
@@ -222,7 +226,7 @@ export function extractMarkdownHeadings(content: string): MarkdownHeading[] {
       }
       const text = (headingMatch[2] ?? '').trim()
       if (text !== '') {
-        headings.push({ level: (headingMatch[1] ?? '#').length, text })
+        headings.push({ level: (headingMatch[1] ?? '#').length, text, index })
       }
       continue
     }
@@ -240,33 +244,69 @@ export function extractMarkdownHeadings(content: string): MarkdownHeading[] {
   return headings
 }
 
-/** 提取 Markdown 中指定标题及其下属内容的小节；找不到返回 `null`。 */
-export function extractMarkdownSection(content: string, anchor: string): string | null {
-  const target = anchor.trim()
-  if (target === '') {
+/** 提取 Markdown 中的全部 ATX 标题，跳过围栏代码块并忽略空标题。 */
+export function extractMarkdownHeadings(content: string): MarkdownHeading[] {
+  return scanHeadingLines(content).map((heading) => ({
+    level: heading.level,
+    text: heading.text,
+  }))
+}
+
+/** 小节锚点解析结果：`text` 是标题基名，`ordinal` 是 1 起的出现序号。 */
+export interface SectionAnchor {
+  text: string
+  ordinal: number | null
+}
+
+/** 解析锚点文本：末尾 `#N`（N 为正整数）视为第 N 个同名小节，否则序号为 `null`。 */
+export function parseSectionAnchor(anchor: string): SectionAnchor | null {
+  const trimmed = anchor.trim()
+  if (trimmed === '') {
     return null
   }
-  const lines = content.split(/\r?\n/)
-  let start = -1
-  let level = 0
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index] ?? ''
-    const match = /^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)
-    if (match === null) {
-      continue
-    }
-    const headingLevel = (match[1] ?? '#').length
-    const headingText = (match[2] ?? '').trim()
-    if (start === -1) {
-      if (headingText === target) {
-        start = index
-        level = headingLevel
-      }
-      continue
-    }
-    if (headingLevel <= level) {
-      return lines.slice(start, index).join('\n').trim()
+  const match = /^(.*)#([1-9][0-9]*)$/.exec(trimmed)
+  if (match !== null) {
+    const base = String(match[1]).trim()
+    if (base !== '') {
+      return { text: base, ordinal: Number(match[2]) }
     }
   }
-  return start === -1 ? null : lines.slice(start).join('\n').trim()
+  return { text: trimmed, ordinal: null }
+}
+
+/** 提取 Markdown 中指定标题的全部小节（按出现顺序），跳过围栏代码块。 */
+export function extractMarkdownSections(content: string, headingText: string): string[] {
+  const target = headingText.trim()
+  if (target === '') {
+    return []
+  }
+  const lines = content.split(/\r?\n/)
+  const headings = scanHeadingLines(content)
+  const sections: string[] = []
+  for (const [position, heading] of headings.entries()) {
+    if (heading.text !== target) {
+      continue
+    }
+    const next = headings.slice(position + 1).find((candidate) => candidate.level <= heading.level)
+    const end = next?.index ?? lines.length
+    sections.push(lines.slice(heading.index, end).join('\n').trim())
+  }
+  return sections
+}
+
+/** 提取 Markdown 中指定锚点的小节：完整文本优先取首个，未命中再按 `#N` 取第 N 个。 */
+export function extractMarkdownSection(content: string, anchor: string): string | null {
+  const parsed = parseSectionAnchor(anchor)
+  if (parsed === null) {
+    return null
+  }
+  const exact = extractMarkdownSections(content, anchor.trim())[0]
+  if (exact !== undefined) {
+    return exact
+  }
+  if (parsed.ordinal === null) {
+    return null
+  }
+  const sections = extractMarkdownSections(content, parsed.text)
+  return sections[parsed.ordinal - 1] ?? null
 }

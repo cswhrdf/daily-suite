@@ -704,7 +704,9 @@ describe('InsertNoteLinkDialog', () => {
     await flushPromises()
     expect(document.querySelector('[data-test="insert-link-anchor-menu"]')).not.toBeNull()
     expect(document.body.textContent).toContain('H1')
-    expect(document.body.textContent).toContain('重复 ×2')
+    expect(document.body.textContent).not.toContain('重复 ×2')
+    expect(element('[data-test="insert-link-anchor-option-1"]').textContent).toContain('第 1 个')
+    expect(element('[data-test="insert-link-anchor-option-2"]').textContent).toContain('第 2 个')
     element('[data-test="insert-link-anchor-option-0"]').click()
     await nextTick()
     expect(input('insert-link-anchor').value).toBe('总览')
@@ -752,6 +754,81 @@ describe('InsertNoteLinkDialog', () => {
     expect(element('[data-test="insert-link-preview-text"]').textContent).toBe(
       '[[项目决策记录^b1#小节]]',
     )
+    wrapper.unmount()
+  })
+
+  it('同名小节逐条联想，选择第 N 个写入 #N 并按序号限定块与再次聚焦游标', async () => {
+    const notes: Note[] = [
+      {
+        ...at(ownNotes, 0),
+        id: 1,
+        title: '项目决策记录',
+        content_md: [
+          '# 总览',
+          '',
+          '## 小节',
+          '',
+          '第一节块 ^b1',
+          '',
+          '## 小节',
+          '',
+          '第二节块 ^b2',
+        ].join('\n'),
+      },
+    ]
+    const wrapper = await mountDialog('', notes)
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+
+    const anchorInput = input('insert-link-anchor')
+    anchorInput.focus()
+    anchorInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    expect(element('[data-test="insert-link-anchor-option-0"]').textContent).not.toContain('第 ')
+    expect(element('[data-test="insert-link-anchor-option-1"]').textContent).toContain('第 1 个')
+    expect(element('[data-test="insert-link-anchor-option-2"]').textContent).toContain('第 2 个')
+
+    element('[data-test="insert-link-anchor-option-2"]').click()
+    await nextTick()
+    expect(input('insert-link-anchor').value).toBe('小节#2')
+    expect(element('[data-test="insert-link-preview-text"]').textContent).toBe(
+      '[[项目决策记录#小节#2]]',
+    )
+
+    const blockInput = input('insert-link-block')
+    blockInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    expect(document.body.textContent).toContain('^b2')
+    expect(document.body.textContent).not.toContain('^b1')
+    element('[data-test="insert-link-block-option-0"]').click()
+    await nextTick()
+    expect(input('insert-link-block').value).toBe('b2')
+    expect(element('[data-test="insert-link-preview-text"]').textContent).toBe(
+      '[[项目决策记录^b2#小节#2]]',
+    )
+
+    const anchorAgain = input('insert-link-anchor')
+    anchorAgain.focus()
+    anchorAgain.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    expect(
+      document.querySelector('[data-test="insert-link-anchor-option-0"]')?.textContent,
+    ).toContain('小节')
+    expect(
+      document.querySelector('[data-test="insert-link-anchor-option-1"]')?.className,
+    ).toContain('insert-link-cursor')
+
+    setInput('insert-link-anchor', '小节#9')
+    await nextTick()
+    anchorAgain.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    anchorAgain.focus()
+    anchorAgain.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    expect(
+      document.querySelector('[data-test="insert-link-anchor-option-0"]')?.className,
+    ).toContain('insert-link-cursor')
     wrapper.unmount()
   })
 

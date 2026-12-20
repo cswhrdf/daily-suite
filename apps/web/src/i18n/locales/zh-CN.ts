@@ -677,6 +677,7 @@ const zhCN = {
         blockSectionEmpty: '该小节没有块标记，可手动输入',
         blockSectionMissing: '未找到小节“{anchor}”，无法联想块 ID',
         suggestDuplicate: '重复 ×{count}',
+        suggestOccurrence: '第 {ordinal} 个',
         headingLevelBadge: 'H{level}',
         pathLoading: '正在加载文件夹路径…',
         pathLoadFailed: '文件夹路径加载失败，可手动填写',

@@ -61,6 +61,57 @@ describe('usePreviewNavigation', () => {
     expect(navigation.scrollToAnchor(preview, '不存在')).toBe(false)
   })
 
+  it('同名小节按 #N 定位并忽略嵌入卡片内的标题', () => {
+    const { navigation } = mountNavigation()
+    const preview = document.createElement('div')
+    const first = document.createElement('h2')
+    first.textContent = '小节'
+    const embed = document.createElement('div')
+    embed.dataset['noteEmbed'] = 'true'
+    const embedded = document.createElement('h2')
+    embedded.textContent = '小节'
+    embed.append(embedded)
+    const second = document.createElement('h2')
+    second.textContent = '小节'
+    preview.append(first, embed, second)
+    const scrollFirst = vi.fn()
+    const scrollEmbedded = vi.fn()
+    const scrollSecond = vi.fn()
+    Object.defineProperty(first, 'scrollIntoView', { value: scrollFirst })
+    Object.defineProperty(embedded, 'scrollIntoView', { value: scrollEmbedded })
+    Object.defineProperty(second, 'scrollIntoView', { value: scrollSecond })
+
+    expect(navigation.scrollToAnchor(preview, '小节')).toBe(true)
+    expect(scrollFirst).toHaveBeenCalledWith({ block: 'start' })
+    expect(navigation.scrollToAnchor(preview, '小节#1')).toBe(true)
+    expect(scrollFirst).toHaveBeenCalledTimes(2)
+    expect(navigation.scrollToAnchor(preview, '小节#2')).toBe(true)
+    expect(scrollSecond).toHaveBeenCalledWith({ block: 'start' })
+    expect(scrollEmbedded).not.toHaveBeenCalled()
+    expect(navigation.scrollToAnchor(preview, '小节#3')).toBe(false)
+    expect(navigation.scrollToAnchor(preview, '   ')).toBe(false)
+  })
+
+  it('存在字面量标题时优先于 #N 序号', () => {
+    const { navigation } = mountNavigation()
+    const preview = document.createElement('div')
+    const first = document.createElement('h2')
+    first.textContent = '小节'
+    const literal = document.createElement('h2')
+    literal.textContent = '小节#2'
+    const second = document.createElement('h2')
+    second.textContent = '小节'
+    preview.append(first, literal, second)
+    const scrollLiteral = vi.fn()
+    const scrollSecond = vi.fn()
+    Object.defineProperty(literal, 'scrollIntoView', { value: scrollLiteral })
+    Object.defineProperty(second, 'scrollIntoView', { value: scrollSecond })
+
+    expect(navigation.scrollToAnchor(preview, '小节#2')).toBe(true)
+    expect(scrollLiteral).toHaveBeenCalledWith({ block: 'start' })
+    expect(scrollSecond).not.toHaveBeenCalled()
+  })
+
   it('定位块、聚焦高亮并在默认时长后移除', () => {
     vi.useFakeTimers()
     vi.spyOn(window, 'matchMedia').mockReturnValue({

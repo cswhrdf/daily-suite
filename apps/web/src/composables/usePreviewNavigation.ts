@@ -7,6 +7,7 @@ import {
   findBlockMarker,
   resolveBlockContainer,
 } from '@/utils/noteBlocks'
+import { parseSectionAnchor } from '@/utils/noteResolution'
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -35,13 +36,27 @@ export function usePreviewNavigation(): PreviewNavigation {
   }
 
   function scrollToAnchor(preview: HTMLElement, anchor: string): boolean {
-    const heading = [...preview.querySelectorAll('h1, h2, h3, h4, h5, h6')].find(
-      (element) => element.textContent.trim() === anchor,
-    )
-    if (heading === undefined) {
+    const parsed = parseSectionAnchor(anchor)
+    if (parsed === null) {
       return false
     }
-    heading.scrollIntoView({ block: 'start' })
+    const headings = [...preview.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(
+      (element) => element.closest('[data-note-embed]') === null,
+    )
+    const exact = headings.find((element) => element.textContent.trim() === anchor.trim())
+    if (exact !== undefined) {
+      exact.scrollIntoView({ block: 'start' })
+      return true
+    }
+    if (parsed.ordinal === null) {
+      return false
+    }
+    const matches = headings.filter((element) => element.textContent.trim() === parsed.text)
+    const target = matches[parsed.ordinal - 1]
+    if (target === undefined) {
+      return false
+    }
+    target.scrollIntoView({ block: 'start' })
     return true
   }
 
