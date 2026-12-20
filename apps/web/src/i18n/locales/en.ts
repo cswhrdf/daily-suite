@@ -714,6 +714,7 @@ const en = {
       tooDeep: 'Embedding is nested too deeply and fell back to a link',
       expand: 'Show full note',
       collapse: 'Collapse',
+      blockLocated: 'Located at block',
     },
     feedback: {
       created: 'Note created.',

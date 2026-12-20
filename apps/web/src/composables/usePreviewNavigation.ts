@@ -16,7 +16,7 @@ function prefersReducedMotion(): boolean {
 export interface PreviewNavigation {
   clearHighlight: () => void
   scrollToAnchor: (preview: HTMLElement, anchor: string) => boolean
-  scrollToBlock: (preview: HTMLElement, blockId: string) => boolean
+  scrollToBlock: (preview: HTMLElement, blockId: string, announceText?: string) => boolean
 }
 
 /** 预览定位与块高亮：滚动到标题锚点或块标记，并短暂高亮目标块。 */
@@ -60,7 +60,7 @@ export function usePreviewNavigation(): PreviewNavigation {
     return true
   }
 
-  function scrollToBlock(preview: HTMLElement, blockId: string): boolean {
+  function scrollToBlock(preview: HTMLElement, blockId: string, announceText?: string): boolean {
     const marker = findBlockMarker(preview, blockId)
     if (marker === null) {
       return false
@@ -72,6 +72,12 @@ export function usePreviewNavigation(): PreviewNavigation {
     container.setAttribute('tabindex', '-1')
     container.focus({ preventScroll: true })
     container.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
+    if (announceText !== undefined) {
+      const region = preview.querySelector<HTMLElement>('[data-test="note-block-announce"]')
+      if (region !== null) {
+        region.textContent = announceText
+      }
+    }
     highlighted = container
     highlightTimer = setTimeout(
       () => {

@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
-import { VDialog, VSwitch } from 'vuetify/components'
+import { VDialog, VMenu, VSwitch } from 'vuetify/components'
 
 import { ApiError } from '@/api/errors'
 import type { Note, SharedNote, SharedNoteDetail, SharedNotePage } from '@/api/notes'
@@ -159,6 +159,20 @@ function setInput(testId: string, value: string): void {
 async function waitDebounce(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 320))
   await flushPromises()
+}
+
+function deferred<T>(): {
+  promise: Promise<T>
+  resolve: (value: T | PromiseLike<T>) => void
+  reject: (reason?: unknown) => void
+} {
+  let resolve!: (value: T | PromiseLike<T>) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise
+    reject = rejectPromise
+  })
+  return { promise, resolve, reject }
 }
 
 async function mountDialog(
@@ -412,6 +426,7 @@ describe('InsertNoteLinkDialog', () => {
     element('[data-test="insert-link-selected"] button').click()
     await nextTick()
     expect(document.querySelector('[data-test="insert-link-preview"]')).toBeNull()
+    expect(input('insert-link-alias').value).toBe('')
     search.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
     )
@@ -421,11 +436,11 @@ describe('InsertNoteLinkDialog', () => {
     )
     await nextTick()
     expect(document.querySelector('[data-test="insert-link-preview-text"]')?.textContent).toBe(
-      '[[项目决策记录|初始]]',
+      '[[项目决策记录]]',
     )
     element('[data-test="insert-link-submit"]').click()
     await flushPromises()
-    expect(wrapper.emitted('insert')).toEqual([['[[项目决策记录|初始]]']])
+    expect(wrapper.emitted('insert')).toEqual([['[[项目决策记录]]']])
 
     await wrapper.setProps({ modelValue: false })
     await flushPromises()
@@ -1026,11 +1041,574 @@ describe('InsertNoteLinkDialog', () => {
     if (!(retryButton instanceof HTMLButtonElement)) {
       throw new Error('缺少正文重试按钮')
     }
+    retryButton.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
     retryButton.click()
     await flushPromises()
     expect(
       document.querySelector('[data-test="insert-link-block-option-0"]')?.textContent,
     ).toContain('^b1')
+    wrapper.unmount()
+  })
+
+  it('清除选择复位所有字段与自动填充标记并保留搜索结果', async () => {
+    const notes: Note[] = [
+      {
+        ...at(ownNotes, 0),
+        id: 1,
+        title: '项目决策记录',
+        content_md: '## 小节\n\n段落 ^b1',
+      },
+    ]
+    const wrapper = await mountDialog('', notes)
+    setInput('insert-link-search', '项目')
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+    setInput('insert-link-alias', '自定义别名')
+    setInput('insert-link-path', '手动/路径')
+    setInput('insert-link-anchor', '小节')
+    setInput('insert-link-block', 'b1')
+    wrapper.findComponent(VSwitch).vm.$emit('update:modelValue', true)
+    await nextTick()
+    expect(element('[data-test="insert-link-preview-text"]').textContent).toContain(
+      '![[手动/路径/项目决策记录',
+    )
+
+    element('[data-test="insert-link-selected"] button').click()
+    await nextTick()
+    expect(document.querySelector('[data-test="insert-link-preview"]')).toBeNull()
+    expect(element('[data-test="insert-link-selected"]').textContent).toContain('尚未选择')
+    expect(input('insert-link-alias').disabled).toBe(true)
+    expect(input('insert-link-alias').value).toBe('')
+    expect(input('insert-link-anchor').value).toBe('')
+    expect(input('insert-link-block').value).toBe('')
+    expect(input('insert-link-path').value).toBe('')
+    expect(wrapper.findComponent(VSwitch).props('modelValue')).toBe(false)
+    expect(wrapper.findComponent(VSwitch).props('disabled')).toBe(true)
+    expect(input('insert-link-search').value).toBe('项目')
+    expect(document.querySelector('[data-test="insert-link-item-own-1"]')).not.toBeNull()
+
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+    expect(input('insert-link-alias').value).toBe('项目决策记录')
+    expect(input('insert-link-path').value).toBe('')
+    wrapper.unmount()
+  })
+
+  it('Space 选中高亮建议且不触发插入，菜单关闭时放行空格输入', async () => {
+    const notes: Note[] = [
+      {
+        ...at(ownNotes, 0),
+        id: 1,
+        title: '项目决策记录',
+        content_md: '## 小节\n\n段落 ^b1',
+      },
+    ]
+    const wrapper = await mountDialog('', notes)
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+
+    const anchorInput = input('insert-link-anchor')
+    anchorInput.focus()
+    anchorInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    expect(document.querySelector('[data-test="insert-link-anchor-option-0"]')).not.toBeNull()
+    anchorInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+    expect(input('insert-link-anchor').value).toBe('小节')
+    expect(wrapper.emitted('insert')).toBeUndefined()
+    expect(input('insert-link-anchor').getAttribute('aria-expanded')).toBe('false')
+
+    const plainSpace = new KeyboardEvent('keydown', {
+      key: ' ',
+      bubbles: true,
+      cancelable: true,
+    })
+    anchorInput.dispatchEvent(plainSpace)
+    expect(plainSpace.defaultPrevented).toBe(false)
+
+    const blockInput = input('insert-link-block')
+    blockInput.focus()
+    blockInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    expect(document.querySelector('[data-test="insert-link-block-option-0"]')).not.toBeNull()
+    blockInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+    expect(input('insert-link-block').value).toBe('b1')
+    expect(wrapper.emitted('insert')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('带 Ctrl/Meta/Alt 修饰键的 Space 不触发建议选中', async () => {
+    const notes: Note[] = [
+      {
+        ...at(ownNotes, 0),
+        id: 1,
+        title: '项目决策记录',
+        content_md: '## 小节\n\n段落 ^b1',
+      },
+    ]
+    const wrapper = await mountDialog('', notes)
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+    const anchorInput = input('insert-link-anchor')
+    anchorInput.focus()
+    anchorInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    expect(document.querySelector('[data-test="insert-link-anchor-option-0"]')).not.toBeNull()
+    for (const modifier of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      const event = new KeyboardEvent('keydown', {
+        key: ' ',
+        bubbles: true,
+        cancelable: true,
+        ...modifier,
+      })
+      anchorInput.dispatchEvent(event)
+      await nextTick()
+      expect(event.defaultPrevented).toBe(false)
+      expect(input('insert-link-anchor').value).toBe('')
+    }
+    expect(document.querySelector('[data-test="insert-link-anchor-option-0"]')).not.toBeNull()
+
+    const blockInput = input('insert-link-block')
+    blockInput.focus()
+    blockInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    expect(document.querySelector('[data-test="insert-link-block-option-0"]')).not.toBeNull()
+    for (const modifier of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      const event = new KeyboardEvent('keydown', {
+        key: ' ',
+        bubbles: true,
+        cancelable: true,
+        ...modifier,
+      })
+      blockInput.dispatchEvent(event)
+      await nextTick()
+      expect(event.defaultPrevented).toBe(false)
+      expect(input('insert-link-block').value).toBe('')
+    }
+    wrapper.unmount()
+  })
+
+  it('块 ID 输入框支持 Enter 选中建议、无建议时插入与 Meta+Enter 直插', async () => {
+    const notes: Note[] = [
+      {
+        ...at(ownNotes, 0),
+        id: 1,
+        title: '项目决策记录',
+        content_md: '## 小节\n\n段落 ^b1',
+      },
+    ]
+    const wrapper = await mountDialog('', notes)
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+
+    const blockInput = input('insert-link-block')
+    blockInput.focus()
+    blockInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    expect(document.querySelector('[data-test="insert-link-block-option-0"]')).not.toBeNull()
+    blockInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+    expect(input('insert-link-block').value).toBe('b1')
+    expect(wrapper.emitted('insert')).toBeUndefined()
+
+    blockInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    )
+    await flushPromises()
+    expect(wrapper.emitted('insert')?.at(-1)).toEqual(['[[项目决策记录^b1]]'])
+
+    blockInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    blockInput.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await flushPromises()
+    expect(wrapper.emitted('insert')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('Meta+Enter 在建议菜单打开时直接插入而非选中建议', async () => {
+    const notes: Note[] = [
+      {
+        ...at(ownNotes, 0),
+        id: 1,
+        title: '项目决策记录',
+        content_md: '## 小节\n\n段落 ^b1',
+      },
+    ]
+    const wrapper = await mountDialog('', notes)
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+    const anchorInput = input('insert-link-anchor')
+    anchorInput.focus()
+    anchorInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await nextTick()
+    expect(document.querySelector('[data-test="insert-link-anchor-option-0"]')).not.toBeNull()
+    anchorInput.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Enter',
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+    await flushPromises()
+    expect(wrapper.emitted('insert')?.at(-1)).toEqual(['[[项目决策记录]]'])
+    wrapper.unmount()
+  })
+
+  it('联想菜单支持模型更新、宽度分支、重复块与文本过滤及直接状态取值', async () => {
+    const notes: Note[] = [
+      {
+        ...at(ownNotes, 0),
+        id: 1,
+        title: '项目决策记录',
+        content_md: ['## 小节', '', '段落内容 ^dup', '', '另一段 ^dup', '', '第三段 ^b2'].join(
+          '\n',
+        ),
+      },
+    ]
+    const wrapper = await mountDialog('', notes)
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+    const fields = [...document.querySelectorAll<HTMLElement>('.insert-link-suggest-field')]
+    Object.defineProperty(at(fields, 0), 'clientWidth', { configurable: true, value: 320 })
+    Object.defineProperty(at(fields, 1), 'clientWidth', { configurable: true, value: 360 })
+
+    const anchorInput = input('insert-link-anchor')
+    anchorInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await flushPromises()
+    const vm = wrapper.vm as unknown as {
+      anchorMenuStatus: string
+      blockMenuStatus: string
+      anchorFieldRef: unknown
+      blockFieldRef: unknown
+      anchorMenuOpen: boolean
+      blockMenuOpen: boolean
+      anchorActiveIndex: number
+      blockActiveIndex: number
+      openSuggestionMenu: (kind: 'anchor' | 'block') => void
+      moveAnchorCursor: (delta: number) => void
+      moveBlockCursor: (delta: number) => void
+    }
+    expect(vm.anchorMenuStatus).toBe('')
+    expect(
+      document.querySelector('[data-test="insert-link-anchor-option-0"]')?.textContent,
+    ).toContain('小节')
+    element('[data-test="insert-link-anchor-option-0"]').dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+    )
+
+    const blockInput = input('insert-link-block')
+    blockInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await flushPromises()
+    expect(vm.blockMenuStatus).toBe('')
+    expect(document.body.textContent).toContain('重复 ×2')
+    element('[data-test="insert-link-block-option-0"]').dispatchEvent(
+      new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+    )
+    blockInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    )
+    blockInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+    setInput('insert-link-block', '段落')
+    await nextTick()
+    expect(element('[data-test="insert-link-block-option-0"]').textContent).toContain('^dup')
+    setInput('insert-link-block', '不存在')
+    await nextTick()
+    expect(element('[data-test="insert-link-block-suggest-state"]').textContent).toContain(
+      '无匹配建议',
+    )
+    setInput('insert-link-block', '')
+    await nextTick()
+
+    vm.anchorFieldRef = null
+    vm.blockFieldRef = null
+    vm.openSuggestionMenu('anchor')
+    vm.openSuggestionMenu('block')
+    vm.anchorMenuOpen = true
+    vm.blockMenuOpen = true
+    vm.anchorActiveIndex = -1
+    vm.moveAnchorCursor(1)
+    expect(vm.anchorActiveIndex).toBe(0)
+    vm.anchorActiveIndex = -1
+    vm.moveAnchorCursor(-1)
+    expect(vm.anchorActiveIndex).toBe(0)
+    vm.blockActiveIndex = -1
+    vm.moveBlockCursor(1)
+    expect(vm.blockActiveIndex).toBe(0)
+    vm.blockActiveIndex = -1
+    vm.moveBlockCursor(-1)
+    expect(vm.blockActiveIndex).toBe(1)
+
+    const menus = wrapper.findAllComponents(VMenu)
+    menus[0]?.vm.$emit('update:modelValue', false)
+    menus[1]?.vm.$emit('update:modelValue', false)
+    await nextTick()
+    wrapper.unmount()
+  })
+
+  it('空正文笔记的联想菜单展示空态，光标无动作，Esc 关闭与重开安全', async () => {
+    const wrapper = await mountDialog()
+    const vm = wrapper.vm as unknown as {
+      retrySelectedContent: () => void
+      openSuggestionMenu: (kind: 'anchor' | 'block') => void
+    }
+    vm.retrySelectedContent()
+    vm.openSuggestionMenu('anchor')
+
+    element('[data-test="insert-link-item-own-3"]').click()
+    await flushPromises()
+    const anchorInput = input('insert-link-anchor')
+    anchorInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await flushPromises()
+    expect(element('[data-test="insert-link-anchor-suggest-state"]').textContent).toContain(
+      '目标笔记没有小节标题',
+    )
+    anchorInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    )
+    anchorInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+    expect(anchorInput.getAttribute('aria-expanded')).toBe('false')
+    // 已关闭菜单再按 Esc 直接返回，方向键可重新打开菜单。
+    anchorInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    anchorInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+    expect(anchorInput.getAttribute('aria-expanded')).toBe('true')
+
+    const blockInput = input('insert-link-block')
+    blockInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await flushPromises()
+    blockInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    )
+    blockInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+    expect(blockInput.getAttribute('aria-expanded')).toBe('false')
+    blockInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    )
+    blockInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }),
+    )
+    await nextTick()
+    expect(blockInput.getAttribute('aria-expanded')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('公开正文加载失败时锚点菜单展示错误并可重试', async () => {
+    mocks.listShared.mockResolvedValueOnce(sharedPage([sharedNote]))
+    mocks.getShared.mockRejectedValueOnce(new ApiError('network', 'errors.net', '正文失败', null))
+    const wrapper = await mountDialog()
+    setInput('insert-link-search', '公开')
+    await waitDebounce()
+    element('[data-test="insert-link-item-shared-11"]').click()
+    await flushPromises()
+
+    const anchorInput = input('insert-link-anchor')
+    anchorInput.dispatchEvent(new Event('focus', { bubbles: true }))
+    await flushPromises()
+    const state = element('[data-test="insert-link-anchor-suggest-state"]')
+    expect(state.getAttribute('role')).toBe('alert')
+    expect(state.textContent).toContain('读取正文失败')
+    const retry = state.querySelector('button')
+    if (!(retry instanceof HTMLButtonElement)) {
+      throw new Error('缺少锚点错误重试按钮')
+    }
+    retry.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+    mocks.getShared.mockResolvedValueOnce({
+      ...sharedNote,
+      content_md: '## 重试小节',
+      resolved_plugins: {},
+    })
+    retry.click()
+    await flushPromises()
+    expect(
+      document.querySelector('[data-test="insert-link-anchor-option-0"]')?.textContent,
+    ).toContain('重试小节')
+    wrapper.unmount()
+  })
+
+  it('切换选择后忽略迟到的公开正文成功与失败结果', async () => {
+    const pendingSuccess = deferred<SharedNoteDetail>()
+    mocks.listShared.mockResolvedValueOnce(sharedPage([sharedNote]))
+    mocks.getShared.mockReturnValueOnce(pendingSuccess.promise)
+    const wrapper = await mountDialog()
+    setInput('insert-link-search', '公开')
+    await waitDebounce()
+    element('[data-test="insert-link-item-shared-11"]').click()
+    await flushPromises()
+    setInput('insert-link-search', '')
+    await nextTick()
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+    pendingSuccess.resolve({ ...sharedNote, content_md: '## 迟到小节', resolved_plugins: {} })
+    await flushPromises()
+    expect(wrapper.emitted('insert')).toBeUndefined()
+    wrapper.unmount()
+
+    const pendingFail = deferred<SharedNoteDetail>()
+    mocks.listShared.mockResolvedValueOnce(sharedPage([sharedNote]))
+    mocks.getShared.mockReturnValueOnce(pendingFail.promise)
+    const failed = await mountDialog()
+    setInput('insert-link-search', '公开')
+    await waitDebounce()
+    element('[data-test="insert-link-item-shared-11"]').click()
+    await flushPromises()
+    setInput('insert-link-search', '')
+    await nextTick()
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+    pendingFail.reject(new ApiError('network', 'errors.net', '迟到失败', null))
+    await flushPromises()
+    expect(document.body.textContent).not.toContain('读取正文失败')
+    failed.unmount()
+  })
+
+  it('手动修改路径后自动填充既不覆盖也不提示失败', async () => {
+    let resolveFolders: ((entries: unknown[]) => void) | undefined
+    mocks.listShared.mockResolvedValueOnce(sharedPage([sharedNote]))
+    mocks.getSharedFolders.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFolders = resolve
+      }),
+    )
+    const wrapper = await mountDialog()
+    setInput('insert-link-search', '公开')
+    await waitDebounce()
+    element('[data-test="insert-link-item-shared-11"]').click()
+    await flushPromises()
+    setInput('insert-link-path', '手动路径')
+    await nextTick()
+    resolveFolders?.([{ id: 11, title: '公开笔记', username: 'bob', folder_path: ['公开'] }])
+    await flushPromises()
+    expect(input('insert-link-path').value).toBe('手动路径')
+    wrapper.unmount()
+
+    let rejectFolders: ((reason?: unknown) => void) | undefined
+    mocks.listShared.mockResolvedValueOnce(sharedPage([sharedNote]))
+    mocks.getSharedFolders.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectFolders = reject
+      }),
+    )
+    const failed = await mountDialog()
+    setInput('insert-link-search', '公开')
+    await waitDebounce()
+    element('[data-test="insert-link-item-shared-11"]').click()
+    await flushPromises()
+    setInput('insert-link-path', '手动路径二')
+    await nextTick()
+    rejectFolders?.(new ApiError('network', 'errors.net', '失败', null))
+    await flushPromises()
+    expect(input('insert-link-path').value).toBe('手动路径二')
+    expect(document.body.textContent).not.toContain('文件夹路径加载失败')
+    failed.unmount()
+  })
+
+  it('已有共享路径索引时直接回填，索引已成功但不含路径时不重复请求', async () => {
+    mocks.getSharedFolders.mockResolvedValueOnce([
+      { id: 11, title: '公开笔记', username: 'bob', folder_path: ['公开', '文档'] },
+    ])
+    mocks.listShared.mockResolvedValueOnce(sharedPage([sharedNote]))
+    const wrapper = await mountDialog()
+    await useNotesStore().fetchSharedFolders()
+    await flushPromises()
+    setInput('insert-link-search', '公开')
+    await waitDebounce()
+    element('[data-test="insert-link-item-shared-11"]').click()
+    await flushPromises()
+    expect(input('insert-link-path').value).toBe('公开/文档')
+    expect(mocks.getSharedFolders).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+
+    mocks.getSharedFolders.mockResolvedValueOnce([])
+    mocks.listShared.mockResolvedValueOnce(sharedPage([sharedNote]))
+    const noPath = await mountDialog()
+    await useNotesStore().fetchSharedFolders()
+    await flushPromises()
+    setInput('insert-link-search', '公开')
+    await waitDebounce()
+    element('[data-test="insert-link-item-shared-11"]').click()
+    await flushPromises()
+    expect(input('insert-link-path').value).toBe('')
+    expect(mocks.getSharedFolders).toHaveBeenCalledTimes(2)
+    noPath.unmount()
+  })
+
+  it('未选择时打开联想菜单无动作，未命中本地的正文与过期路径索引安全降级', async () => {
+    let resolveFolders: ((entries: unknown[]) => void) | undefined
+    mocks.listShared.mockResolvedValueOnce(sharedPage([sharedNote]))
+    mocks.getSharedFolders.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFolders = resolve
+      }),
+    )
+    const wrapper = await mountDialog()
+    const vm = wrapper.vm as unknown as {
+      openSuggestionMenu: (kind: 'anchor' | 'block') => void
+      loadCandidateContent: (
+        candidate: {
+          key: string
+          kind: 'own' | 'shared'
+          id: number
+          title: string
+          subtitle: string
+          username: string | null
+          duplicateCount: number
+        },
+        token: number,
+      ) => Promise<void>
+    }
+    vm.openSuggestionMenu('anchor')
+    await vm.loadCandidateContent(
+      {
+        key: 'own-999',
+        kind: 'own',
+        id: 999,
+        title: '不存在',
+        subtitle: '',
+        username: null,
+        duplicateCount: 0,
+      },
+      0,
+    )
+
+    setInput('insert-link-search', '公开')
+    await waitDebounce()
+    element('[data-test="insert-link-item-shared-11"]').click()
+    await flushPromises()
+    setInput('insert-link-search', '')
+    await nextTick()
+    element('[data-test="insert-link-item-own-1"]').click()
+    await flushPromises()
+    resolveFolders?.([{ id: 11, title: '公开笔记', username: 'bob', folder_path: ['公开'] }])
+    await flushPromises()
+    expect(input('insert-link-path').value).toBe('')
     wrapper.unmount()
   })
 })

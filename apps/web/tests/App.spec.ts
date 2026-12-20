@@ -48,7 +48,7 @@ describe('App', () => {
     expect(primaryButton).toBeDefined()
     expect(primaryButton?.text()).toContain('新建')
 
-    expect(wrapper.find('[aria-label="全局搜索"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="app-header-search"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="app-header-sticky-notes"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="app-header-tags"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="app-header-plugin-settings"]').exists()).toBe(true)

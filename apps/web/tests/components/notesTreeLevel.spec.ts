@@ -1,10 +1,11 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { VueDraggable } from 'vue-draggable-plus'
 import type { DraggableEvent } from 'vue-draggable-plus'
 
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
+import NotesTreeNoteRow from '@/components/notes/NotesTreeNoteRow.vue'
 import { useNotesStore } from '@/stores/notes'
 import type { NotesTreeEntry } from '@/utils/notes'
 
@@ -27,6 +28,10 @@ beforeEach(() => {
   void allure.layer('unit')
   void allure.severity('normal')
   setActivePinia(createPinia())
+})
+
+afterEach(() => {
+  document.body.innerHTML = ''
 })
 
 function entries(): NotesTreeEntry[] {
@@ -54,6 +59,7 @@ function mountLevel(
   entriesValue: NotesTreeEntry[] = entries(),
   overrides: Partial<{
     creating: boolean
+    folderDraftFocusToken: number
     folderDraftOpen: boolean
     folderDraftParentId: number | null
     folderDraftSaving: boolean
@@ -64,6 +70,7 @@ function mountLevel(
   }> = {},
 ): ReturnType<typeof mount<typeof NotesTreeLevel>> {
   return mount(NotesTreeLevel, {
+    attachTo: document.body,
     props: {
       activeNoteId: 2,
       collapsedFolderIds: new Set<number>(),
@@ -133,6 +140,10 @@ describe('NotesTreeLevel', () => {
       to: element({ parentId: '' }),
       item: element({}),
     })
+    const reordered = [...entries()].reverse()
+    wrapper.findComponent(VueDraggable).vm.$emit('update:modelValue', reordered)
+    await flushPromises()
+    expect(wrapper.findComponent(VueDraggable).props('modelValue')).toEqual(reordered)
     expect(wrapper.emitted('drag-start')).toHaveLength(1)
     expect(wrapper.emitted('drag-end')).toBeUndefined()
     expect(wrapper.emitted('select-folder')).toEqual([[1]])
@@ -217,7 +228,33 @@ describe('NotesTreeLevel', () => {
     const select = wrapper.get('[data-test="note-draft-select"]')
     expect(select.text()).toContain('未命名')
     await select.trigger('click')
-    expect(wrapper.emitted('note-draft-edit')).toHaveLength(1)
+    await select.trigger('dblclick')
+    expect(wrapper.emitted('note-draft-edit')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
+  it('根草稿提交失败后焦点令牌推进时重新聚焦草稿输入框', async () => {
+    const wrapper = mountLevel(entries(), { folderDraftOpen: true, folderDraftParentId: null })
+    const input = wrapper.get('[data-test="folder-draft-title"]')
+    ;(input.element as HTMLInputElement).blur()
+    expect(document.activeElement).not.toBe(input.element)
+
+    await wrapper.setProps({ folderDraftFocusToken: 1 })
+    await flushPromises()
+    expect(document.activeElement).toBe(wrapper.get('[data-test="folder-draft-title"]').element)
+    wrapper.unmount()
+  })
+
+  it('嵌套层级中的笔记行转发移动与重命名保存事件', async () => {
+    const wrapper = mountLevel()
+    const note = at(copyMarkdownNoteFixtures(), 1)
+    const row = at(wrapper.findAllComponents(NotesTreeNoteRow), 0)
+    row.vm.$emit('move-note-to', { id: note.id, parentId: null })
+    row.vm.$emit('rename-saved', note)
+    await flushPromises()
+
+    expect(wrapper.emitted('move-note-to')).toEqual([[{ id: note.id, parentId: null }]])
+    expect(wrapper.emitted('note-renamed')).toEqual([[note]])
     wrapper.unmount()
   })
 

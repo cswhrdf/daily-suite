@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Note } from '@/api/notes'
+import NotesTreeInlineTitle from '@/components/notes/NotesTreeInlineTitle.vue'
 import NotesTreeNoteRow from '@/components/notes/NotesTreeNoteRow.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
@@ -299,12 +300,61 @@ describe('NotesTreeNoteRow', () => {
     expect(wrapper.emitted('delete-note')).toEqual([[note]])
 
     await wrapper.setProps({ saving: false })
+    const store = useNotesStore()
+    const input = `[data-test="note-title-${String(note.id)}"]`
+    let release: (() => void) | undefined
+    mocks.update.mockReturnValueOnce(
+      new Promise<Note>((resolve) => {
+        release = () => {
+          resolve({ ...toNoteDetail(note), title: '占位标题' })
+        }
+      }),
+    )
+    const pendingUpdate = store.update(note.id, { title: '占位标题' })
     await wrapper.get(`[data-test="note-select-${String(note.id)}"]`).trigger('dblclick')
-    mocks.update.mockResolvedValueOnce(undefined)
-    await wrapper.get(`[data-test="note-title-${String(note.id)}"]`).setValue('无结果标题')
-    await wrapper.get(`[data-test="note-title-${String(note.id)}"]`).trigger('keydown.enter')
+    await wrapper.get(input).setValue('无结果标题')
+    await wrapper.get(input).trigger('keydown.enter')
     await flushPromises()
-    expect(wrapper.find(`[data-test="note-title-${String(note.id)}"]`).exists()).toBe(true)
+    expect(wrapper.find(input).exists()).toBe(true)
+    expect(document.activeElement).toBe(wrapper.get(input).element)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+
+    release?.()
+    await pendingUpdate
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('编辑态下再次触发重命名被忽略，保存中重复提交也只请求一次', async () => {
+    const { wrapper, note } = await mountRow()
+    const id = String(note.id)
+    const input = `[data-test="note-title-${id}"]`
+    await wrapper.get(`[data-test="note-select-${id}"]`).trigger('dblclick')
+    expect(wrapper.find(input).exists()).toBe(true)
+
+    // 编辑态下再次收到页面级重命名请求会被忽略，不会重置已输入内容。
+    useUiStore().requestNotesRename('note', note.id)
+    await flushPromises()
+    expect(wrapper.findAll(input)).toHaveLength(1)
+
+    let release: (() => void) | undefined
+    mocks.update.mockReturnValueOnce(
+      new Promise<Note>((resolve) => {
+        release = () => {
+          resolve({ ...toNoteDetail(note), title: '新标题' })
+        }
+      }),
+    )
+    await wrapper.get(input).setValue('新标题')
+    await wrapper.get(input).trigger('keydown.enter')
+    await flushPromises()
+    wrapper.findComponent(NotesTreeInlineTitle).vm.$emit('commit', '再次提交')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+
+    release?.()
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(false)
     wrapper.unmount()
   })
 })

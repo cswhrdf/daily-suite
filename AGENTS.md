@@ -35,7 +35,7 @@
 
 ## 关键架构约定（改动时必须遵守）
 
-- **配置**：settings 拆为 `config/settings/{base,dev,prod,test}.py`，用 `DJANGO_SETTINGS_MODULE` 切换；必需配置用 `os.environ[...]` 读取，缺失即崩，不写默认值兜底。
+- **配置**：settings 拆为 `config/settings/{base,dev,prod,test,e2e}.py`，用 `DJANGO_SETTINGS_MODULE` 切换（`e2e` 继承 `dev` 仅关闭 DRF 限流，供真实后端 E2E 冒烟）；必需配置用 `os.environ[...]` 读取，缺失即崩，不写默认值兜底。
 - **认证**：Access Token 只放前端内存；Refresh Token 走 `httpOnly + Secure + SameSite=Lax` Cookie（配置在 `SIMPLE_JWT` 的自定义键，由 `config/auth_cookies.py` 读取）。登录/刷新/登出视图刻意 `authentication_classes = ()`，靠 Cookie 工作，别给它们加 JWT 认证类。
 - **跨域**：生产 nginx 同源（`/` 出 dist、`/api/` 反代 backend），不引入 `django-cors-headers`；开发用 Vite proxy。
 - **数据库**：开发与生产统一 PostgreSQL（`postgres:19-alpine` + `pg_trgm`），SQLite 仅临时脚本。

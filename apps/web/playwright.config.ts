@@ -5,15 +5,19 @@ const PORT = process.env['E2E_PORT'] ?? '5401'
 const BASE_URL = `http://127.0.0.1:${PORT}`
 
 const isCI = process.env['CI'] === 'true'
+// 真实后端冒烟（`E2E_REAL_BACKEND=1`，由 ci.yml 的 e2e_real 作业调用）：
+// 不下发 Prism mock，webServer 改为拉起指向真实后端的 `pnpm dev`（默认代理 127.0.0.1:8000）。
+const REAL_BACKEND = process.env['E2E_REAL_BACKEND'] === '1'
 
 /**
  * Playwright E2E 配置。
  *
  * - 结果写入 `allure-results`（与 vitest 的 resultsDir 相同），CI 中作为单个
  *   artifact 上传，由 report.yml 与后端结果合并生成 Allure 报告。
- * - `webServer` 自行拉起 mock 开发环境（`pnpm dev:mock`：Prism mock 跑在 4010，
+ * - `webServer` 自行拉起开发环境：默认 mock 模式（`pnpm dev:mock`：Prism mock 跑在 4010，
  *   Vite 以 `--mode mock` 把 `/api` 代理到 4010），用例不依赖真实后端；
- *   Prism 端口不变，Vite 端口由命令前缀 `VITE_PORT` 切到上面的独立端口，
+ *   设置 `E2E_REAL_BACKEND=1` 时改为 `pnpm dev`，由 Vite 把 `/api` 代理到真实后端。
+ *   两种模式都由命令前缀 `VITE_PORT` 切到上面的独立端口，
  *   因此 E2E 与开发服务器（5400）互不占用。
  * - Prism 对 `/api/auth/refresh/` 只定义了 200 AccessToken 响应，守卫因此判定会话已恢复，
  *   访问 `/login` 会被重定向到首页，用例按此已登录初态断言。
@@ -61,7 +65,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `VITE_PORT=${PORT} pnpm dev:mock`,
+    command: REAL_BACKEND ? `VITE_PORT=${PORT} pnpm dev` : `VITE_PORT=${PORT} pnpm dev:mock`,
     url: BASE_URL,
     reuseExistingServer: !isCI,
     timeout: 120_000,

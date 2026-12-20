@@ -75,6 +75,18 @@ describe('NoteSourceEditor', () => {
     expect(vm.getMarkdown()).toBe('## 外部标题\n\n外部正文')
     expect(wrapper.emitted('update:content')).toHaveLength(1)
 
+    // 外部传入内容与当前编辑器内容一致时不再重复写入，避免光标跳动。
+    const currentView = noteCodeMirrorMockState.view
+    if (currentView === null) {
+      throw new Error('缺少模拟视图')
+    }
+    const setContentSpy = vi.spyOn(currentView, 'setContent')
+    vm.setContent('## 编辑器内写入')
+    setContentSpy.mockClear()
+    await wrapper.setProps({ content: '## 编辑器内写入' })
+    await flushPromises()
+    expect(setContentSpy).not.toHaveBeenCalled()
+
     vm.focus()
     expect(view?.focus).toHaveBeenCalledOnce()
     wrapper.unmount()

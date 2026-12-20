@@ -141,12 +141,17 @@ omit = [
     "config/celery.py",
     "*/config/settings/*",
     "config/wsgi.py",
+    # 测试代码不是产品代码，不应计入覆盖率。CI 门禁的 `--cov=<包>` 本就不含 tests；
+    # 但 VS Code 测试面板会追加 `--cov=.`，覆盖 source 列表而扫到 tests/，故显式排除。
+    "*/tests/*",
 ]
 
 [tool.coverage.report]
 # 严格门槛：行覆盖与分支覆盖任一项不达标即失败。
 fail_under = 100
 show_missing = true
+# VS Code pytest 插件按 report.omit 过滤覆盖率结果，同步排除测试代码。
+omit = ["*/tests/*"]
 
 # ---------- ruff ----------
 [tool.ruff]

@@ -9,8 +9,10 @@ import type { Folder } from '@/api/folders'
 import type { Note, NoteQuery } from '@/api/notes'
 import InsertNoteLinkDialog from '@/components/notes/InsertNoteLinkDialog.vue'
 import NotePreview from '@/components/notes/NotePreview.vue'
+import NotesBrowser from '@/components/notes/NotesBrowser.vue'
 import NoteShareToggle from '@/components/notes/NoteShareToggle.vue'
 import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
+import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import router from '@/router'
@@ -273,6 +275,19 @@ async function clickDocument(testId: string): Promise<void> {
   await flushPromises()
 }
 
+function clickCloseInCard(titlePart: string): void {
+  const card = [...document.querySelectorAll('.v-card')].find(
+    (element) => element.querySelector('.v-card-title')?.textContent.includes(titlePart) ?? false,
+  )
+  const button = [...(card?.querySelectorAll('button') ?? [])].find(
+    (candidate) => candidate.textContent.trim() === '关闭',
+  )
+  if (!(button instanceof HTMLButtonElement)) {
+    throw new Error(`找不到弹窗关闭按钮：${titlePart}`)
+  }
+  button.click()
+}
+
 /** 点击侧栏文件夹行的 ⋯ 别名按钮，再点菜单项。 */
 async function clickFolderAction(
   wrapper: VueWrapper,
@@ -467,6 +482,26 @@ describe('NotesView', () => {
     expect(breadcrumb.text()).toContain('项目')
     expect(breadcrumb.text()).not.toContain('项目决策记录')
     expect(breadcrumb.text()).not.toContain('工作')
+    wrapper.unmount()
+  })
+
+  it('面包屑在文件夹父链成环时提前截断而不死循环', async () => {
+    // 文件夹 1↔2 互指成环；不依赖树展开，直接用路由打开位于文件夹 2 的笔记。
+    const folders = folderFixtures.map((folder) =>
+      folder.id === 1
+        ? { ...folder, parent_id: 2 }
+        : folder.id === 2
+          ? { ...folder, parent_id: 1 }
+          : folder,
+    )
+    mocks.listFolders.mockResolvedValueOnce(folders)
+    const { wrapper } = await mountView('/notes?note=1')
+    await flushPromises()
+
+    const breadcrumb = wrapper.get('[data-test="note-breadcrumb"]')
+    expect(breadcrumb.text()).toContain('全部笔记')
+    expect(breadcrumb.text()).toContain('工作')
+    expect(breadcrumb.text()).toContain('项目')
     wrapper.unmount()
   })
 
@@ -1928,7 +1963,9 @@ describe('NotesView', () => {
     marker.className = 'note-block-marker'
     marker.dataset['noteBlockId'] = 'blk'
     paragraph.append(marker)
-    previewElement.append(paragraph)
+    const announce = document.createElement('span')
+    announce.dataset['test'] = 'note-block-announce'
+    previewElement.append(paragraph, announce)
     document.body.append(previewElement)
     const scrollIntoView = vi.fn()
     Object.defineProperty(paragraph, 'scrollIntoView', { value: scrollIntoView })
@@ -1938,6 +1975,7 @@ describe('NotesView', () => {
       expect(router.currentRoute.value.query).toMatchObject({ note: '1', block: 'blk' })
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
       expect(paragraph.classList.contains('note-block-highlight')).toBe(true)
+      expect(announce.textContent).toBe('已定位到块')
     })
 
     wrapper
@@ -2106,6 +2144,418 @@ describe('NotesView', () => {
     expect(wrapper.findComponent(NoteSourceEditor).props('noteTitles')).toEqual([
       ...new Set(notes.map((note) => note.title.trim())),
     ])
+    wrapper.unmount()
+  })
+
+  it('新建草稿预览使用空插件与自引用键，编辑器缺失时插入链接回退选区', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('.notes-editor-panel .app-empty-state .v-btn').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="note-view-preview"]').trigger('click')
+    await flushPromises()
+    const preview = wrapper.findComponent(NotePreview)
+    expect(preview.props('pluginKeys')).toEqual([])
+
+    const vm = wrapper.vm as unknown as {
+      activeSourceKey: string
+      openInsertNoteLink: () => void
+    }
+    expect(vm.activeSourceKey).toBe('')
+    vm.openInsertNoteLink()
+    await flushPromises()
+    const dialog = wrapper.findComponent(InsertNoteLinkDialog)
+    expect(dialog.props('modelValue')).toBe(true)
+    dialog.vm.$emit('update:modelValue', true)
+    await flushPromises()
+    dialog.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(dialog.props('modelValue')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('无草稿与新建态忽略侧栏移动重命名，激活笔记重命名同步基线', async () => {
+    const { wrapper } = await mountView()
+    const browser = wrapper.findComponent(NotesBrowser)
+    const note = at(copyMarkdownNoteFixtures(), 0)
+    const other = at(copyMarkdownNoteFixtures(), 1)
+    const vm = wrapper.vm as unknown as {
+      advanceBaseline: (patch: Record<string, unknown>) => void
+      backlinks: unknown[]
+      draftTitle: string
+      openBacklinks: (id: number | null) => void
+      renameTargetFromFocus: () => unknown
+    }
+    expect(vm.backlinks).toEqual([])
+    vm.advanceBaseline({ title: '忽略' })
+    browser.vm.$emit('note-moved', note)
+    browser.vm.$emit('note-renamed', note)
+    browser.vm.$emit('draft-title-committed', '不应该创建')
+    await flushPromises()
+    expect(mocks.create).not.toHaveBeenCalled()
+
+    const activeSpy = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(null)
+    expect(vm.renameTargetFromFocus()).toBeNull()
+    activeSpy.mockRestore()
+
+    await wrapper.get('[data-test="note-create-browser"]').trigger('click')
+    await flushPromises()
+    browser.vm.$emit('note-moved', note)
+    browser.vm.$emit('note-renamed', note)
+    await flushPromises()
+
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    browser.vm.$emit('note-moved', other)
+    browser.vm.$emit('note-renamed', other)
+    await flushPromises()
+    expect(vm.draftTitle).toBe(note.title)
+
+    browser.vm.$emit('note-renamed', { ...note, title: '侧栏改名' })
+    await flushPromises()
+    expect(vm.draftTitle).toBe('侧栏改名')
+    browser.vm.$emit('update:draft-title', '外部标题')
+    await flushPromises()
+    expect(vm.draftTitle).toBe('外部标题')
+
+    vm.openBacklinks(null)
+    await flushPromises()
+    expect(vm.backlinks).toEqual([])
+    wrapper.unmount()
+  })
+
+  it('保存校验空标题、空主键与更新空结果时直接返回', async () => {
+    const { wrapper, store } = await mountView()
+    const browser = wrapper.findComponent(NotesBrowser)
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    browser.vm.$emit('update:draft-title', '   ')
+    await dirtyEditor(wrapper, '草稿正文')
+    await wrapper.get('[data-test="note-save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.update).not.toHaveBeenCalled()
+
+    browser.vm.$emit('update:draft-title', '有效标题')
+    store.activeNoteId = null
+    await flushPromises()
+    await wrapper.get('[data-test="note-save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.update).not.toHaveBeenCalled()
+
+    store.activeNoteId = 1
+    await flushPromises()
+    const updateSpy = vi.spyOn(store, 'update').mockResolvedValueOnce(undefined)
+    await wrapper.get('[data-test="note-save"]').trigger('click')
+    await flushPromises()
+    expect(updateSpy).toHaveBeenCalledOnce()
+    expect(saveStatus(wrapper)).toContain('未保存')
+    updateSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('新建返回空结果或失败时保留草稿，插件刷新失败回滚提示', async () => {
+    const pluginMount = await mountView()
+    await pluginMount.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await openNoteMenu(pluginMount.wrapper, 1)
+    await clickDocument('note-menu-plugins-1')
+    await flushPromises()
+    mocks.get.mockRejectedValueOnce(apiError('刷新失败'))
+    await clickDocument('plugin-config-save-note')
+    expect(useSnackbarState().state.message).toContain('刷新失败')
+    pluginMount.wrapper.unmount()
+
+    const undefinedMount = await mountView()
+    await undefinedMount.wrapper.get('[data-test="note-create-browser"]').trigger('click')
+    await flushPromises()
+    const createSpy = vi.spyOn(undefinedMount.store, 'create').mockResolvedValueOnce(undefined)
+    await commitDraftTitle(undefinedMount.wrapper, '空结果标题')
+    expect(createSpy).toHaveBeenCalledOnce()
+    expect(undefinedMount.wrapper.find('[data-test="note-draft-row"]').exists()).toBe(true)
+    createSpy.mockRestore()
+    undefinedMount.wrapper.unmount()
+
+    const failedMount = await mountView()
+    await failedMount.wrapper.get('[data-test="note-create-browser"]').trigger('click')
+    await flushPromises()
+    const rejectSpy = vi
+      .spyOn(failedMount.store, 'create')
+      .mockRejectedValueOnce(new Error('创建失败'))
+    await commitDraftTitle(failedMount.wrapper, '失败标题')
+    expect(useSnackbarState().state.message).toContain('创建失败')
+    expect(failedMount.wrapper.find('[data-test="note-draft-row"]').exists()).toBe(true)
+    rejectSpy.mockRestore()
+    failedMount.wrapper.unmount()
+  })
+
+  it('删除目标为空与删除中重入被忽略，非激活删除保留草稿并处理确认弹窗取消', async () => {
+    const { wrapper } = await mountView()
+    const vm = wrapper.vm as unknown as {
+      deleteNote: () => Promise<void>
+      deleteFolder: () => Promise<void>
+    }
+    await vm.deleteNote()
+    await vm.deleteFolder()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+
+    const confirms = wrapper.findAllComponents(AppConfirmDialog)
+    await openNoteMenu(wrapper, 2)
+    await clickDocument('note-menu-delete-2')
+    await flushPromises()
+    confirms[0]?.vm.$emit('cancel')
+    await flushPromises()
+    await openNoteMenu(wrapper, 2)
+    await clickDocument('note-menu-delete-2')
+    await flushPromises()
+    confirms[0]?.vm.$emit('update:modelValue', false)
+    await flushPromises()
+
+    mocks.remove.mockResolvedValueOnce(undefined)
+    await openNoteMenu(wrapper, 2)
+    await clickDocument('note-menu-delete-2')
+    await clickDocument('note-delete-confirm')
+    await flushPromises()
+    expect(wrapper.findComponent(NoteSourceEditor).props('content')).toBe(
+      at(copyMarkdownNoteFixtures(), 0).content_md,
+    )
+    expect(useSnackbarState().state.message).toBe('笔记已删除。')
+
+    const removeRequest = deferred<undefined>()
+    mocks.remove.mockReturnValueOnce(removeRequest.promise)
+    await openNoteMenu(wrapper, 1)
+    await clickDocument('note-menu-delete-1')
+    await clickDocument('note-delete-confirm')
+    await vm.deleteNote()
+    expect(mocks.remove).toHaveBeenCalledTimes(2)
+    removeRequest.resolve(undefined)
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('文件夹删除忽略空目标与删除中重入，并覆盖非选中目标的清理分支', async () => {
+    const { wrapper, store } = await mountView()
+    const vm = wrapper.vm as unknown as { deleteFolder: () => Promise<void> }
+    await vm.deleteFolder()
+
+    const confirms = wrapper.findAllComponents(AppConfirmDialog)
+    await openFolderMenu(wrapper, 1)
+    await clickDocument('folder-menu-delete-1')
+    await flushPromises()
+    confirms[1]?.vm.$emit('cancel')
+    await flushPromises()
+    await openFolderMenu(wrapper, 1)
+    await clickDocument('folder-menu-delete-1')
+    await flushPromises()
+    confirms[1]?.vm.$emit('update:modelValue', false)
+    await flushPromises()
+
+    mocks.removeFolder.mockResolvedValueOnce(undefined)
+    await openFolderMenu(wrapper, 3)
+    await clickDocument('folder-menu-delete-3')
+    await clickDocument('folder-delete-confirm')
+    await flushPromises()
+    expect(mocks.removeFolder).toHaveBeenCalledWith(3)
+    expect(useSnackbarState().state.message).toBe('文件夹已删除，原有内容已保留。')
+
+    const removeFolderSpy = vi.spyOn(store, 'removeFolder').mockResolvedValueOnce(false)
+    await openFolderMenu(wrapper, 1)
+    await clickDocument('folder-menu-delete-1')
+    await clickDocument('folder-delete-confirm')
+    await flushPromises()
+    expect(removeFolderSpy).toHaveBeenCalledWith(1)
+    expect(store.folders.some((folder) => folder.id === 1)).toBe(true)
+    removeFolderSpy.mockRestore()
+
+    const pending = deferred<boolean>()
+    const pendingSpy = vi.spyOn(store, 'removeFolder').mockReturnValueOnce(pending.promise)
+    await openFolderMenu(wrapper, 1)
+    await clickDocument('folder-menu-delete-1')
+    await clickDocument('folder-delete-confirm')
+    await vm.deleteFolder()
+    expect(pendingSpy).toHaveBeenCalledOnce()
+    pending.resolve(false)
+    await flushPromises()
+    pendingSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('深链 anchor 与 block 数组取首项并跳过缺失预览容器，空主键与路由监听安全退降', async () => {
+    const deep = await mountView('/notes?note=1&anchor=小节&anchor=其它&block=blk&block=另外')
+    expect(deep.wrapper.findComponent(NotePreview).exists()).toBe(true)
+    deep.wrapper.unmount()
+
+    const empty = await mountView('/notes')
+    const vm = empty.wrapper.vm as unknown as { retryDetail: () => Promise<void> }
+    await vm.retryDetail()
+    await empty.router.replace({ query: { anchor: '小节' } })
+    await flushPromises()
+    empty.wrapper.unmount()
+
+    const withBlock = await mountView('/notes?note=1&block=blk')
+    await withBlock.router.replace({ query: { note: '1', block: '' } })
+    await flushPromises()
+    expect(withBlock.wrapper.findComponent(NotePreview).exists()).toBe(true)
+    withBlock.wrapper.unmount()
+  })
+
+  it('详情重试失败与保留草稿时安全跳过应用', async () => {
+    const failing = await mountView()
+    mocks.get.mockRejectedValueOnce(apiError('读取失败'))
+    await failing.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    mocks.get.mockRejectedValueOnce(apiError('再次失败'))
+    const retry = failing.wrapper
+      .findAll('button')
+      .find((button) => button.text() === '重试' && button.element.closest('.notes-editor-panel'))
+    await retry?.trigger('click')
+    await flushPromises()
+    expect(failing.wrapper.text()).toContain('再次失败')
+    failing.wrapper.unmount()
+
+    const preserved = await mountView()
+    await preserved.wrapper.get('[data-test="note-create-browser"]').trigger('click')
+    const created = {
+      ...at(copyMarkdownNoteFixtures(), 0),
+      id: 4,
+      title: '保留草稿',
+      content_md: '',
+      content_text: '',
+    }
+    mocks.create.mockResolvedValueOnce(created)
+    mocks.get.mockRejectedValueOnce(apiError('后台详情失败'))
+    await commitDraftTitle(preserved.wrapper, '保留草稿')
+    await flushPromises()
+    await dirtyEditor(preserved.wrapper, '用户继续输入')
+    mocks.get.mockResolvedValueOnce({ ...toNoteDetail(created), content_md: '服务端正文' })
+    const retryDetailButton = preserved.wrapper
+      .findAll('button')
+      .find(
+        (button) =>
+          button.text() === '重试' && button.element.closest('.notes-editor-scroll') !== null,
+      )
+    await retryDetailButton?.trigger('click')
+    await flushPromises()
+    expect(preserved.wrapper.findComponent(NoteSourceEditor).props('content')).toBe('用户继续输入')
+    preserved.wrapper.unmount()
+  })
+
+  it('详情重试成功且深链带块参数时切换到预览', async () => {
+    mocks.get.mockRejectedValueOnce(apiError('初始详情失败'))
+    const { wrapper } = await mountView('/notes?note=1&block=blk')
+    await flushPromises()
+    mocks.get.mockResolvedValueOnce(toNoteDetail(at(copyMarkdownNoteFixtures(), 0)))
+    const retry = wrapper
+      .findAll('button')
+      .find((button) => button.text() === '重试' && button.element.closest('.notes-editor-panel'))
+    await retry?.trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(NotePreview).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('预览跨用户互链携带锚点与块参数跳转共享详情', async () => {
+    const { wrapper, router } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="note-view-preview"]').trigger('click')
+    await flushPromises()
+    wrapper.findComponent(NotePreview).vm.$emit('open-shared-note', 9, '小节', 'blk')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe('notes-shared-detail')
+      expect(router.currentRoute.value.query).toMatchObject({ anchor: '小节', block: 'blk' })
+    })
+    wrapper.unmount()
+  })
+
+  it('移动端浏览面板事件转发与关闭按钮可用', async () => {
+    display.smAndDown = true
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
+    await flushPromises()
+    const mobileBrowser = wrapper.findComponent(NotesBrowser)
+    const note = at(copyMarkdownNoteFixtures(), 0)
+    const folder = at(folderFixtures, 0)
+    mobileBrowser.vm.$emit('backlinks-note', note)
+    mobileBrowser.vm.$emit('delete-folder', folder)
+    mobileBrowser.vm.$emit('delete-note', note)
+    mobileBrowser.vm.$emit('plugins-folder', folder)
+    mobileBrowser.vm.$emit('plugins-note', note)
+    mobileBrowser.vm.$emit('update:draft-title', '移动端标题')
+    await flushPromises()
+    await clickDocument('notes-browser-close')
+    expect((wrapper.vm as unknown as { browserOpen: boolean }).browserOpen).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('移动端浏览面板 v-model 关闭与插件弹窗圆角、关闭按钮、update 处理', async () => {
+    display.smAndDown = true
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
+    await flushPromises()
+    const browserDialog = wrapper
+      .findAllComponents(VDialog)
+      .find((item) => item.props('modelValue') && item.props('fullscreen'))
+    browserDialog?.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect((wrapper.vm as unknown as { browserOpen: boolean }).browserOpen).toBe(false)
+
+    const folder = at(folderFixtures, 0)
+    for (const mode of ['update', 'button'] as const) {
+      await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
+      await flushPromises()
+      wrapper.findComponent(NotesBrowser).vm.$emit('plugins-folder', folder)
+      await flushPromises()
+      await clickDocument('notes-browser-close')
+      if (mode === 'update') {
+        const dialog = wrapper.findAllComponents(VDialog).find((item) => item.props('modelValue'))
+        dialog?.vm.$emit('update:modelValue', false)
+        await flushPromises()
+      } else {
+        clickCloseInCard('文件夹插件 · 工作')
+        await flushPromises()
+      }
+    }
+
+    const note = at(copyMarkdownNoteFixtures(), 0)
+    for (const mode of ['update', 'button'] as const) {
+      await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
+      await flushPromises()
+      wrapper.findComponent(NotesBrowser).vm.$emit('plugins-note', note)
+      await flushPromises()
+      await clickDocument('notes-browser-close')
+      if (mode === 'update') {
+        const dialog = wrapper.findAllComponents(VDialog).find((item) => item.props('modelValue'))
+        dialog?.vm.$emit('update:modelValue', false)
+        await flushPromises()
+      } else {
+        clickCloseInCard('笔记插件 · 项目决策记录')
+        await flushPromises()
+      }
+    }
+    wrapper.unmount()
+  })
+
+  it('移动端反向链接与歧义弹窗卡片圆角为 0，未知候选标题回退主键', async () => {
+    display.smAndDown = true
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
+    await flushPromises()
+    wrapper
+      .findComponent(NotesBrowser)
+      .vm.$emit('backlinks-note', at(copyMarkdownNoteFixtures(), 0))
+    await flushPromises()
+    await clickDocument('notes-browser-close')
+    expect(document.body.querySelectorAll('.v-card.rounded-0').length).toBeGreaterThan(0)
+    await clickDocument('backlinks-close')
+    await flushPromises()
+
+    const vm = wrapper.vm as unknown as {
+      showAmbiguousCandidates: (title: string, candidates: number[]) => void
+    }
+    vm.showAmbiguousCandidates('歧义标题', [999])
+    await flushPromises()
+    expect(document.body.textContent).toContain('999')
+    expect(document.body.querySelectorAll('.v-card.rounded-0').length).toBeGreaterThan(0)
     wrapper.unmount()
   })
 })

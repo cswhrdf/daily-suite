@@ -95,6 +95,21 @@ describe('NotePreview', () => {
     wrapper.unmount()
   })
 
+  it('预览根挂载 aria-live 块定位播报区域且重渲染后保留同一节点', async () => {
+    const wrapper = await mountPreview('第一段')
+    const region = wrapper.get('[data-test="note-block-announce"]')
+    expect(region.attributes('aria-live')).toBe('polite')
+    expect(region.attributes('aria-atomic')).toBe('true')
+    expect(region.classes()).toContain('note-preview-announce')
+
+    await wrapper.setProps({ content: '第二段' })
+    await flushPromises()
+    const updated = wrapper.get('[data-test="note-block-announce"]')
+    expect(updated.element).toBe(region.element)
+    expect(wrapper.text()).toContain('第二段')
+    wrapper.unmount()
+  })
+
   it('按插件渲染行内、块级及未闭合公式，未启用时保留源文本', async () => {
     const source = '行内 $x^2$\n\n$$\n\\frac{a}{b}\n$$\n\n$$\n未闭合'
     const plain = await mountPreview(source)
@@ -955,5 +970,146 @@ describe('NotePreview 嵌入块与块引用', () => {
     expect(wrapper.text()).not.toContain('^blk')
     expect(wrapper.get('p').text()).toBe('段落内容')
     wrapper.unmount()
+  })
+})
+
+describe('NotePreview 边界降级', () => {
+  it('静态插件占位缺少 data-source 时按空内容降级', async () => {
+    const wrapper = await mountPreview('正文')
+    const vm = wrapper.vm as unknown as { hydrateStaticPlugins: (root: HTMLElement) => void }
+    const root = document.createElement('div')
+    root.innerHTML =
+      '<span data-type="math-inline"></span><div data-type="math-unclosed-block"></div><div data-note-html-inline></div>'
+    vm.hydrateStaticPlugins(root)
+    expect(
+      root.querySelector('[data-type="math-inline"]')?.classList.contains('note-math-inline'),
+    ).toBe(true)
+    expect(root.querySelector('[data-type="math-unclosed-block"]')?.textContent).toBe('')
+    expect(root.querySelector('[data-note-html-inline]')?.innerHTML).toBe('')
+    wrapper.unmount()
+  })
+
+  it('嵌入缺少标题与标签数据时按空标题降级各失效路径', async () => {
+    const wrapper = await mountExtras('正文')
+    const vm = wrapper.vm as unknown as {
+      hydrateEmbeds: (
+        root: HTMLElement,
+        state: { depth: number; path: Set<string>; pluginKeys: readonly string[] },
+        revision: number,
+      ) => void
+      renderRevision: number
+    }
+    const root = document.createElement('div')
+    root.innerHTML = [
+      '<figure class="note-embed" data-note-embed="true" data-embed-kind="unresolved"></figure>',
+      '<figure class="note-embed" data-note-embed="true" data-embed-kind="own" data-note-id="999"></figure>',
+      '<figure class="note-embed" data-note-embed="true" data-embed-kind="shared" data-shared-note-id="31"></figure>',
+    ].join('')
+    document.body.append(root)
+    vm.hydrateEmbeds(root, { depth: 1, path: new Set<string>(), pluginKeys: [] }, vm.renderRevision)
+    const figures = root.querySelectorAll('figure.note-embed')
+    expect(figures[0]?.getAttribute('aria-label')).toBe('嵌入笔记：')
+    expect(figures[0]?.getAttribute('data-embed-reason')).toBe('missing')
+    expect(figures[1]?.getAttribute('data-embed-state')).toBe('broken')
+    expect(figures[2]?.getAttribute('data-embed-state')).toBe('broken')
+    root.remove()
+    wrapper.unmount()
+  })
+
+  it('公开嵌入缺席数据源 404 时按空标题降级为失效态', async () => {
+    const loader = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError('not_found', 'apiErrors.notFound', '不存在', 404))
+    const wrapper = await mountExtras('正文', { loadSharedContent: loader })
+    const vm = wrapper.vm as unknown as {
+      hydrateEmbeds: (
+        root: HTMLElement,
+        state: { depth: number; path: Set<string>; pluginKeys: readonly string[] },
+        revision: number,
+      ) => void
+      renderRevision: number
+    }
+    const root = document.createElement('div')
+    root.innerHTML =
+      '<figure class="note-embed" data-note-embed="true" data-embed-kind="shared" data-shared-note-id="31"></figure>'
+    document.body.append(root)
+    vm.hydrateEmbeds(root, { depth: 1, path: new Set<string>(), pluginKeys: [] }, vm.renderRevision)
+    await flushPromises()
+    expect(root.querySelector('figure.note-embed')?.getAttribute('data-embed-state')).toBe('broken')
+    root.remove()
+    wrapper.unmount()
+  })
+
+  it('重试与展开入口缺少所属嵌入容器或上下文时安全返回', async () => {
+    const wrapper = await mountExtras('正文')
+    const preview = wrapper.get('[data-test="note-preview"]').element
+    const orphanRetry = document.createElement('button')
+    orphanRetry.dataset['embedRetry'] = 'true'
+    preview.append(orphanRetry)
+    orphanRetry.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+    const figure = document.createElement('figure')
+    figure.className = 'note-embed'
+    const unregisteredRetry = document.createElement('button')
+    unregisteredRetry.dataset['embedRetry'] = 'true'
+    figure.append(unregisteredRetry)
+    preview.append(figure)
+    unregisteredRetry.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+    const orphanToggle = document.createElement('button')
+    orphanToggle.dataset['embedToggle'] = 'true'
+    preview.append(orphanToggle)
+    orphanToggle.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    expect(figure.getAttribute('data-embed-expanded')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('内容更新后丢弃迟到的 Mermaid 失败结果', async () => {
+    let rejectRender: ((reason?: unknown) => void) | undefined
+    mermaidMocks.render.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectRender = reject
+      }),
+    )
+    const wrapper = await mountPreview('```mermaid\ngraph LR\n  A-->B\n```', [PLUGIN_KEY_MERMAID])
+    await wrapper.setProps({ content: '## 新内容' })
+    await flushPromises()
+    rejectRender?.(new Error('迟到失败'))
+    await flushPromises()
+    expect(wrapper.get('h2').text()).toBe('新内容')
+    wrapper.unmount()
+  })
+
+  it('嵌入正文中的 Mermaid 图表按外层插件配置渲染', async () => {
+    const wrapper = await mountExtras('![[目标]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [{ id: 22, title: '目标', content_md: '```mermaid\ngraph LR\n  A-->B\n```' }],
+      pluginKeys: [PLUGIN_KEY_MERMAID],
+    })
+    expect(wrapper.get('.note-embed-body .note-mermaid').attributes('data-status')).toBe('ready')
+    wrapper.unmount()
+  })
+
+  it('公开嵌入带锚点时链接用问号拼接参数', async () => {
+    const loader = vi.fn().mockResolvedValue(sharedDetail('## 小节\n\n内容'))
+    const wrapper = await mountExtras('![[@alice/公开#小节]]', {
+      sharedIndex: new Map([['alice\u0000公开', [31]]]),
+      currentUsername: 'bob',
+      loadSharedContent: loader,
+    })
+    await flushPromises()
+    expect(wrapper.get('a.note-embed-title').attributes('href')).toBe(
+      '/notes/shared/31?anchor=%E5%B0%8F%E8%8A%82',
+    )
+    wrapper.unmount()
+  })
+
+  it('预览根未挂载时触发重渲染安全返回', async () => {
+    const wrapper = await mountExtras('正文')
+    const vm = wrapper.vm as unknown as { updatePreview: () => void }
+    wrapper.unmount()
+    expect(() => {
+      vm.updatePreview()
+    }).not.toThrow()
   })
 })

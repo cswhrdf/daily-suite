@@ -1,5 +1,6 @@
 import {
   escapeHtml,
+  lineNumber,
   type MarkdownBlockRule,
   type MarkdownInlineRule,
   type MarkdownIt,
@@ -42,9 +43,9 @@ const mathInlineRule: MarkdownInlineRule = (state, silent) => {
 }
 
 const mathBlockRule: MarkdownBlockRule = (state, startLine, endLine, silent) => {
-  const lineStart = (state.bMarks[startLine] ?? 0) + (state.tShift[startLine] ?? 0)
-  const lineEnd = state.eMarks[startLine] ?? lineStart
-  if ((state.sCount[startLine] ?? 0) - state.blkIndent >= 4) {
+  const lineStart = lineNumber(state.bMarks, startLine, 0) + lineNumber(state.tShift, startLine, 0)
+  const lineEnd = lineNumber(state.eMarks, startLine, lineStart)
+  if (lineNumber(state.sCount, startLine, 0) - state.blkIndent >= 4) {
     return false
   }
 
@@ -55,8 +56,9 @@ const mathBlockRule: MarkdownBlockRule = (state, startLine, endLine, silent) => 
   if (opening === '$$') {
     let closingLine = nextLine
     while (closingLine < endLine) {
-      const closingStart = (state.bMarks[closingLine] ?? 0) + (state.tShift[closingLine] ?? 0)
-      const closingEnd = state.eMarks[closingLine] ?? closingStart
+      const closingStart =
+        lineNumber(state.bMarks, closingLine, 0) + lineNumber(state.tShift, closingLine, 0)
+      const closingEnd = lineNumber(state.eMarks, closingLine, closingStart)
       if (state.src.slice(closingStart, closingEnd).trim() === '$$') {
         break
       }

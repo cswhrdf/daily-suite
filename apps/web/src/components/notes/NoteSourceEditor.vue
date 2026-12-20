@@ -9,6 +9,7 @@ import {
   type MarkdownSelection,
 } from '@/components/notes/markdownCommands'
 import { createNoteCodeMirror, type NoteCodeMirrorView } from '@/components/notes/noteCodeMirror'
+import { requireElement } from '@/utils/dom'
 import { formatShortcut, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = withDefaults(
@@ -78,9 +79,7 @@ function runCommand(command: ToolbarCommand): void {
 }
 
 onMounted(() => {
-  if (hostElement.value === null) {
-    return
-  }
+  const parent = requireElement(hostElement.value, '.note-source-editor-host')
   editor.value = createNoteCodeMirror({
     ariaLabel: t('notes.editor.content'),
     content: props.content,
@@ -95,7 +94,7 @@ onMounted(() => {
       cursor.value = { line, col }
     },
     onSave: requestSave,
-    parent: hostElement.value,
+    parent,
   })
 })
 

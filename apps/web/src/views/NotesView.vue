@@ -133,8 +133,10 @@ const dirty = computed(() => formSnapshot() !== savedSnapshot.value)
 const breadcrumbItems = computed<string[]>(() => {
   const foldersById = new Map(store.folders.map((folder) => [folder.id, folder]))
   const chain: string[] = []
+  const seen = new Set<number>()
   let currentId = draftFolderId.value
-  while (currentId !== null) {
+  while (currentId !== null && !seen.has(currentId)) {
+    seen.add(currentId)
     const folder = foldersById.get(currentId)
     if (folder === undefined) {
       break
@@ -382,7 +384,7 @@ function scrollToRouteTarget(): void {
       return
     }
     if (block !== '') {
-      scrollToBlock(preview, block)
+      scrollToBlock(preview, block, t('notes.embed.blockLocated'))
       return
     }
     scrollToAnchor(preview, anchor)

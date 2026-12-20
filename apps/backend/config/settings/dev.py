@@ -12,9 +12,13 @@ DEBUG = env.bool("DJANGO_DEBUG", default=True)  # noqa: F405
 ENABLE_DEV_ENDPOINTS = True
 
 # 本地开发默认放行 localhost/127.0.0.1（.env 提供该变量时以 .env 为准）。
-ALLOWED_HOSTS = env.list(  # noqa: F405
-    "DJANGO_ALLOWED_HOSTS",
-    default="localhost,127.0.0.1",
+# 注意 django-environ 0.14 的 env.list 在环境变量值与 default 字符串完全相同时会原样
+# 返回该 default 字符串（未转成列表），导致 Django 报 ALLOWED_HOSTS 必须是列表；
+# 故这里不传 default，显式区分「未设置」与「已设置」两种分支。
+ALLOWED_HOSTS = (
+    env.list("DJANGO_ALLOWED_HOSTS")  # noqa: F405
+    if env.str("DJANGO_ALLOWED_HOSTS", default="")  # noqa: F405
+    else ["localhost", "127.0.0.1"]
 )
 
 # Secure Cookie 只会在 HTTPS 下由浏览器保存，本地经 http://127.0.0.1:5400 联调时

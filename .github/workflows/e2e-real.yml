@@ -1,0 +1,175 @@
+# =============================================================================
+# 真实后端 E2E（可复用工作流，由 ci.yml 调用）
+#
+# 与 frontend.yml 的 Playwright mock E2E 互补：这里起真实后端（PostgreSQL +
+# Redis + Django runserver）与指向真实后端的 Vite dev server，运行
+# `E2E_REAL_BACKEND=1` 门控的 `apps/web/e2e/notes.spec.ts` 真实增删改查冒烟。
+#
+# 约定：
+#   - 后端 settings 用 config.settings.e2e（继承 dev，仅关闭 DRF 限流，
+#     避免 7 个用例在同一分钟内各登录一次触发 login 5/min 限流）。
+#   - 后端依赖沿用 backend.yml 的 uv 锁文件安装；前端依赖沿用 frontend.yml 的
+#     pnpm --frozen-lockfile 安装。
+#   - Vite dev server 不手工启动：playwright.config.ts 的 webServer 在
+#     E2E_REAL_BACKEND=1 时自动拉起 `pnpm dev`（VITE_PORT=5401，/api 代理到
+#     127.0.0.1:8000）。
+#   - 结果写入 apps/web/allure-results，上传为 e2e-real-allure-results，
+#     由 report.yml 与前后端结果一起聚合。
+# =============================================================================
+name: Real Backend E2E
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-real:
+    name: Playwright 真实后端冒烟
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      postgres:
+        # 与开发/生产、backend.yml 一致（统一使用 PostgreSQL）。
+        image: postgres:19-alpine
+        env:
+          POSTGRES_DB: daily_suite_ci
+          POSTGRES_USER: daily_suite_ci
+          POSTGRES_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD || 'daily_suite_ci' }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U daily_suite_ci -d daily_suite_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+      redis:
+        # 登录/业务请求的 DRF 限流与缓存走 Redis（base.py 的 CACHES），
+        # 进程启动时 dev 环境的连通性自检也会探测它。
+        image: redis:8.10-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      CI: true
+      DJANGO_SETTINGS_MODULE: config.settings.e2e
+      DJANGO_SECRET_KEY: ${{ secrets.DJANGO_SECRET_KEY || 'ci-only-placeholder-secret-key-not-for-production' }}
+      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+      DJANGO_CSRF_TRUSTED_ORIGINS: "http://localhost,http://127.0.0.1"
+      # 本地 http 联调口径：Refresh Cookie 不带 Secure，否则浏览器不会保存。
+      DJANGO_AUTH_COOKIE_SECURE: "false"
+      POSTGRES_DB: daily_suite_ci
+      POSTGRES_USER: daily_suite_ci
+      POSTGRES_PASSWORD: ${{ secrets.CI_POSTGRES_PASSWORD || 'daily_suite_ci' }}
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      REDIS_URL: redis://127.0.0.1:6379/0
+      E2E_REAL_BACKEND: "1"
+      UV_LINK_MODE: copy
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup uv（启用锁文件缓存）
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          # 与 docker/backend.Dockerfile、backend.yml 中使用的 uv 版本保持一致。
+          version: "0.13.7"
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: "apps/backend/uv.lock"
+
+      - name: 安装后端依赖（锁文件校验）
+        working-directory: apps/backend
+        run: uv sync --locked --all-groups
+
+      - name: 迁移数据库并创建 E2E 测试账号
+        working-directory: apps/backend
+        # 账号与密码需与 apps/web/e2e/notes.spec.ts 的 USERNAME / PASSWORD 一致；
+        # 每个用例只创建并清理自己的数据，这里只需保证账号可登录。
+        run: |
+          uv run python manage.py migrate --noinput
+          uv run python manage.py shell -c "from django.contrib.auth import get_user_model; User = get_user_model(); user, _ = User.objects.get_or_create(username='note-e2e'); user.set_password('note-e2e-pass'); user.is_active = True; user.save()"
+
+      - name: 启动 Django dev server（后台）
+        working-directory: apps/backend
+        # --noreload：避免自动重载派生第二个进程；日志落文件供失败时上传。
+        run: |
+          set -eu
+          nohup uv run python manage.py runserver 127.0.0.1:8000 --noreload > backend-e2e.log 2>&1 < /dev/null &
+          for _ in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8000/healthz > /dev/null; then
+              echo "后端已就绪：http://127.0.0.1:8000"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "后端启动超时，日志如下：" >&2
+          cat backend-e2e.log >&2
+          exit 1
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          # 与 package.json 的 packageManager 字段保持一致（pnpm@12.21.0）。
+          version: "12.21.0"
+          run_install: false
+
+      - name: "Setup Node（package.json engines 要求 node>=26）"
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: 安装前端依赖（锁文件校验，registry 抖动时重试 2 次）
+        run: |
+          attempts=0
+          until pnpm install --frozen-lockfile --reporter=append-only; do
+            attempts=$((attempts + 1))
+            if [ "$attempts" -ge 3 ]; then
+              echo "pnpm install 连续 3 次失败，终止" >&2
+              exit 1
+            fi
+            echo "pnpm install 第 ${attempts} 次失败，10 秒后重试" >&2
+            sleep 10
+          done
+
+      - name: 安装 Playwright 浏览器（chromium，镜像加速）
+        env:
+          # 官方 CDN 在国内网络常超时，改用 npmmirror 的 playwright 镜像。
+          PLAYWRIGHT_DOWNLOAD_HOST: https://cdn.npmmirror.com/binaries/playwright
+        run: pnpm --filter @daily-suite/web exec playwright install --with-deps chromium
+
+      - name: Playwright 真实后端 E2E
+        # 只跑受 E2E_REAL_BACKEND=1 门控的真实后端冒烟；其余 mock 用例已在 frontend.yml 跑过。
+        run: pnpm --filter @daily-suite/web exec playwright test e2e/notes.spec.ts
+
+      - name: 上传 Allure 结果（真实后端 E2E）
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-real-allure-results
+          path: apps/web/allure-results
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: 上传后端日志（失败排查）
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-real-backend-log
+          path: apps/backend/backend-e2e.log
+          if-no-files-found: ignore
+          retention-days: 7

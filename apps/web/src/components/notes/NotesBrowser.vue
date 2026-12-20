@@ -248,9 +248,6 @@ watch(
       return
     }
     const chain = key.slice(key.indexOf(':') + 1)
-    if (chain === '') {
-      return
-    }
     const next = new Set(collapsedFolderIds.value)
     let changed = false
     for (const folderId of chain.split(',').map(Number)) {

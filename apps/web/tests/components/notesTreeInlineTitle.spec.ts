@@ -88,9 +88,11 @@ describe('NotesTreeInlineTitle', () => {
     expect(wrapper.emitted('cancel')).toHaveLength(1)
     expect(wrapper.emitted('commit')).toBeUndefined()
 
-    await wrapper.get('[data-test="note-title-1-cancel"]').trigger('click')
+    await wrapper.get(`[data-test="note-title-1-cancel"]`).trigger('mousedown')
+    await wrapper.get(`[data-test="note-title-1-cancel"]`).trigger('click')
     expect(wrapper.emitted('cancel')).toHaveLength(2)
 
+    await wrapper.get(`[data-test="note-title-1-confirm"]`).trigger('mousedown')
     await wrapper.get('[data-test="note-title-1-confirm"]').trigger('click')
     expect(wrapper.emitted('commit')).toEqual([['改动']])
     wrapper.unmount()
@@ -124,5 +126,19 @@ describe('NotesTreeInlineTitle', () => {
     exposed.focus()
     expect(document.activeElement).toBe(wrapper.get('input').element)
     wrapper.unmount()
+  })
+
+  it('卸载后不再响应残留的提交与取消事件', async () => {
+    const wrapper = mountTitle()
+    await nextTick()
+    const input = wrapper.get('input').element
+    const cancel = wrapper.get('[data-test="note-title-1-cancel"]').element
+    wrapper.unmount()
+
+    input.dispatchEvent(new Event('blur'))
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    cancel.dispatchEvent(new Event('click'))
+    expect(wrapper.emitted('commit')).toBeUndefined()
+    expect(wrapper.emitted('cancel')).toBeUndefined()
   })
 })

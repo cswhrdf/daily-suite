@@ -206,4 +206,17 @@ describe('NoteShareToggle', () => {
     expect(wrapper.findComponent(VSwitch).props('disabled')).toBe(false)
     wrapper.unmount()
   })
+
+  it('继承公开但文件夹名称为空字符串时回退通用继承提示', async () => {
+    const { wrapper } = await mountToggle({
+      inheritedFolderName: '',
+      inheritedPublic: true,
+      isPublic: true,
+    })
+    expect(wrapper.findComponent(VTooltip).props('text')).toBe(
+      '由所在文件夹公开。如需取消，请在文件夹上取消公开。',
+    )
+    expect(wrapper.findComponent(VSwitch).props('modelValue')).toBe(true)
+    wrapper.unmount()
+  })
 })

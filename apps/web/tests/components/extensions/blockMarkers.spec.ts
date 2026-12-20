@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import MarkdownIt from 'markdown-it'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { configureBlockMarkersMarkdown } from '@/components/notes/extensions/blockMarkers'
@@ -66,5 +67,38 @@ describe('块标记 Markdown 规则', () => {
     expect(indented.querySelector('.note-block-marker')?.getAttribute('data-note-block-id')).toBe(
       'indent',
     )
+  })
+
+  it('无 children 的内联 token 也能挂载标记，缺失 meta 时渲染为空 ID', () => {
+    const markdownIt = new MarkdownIt()
+    configureBlockMarkersMarkdown(markdownIt)
+    markdownIt.core.ruler.before('note_block_markers_emit', 'inject_meta_inline', (state) => {
+      const token = new state.Token('inline', '', 0)
+      token.meta = { blockId: 'raw' }
+      state.tokens.push(token)
+    })
+
+    const document = new DOMParser().parseFromString(markdownIt.render('正文'), 'text/html')
+    expect(document.querySelector('.note-block-marker')?.getAttribute('data-note-block-id')).toBe(
+      'raw',
+    )
+
+    const rule = markdownIt.renderer.rules['block_marker']
+    if (rule === undefined) {
+      throw new Error('缺少 block_marker 渲染规则')
+    }
+    expect(rule([], 0, markdownIt.options, {}, markdownIt.renderer)).toContain(
+      'data-note-block-id=""',
+    )
+  })
+
+  it('无块标记的围栏与缩进代码块不挂载标记', () => {
+    const fenced = render('```ts\nconst x = 1\n```')
+    expect(fenced.querySelector('.note-block-marker')).toBeNull()
+    expect(fenced.querySelector('code')?.textContent).toContain('const x = 1')
+
+    const indented = render('    plain code')
+    expect(indented.querySelector('.note-block-marker')).toBeNull()
+    expect(indented.querySelector('code')?.textContent).toContain('plain code')
   })
 })

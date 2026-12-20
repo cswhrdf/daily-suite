@@ -30,6 +30,7 @@ describe('NoteSourceEditor 生命周期边界', () => {
     const vm = wrapper.vm as unknown as {
       focus: () => void
       getMarkdown: () => string
+      getSelection: () => { from: number; to: number }
       isReady: boolean
       runCommand: (command: 'bold') => void
       setContent: (content: string) => void
@@ -51,5 +52,7 @@ describe('NoteSourceEditor 生命周期边界', () => {
     vm.runCommand('bold')
     vm.setContent('# 已卸载')
     expect(view?.applyEdit).not.toHaveBeenCalled()
+    expect(vm.getMarkdown()).toBe('# 新源文本')
+    expect(vm.getSelection()).toEqual({ from: 0, to: 0 })
   })
 })

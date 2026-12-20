@@ -283,7 +283,7 @@ describe('AppHeader', () => {
     })
     await flushPromises()
 
-    await wrapper.find('[aria-label="全局搜索"]').trigger('click')
+    await wrapper.find('[data-test="app-header-search"]').trigger('click')
     expect(wrapper.findComponent(GlobalSearchDialog).props('modelValue')).toBe(true)
     wrapper.findComponent(GlobalSearchDialog).vm.$emit('update:modelValue', false)
     await nextTick()
@@ -301,8 +301,9 @@ describe('AppHeader', () => {
       attachTo: document.body,
     })
     await flushPromises()
-    const search = wrapper.get('[aria-label="全局搜索"]')
+    const search = wrapper.get('[data-test="app-header-search"]')
     expect(search.attributes('aria-keyshortcuts')).toBe('Control+K Meta+K')
+    expect(search.attributes('aria-label')).toBe('全局搜索 Ctrl + K')
     expect(search.text()).toContain('Ctrl + K')
 
     const open = new KeyboardEvent('keydown', {
@@ -391,7 +392,8 @@ describe('AppHeader', () => {
       global: { plugins: [router] },
     })
     await flushPromises()
-    const search = wrapper.find('[aria-label="全局搜索"]')
+    const search = wrapper.find('[data-test="app-header-search"]')
+    expect(search.attributes('aria-label')).toBe('全局搜索')
     expect(search.text()).toBe('')
     expect(wrapper.findComponent(GlobalQuickAdd).exists()).toBe(false)
     wrapper.unmount()

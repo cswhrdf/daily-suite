@@ -22,7 +22,7 @@ test.describe('全局搜索', () => {
 
   test('输入至少 2 个字符后返回四类结果', async ({ page }) => {
     await page.goto('/')
-    await page.getByRole('button', { name: '全局搜索', exact: true }).click()
+    await page.locator('[data-test="app-header-search"]').click()
 
     await expect(page.getByRole('heading', { name: '搜索整个工作台' })).toBeVisible()
 
@@ -38,7 +38,7 @@ test.describe('全局搜索', () => {
 
   test('少于 2 个字符时给出提示且不发请求', async ({ page }) => {
     await page.goto('/')
-    await page.getByRole('button', { name: '全局搜索', exact: true }).click()
+    await page.locator('[data-test="app-header-search"]').click()
 
     await page.locator('[data-test="global-search-input"] input').fill('便')
 

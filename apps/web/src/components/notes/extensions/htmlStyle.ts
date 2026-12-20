@@ -4,6 +4,7 @@ import './htmlStyle.css'
 
 import {
   escapeHtml,
+  lineNumber,
   type MarkdownBlockRule,
   type MarkdownInlineRule,
   type MarkdownIt,
@@ -60,10 +61,10 @@ const htmlSpanRule: MarkdownInlineRule = (state, silent) => {
 }
 
 const htmlBlockRule: MarkdownBlockRule = (state, startLine, endLine, silent) => {
-  const lineStart = (state.bMarks[startLine] ?? 0) + (state.tShift[startLine] ?? 0)
+  const lineStart = lineNumber(state.bMarks, startLine, 0) + lineNumber(state.tShift, startLine, 0)
   if (
     !state.md.options.html ||
-    (state.sCount[startLine] ?? 0) - state.blkIndent >= 4 ||
+    lineNumber(state.sCount, startLine, 0) - state.blkIndent >= 4 ||
     state.src[lineStart] !== '<'
   ) {
     return false

@@ -150,4 +150,29 @@ describe('usePreviewNavigation', () => {
     vi.advanceTimersByTime(1800)
     expect(paragraph.classList.contains('note-block-highlight')).toBe(false)
   })
+
+  it('传入播报文案时写入 aria-live 区域，缺少区域或未传文案时静默跳过', () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
+    const { navigation } = mountNavigation()
+    const preview = link('正文', 'blk')
+    const paragraph = preview.querySelector('p') as HTMLElement
+    Object.defineProperty(paragraph, 'scrollIntoView', { value: vi.fn() })
+
+    expect(navigation.scrollToBlock(preview, 'blk', '已定位到块')).toBe(true)
+    expect(preview.querySelector('[data-test="note-block-announce"]')).toBeNull()
+
+    const region = document.createElement('span')
+    region.dataset['test'] = 'note-block-announce'
+    preview.append(region)
+    expect(navigation.scrollToBlock(preview, 'blk', '已定位到块')).toBe(true)
+    expect(region.textContent).toBe('已定位到块')
+
+    region.textContent = '旧内容'
+    expect(navigation.scrollToBlock(preview, 'missing', '已定位到块')).toBe(false)
+    expect(region.textContent).toBe('旧内容')
+
+    expect(navigation.scrollToBlock(preview, 'blk')).toBe(true)
+    expect(region.textContent).toBe('旧内容')
+  })
 })

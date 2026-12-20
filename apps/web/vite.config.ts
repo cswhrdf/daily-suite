@@ -45,6 +45,11 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
       },
     },
+    watch: {
+      // 覆盖率 / 测试产物位于 Vite 根内，allure-results 可累积十余万文件；
+      // 不监听这些目录，避免开发与 e2e 期间持续扫描、重建导致的明显卡顿。
+      ignored: ['**/allure-results/**', '**/test-results/**', '**/coverage/**'],
+    },
   },
   test: {
     environment: 'happy-dom',
@@ -66,7 +71,16 @@ export default defineConfig(({ mode }) => ({
       // CI 用它判断覆盖率门禁并作为附件写入 Allure 结果。
       reporter: ['text', 'lcov', 'json-summary'],
       include: ['src/**/*.{ts,vue}'],
-      exclude: ['src/api/schema.d.ts', 'src/main.ts'],
+      exclude: [
+        'src/api/schema.d.ts',
+        'src/main.ts',
+        // 纯类型声明文件没有可执行代码，不应纳入覆盖率统计。
+        'src/shims-vue.d.ts',
+        'src/vite-env.d.ts',
+        'src/types/calendar.ts',
+        'src/types/chipSelect.ts',
+        'src/types/todo.ts',
+      ],
       thresholds: {
         statements: 100,
         branches: 100,

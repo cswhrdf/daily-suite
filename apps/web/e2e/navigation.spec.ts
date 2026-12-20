@@ -34,7 +34,7 @@ test.describe('主导航', () => {
 
       await drawer.getByRole('link', { name: '日历' }).click()
       await expect(page).toHaveURL(/\/calendar/)
-      await expect(page.getByRole('heading', { name: '日历 · 时间全景视图' })).toBeVisible()
+      await expect(page.getByRole('region', { name: '日历工具栏' })).toBeVisible()
 
       await drawer.getByRole('link', { name: '首页' }).click()
       await expect(page).toHaveURL(/\/$/)

@@ -234,6 +234,7 @@ describe('应用路由 meta', () => {
     const layout = router.options.routes.find((route) => route.path === '/')
     const lazyRoutes = [
       'todos',
+      'notes',
       'calendar',
       'plugin-settings',
       'notes-graph',
@@ -247,7 +248,7 @@ describe('应用路由 meta', () => {
 
     const modules = await Promise.all(lazyRoutes.map((load) => load()))
 
-    expect(modules).toHaveLength(6)
+    expect(modules).toHaveLength(7)
     for (const module of modules) {
       expect(module.default).toBeTypeOf('object')
     }

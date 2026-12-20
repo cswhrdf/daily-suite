@@ -712,6 +712,7 @@ const zhCN = {
       tooDeep: '嵌入层级过深，已降级为链接',
       expand: '展开全文',
       collapse: '收起',
+      blockLocated: '已定位到块',
     },
     feedback: {
       created: '笔记已创建。',

@@ -1,9 +1,9 @@
 # =============================================================================
 # Allure 3 聚合报告（可复用工作流，由 ci.yml 调用）
 #
-# 前后端各自把 `allure-results` 传成 artifact（名字固定为
-# backend-allure-results / frontend-allure-results），本工作流在同一次 CI run 内
-# 把两份结果下载、合并到同一目录，再用 Allure 3 命令行
+# 前后端与真实后端 E2E 各自把 `allure-results` 传成 artifact（名字固定为
+# backend-allure-results / frontend-allure-results / e2e-real-allure-results），
+# 本工作流在同一次 CI run 内把三份结果下载、合并到同一目录，再用 Allure 3 命令行
 # （npm 包名 `allure`，bin 名 `allure`，纯 Node 运行时，无需 Java）
 # 生成单一 HTML 报告并上传。
 #
@@ -57,6 +57,13 @@ jobs:
           name: frontend-allure-results
           path: raw/frontend
 
+      - name: 下载真实后端 E2E allure-results（同一 run 内）
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: e2e-real-allure-results
+          path: raw/e2e-real
+
       - name: 取回历史 trend（main 分支最近一次 ci.yml）
         # 首次运行没有该 artifact，必须能跳过（连续失败期也不冻结基线：只看是否运行完，不看成败）。
         # 实测 Allure 3 的 historyPath 是一个**单文件**（仓库根名为 history 的 JSONL），
@@ -76,7 +83,7 @@ jobs:
         run: |
           set -eu
           mkdir -p merged
-          for dir in raw/backend raw/frontend; do
+          for dir in raw/backend raw/frontend raw/e2e-real; do
             if [ -d "$dir" ]; then
               cp -R "$dir"/. merged/
               echo "已合并 $dir"

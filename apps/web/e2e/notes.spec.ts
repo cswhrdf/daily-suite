@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import { epic, feature, label, layer, severity } from 'allure-js-commons'
 
-import { DESKTOP_VIEWPORT } from './support'
+import { DESKTOP_VIEWPORT, mockUnauthenticated } from './support'
 
 const USERNAME = 'note-e2e'
 const PASSWORD = 'note-e2e-pass'
@@ -20,6 +20,9 @@ const NOTES_TREE_ROOT = '[data-test="notes-tree-root"]'
 
 /** 通过真实登录接口建立会话，并等待路由守卫回到首页。 */
 async function login(page: Page): Promise<void> {
+  // mock 下 Prism 的 refresh 恒返回 200，会让 /login 被守卫重定向回首页；
+  // 先改为 401 停到登录页，再用真实登录接口建立内存 Token。
+  await mockUnauthenticated(page)
   await page.goto('/login')
   await expect(page).toHaveURL(/\/login$/)
 
@@ -36,6 +39,9 @@ async function login(page: Page): Promise<void> {
 
   await expect(page).toHaveURL(/\/$/)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  // 登录后 Token 只在内存中；后续整页导航需恢复 refresh 的 200 mock，
+  // 否则守卫会重新探测会话并被 401 重定向回登录页。
+  await page.unroute('**/api/auth/refresh/')
 }
 
 /** 登录后进入笔记页，避免仅凭内存中的 Token 判断会话可用。 */
@@ -328,7 +334,12 @@ test.beforeEach(async ({ browserName }) => {
  * 二期笔记真实后端冒烟。
  *
  * 本文件不拦截认证或笔记接口；各场景独立登录，并在末尾删除自己创建的数据。
+ * 默认的 `pnpm run e2e` 会拉起 Prism 静态 mock，无法支持真实增删改查，因此这里
+ * 默认跳过；需在连接真实后端的 dev server 上运行时显式设置 `E2E_REAL_BACKEND=1`。
  */
+const REAL_BACKEND = process.env['E2E_REAL_BACKEND'] === '1'
+test.skip(!REAL_BACKEND, '笔记真实后端冒烟需要设置 E2E_REAL_BACKEND=1')
+
 test.describe('笔记', () => {
   test.use({ viewport: DESKTOP_VIEWPORT })
 

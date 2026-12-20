@@ -87,6 +87,7 @@ describe('从 Markdown 提取块 ID', () => {
     expect(extractBlockIds('```\ncode ^inline-code\n```')).toEqual(['inline-code'])
     expect(extractBlockIds('~~~\nconst x = 1\n^tilde\n~~~')).toEqual(['tilde'])
     expect(extractBlockIds('```\n^unclosed')).toEqual(['unclosed'])
+    expect(extractBlockIds('```\nno marker here')).toEqual([])
     expect(extractBlockIds('~~~\n^t\n```\n~~~')).toEqual([])
     expect(extractBlockIds('````\ncode\n```\n^short')).toEqual(['short'])
     expect(extractBlockIds('普通文本')).toEqual([])
@@ -114,6 +115,8 @@ describe('从 Markdown 提取块 ID', () => {
       { id: 'long', text: longLine.replace(/\s+/g, ' ').slice(0, 60) },
     ])
     expect(extractBlockEntries('```\n^only')).toEqual([{ id: 'only', text: '' }])
+    expect(extractBlockIds('```\nconst x = 1\n```')).toEqual([])
+    expect(extractBlockContents('```\n^only\n```')).toEqual([{ id: 'only', content: '```\n```' }])
   })
 
   it('提取块的原始 Markdown 片段，供按块嵌入使用', () => {
@@ -191,5 +194,8 @@ describe('预览块定位', () => {
     const loose = document.createElement('span')
     root.append(loose)
     expect(resolveBlockContainer(loose)).toBe(root)
+
+    const detached = document.createElement('span')
+    expect(resolveBlockContainer(detached)).toBe(detached)
   })
 })

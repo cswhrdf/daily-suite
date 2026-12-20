@@ -61,14 +61,17 @@ export function stripTrailingBlockMarker(
   options: { allowEmptyPrefix: boolean },
 ): { id: string; text: string } | null {
   const lines = text.split('\n')
-  let lastIndex = lines.length - 1
-  while (lastIndex >= 0 && (lines[lastIndex] ?? '') === '') {
-    lastIndex -= 1
+  let lastIndex = -1
+  let line = ''
+  for (const [index, candidate] of lines.entries()) {
+    if (candidate !== '') {
+      lastIndex = index
+      line = candidate
+    }
   }
   if (lastIndex < 0) {
     return null
   }
-  const line = lines[lastIndex] ?? ''
   const marker = trailingBlockMarker(line)
   if (marker === null) {
     return null
@@ -101,8 +104,8 @@ export function extractBlockEntries(content: string): BlockEntry[] {
     if (fenceChar === '') {
       const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line)
       if (fenceMatch !== null) {
-        const fence = fenceMatch[1] ?? ''
-        fenceChar = fence[0] ?? ''
+        const fence = fenceMatch[0].trimStart()
+        fenceChar = fence.charAt(0)
         fenceLength = fence.length
         codeLines = []
         continue
@@ -116,11 +119,7 @@ export function extractBlockEntries(content: string): BlockEntry[] {
     }
     const closeMatch = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
     const closeFence = closeMatch?.[1] ?? ''
-    if (
-      closeFence !== '' &&
-      (closeFence[0] ?? '') === fenceChar &&
-      closeFence.length >= fenceLength
-    ) {
+    if (closeFence !== '' && closeFence.startsWith(fenceChar) && closeFence.length >= fenceLength) {
       const stripped = stripTrailingBlockMarker(codeLines.join('\n'), { allowEmptyPrefix: true })
       if (stripped !== null) {
         entries.push({ id: stripped.id, text: blockSnippet(stripped.text) })
@@ -176,10 +175,9 @@ function rawFenceBlock(
   bodyText: string,
 ): string {
   const rawLines = lines.slice(start, end)
-  const opening = rawLines[0] ?? ''
-  const lastIndex = rawLines.length - 1
-  const lastLine = rawLines[lastIndex] ?? ''
-  const hasClosing = lastIndex > 0 && /^\s*(`{3,}|~{3,})\s*$/.test(lastLine)
+  const opening = rawLines.slice(0, 1).join('')
+  const lastLine = rawLines.slice(-1).join('')
+  const hasClosing = rawLines.length > 1 && /^\s*(`{3,}|~{3,})\s*$/.test(lastLine)
   const body = bodyText === '' ? [] : bodyText.split('\n')
   return [opening, ...body, ...(hasClosing ? [lastLine] : [])].join('\n')
 }
@@ -197,7 +195,7 @@ export function extractBlockContents(content: string): BlockContentEntry[] {
   let rowMap: [number, number] | null = null
   for (const token of tokens) {
     if (token.type === 'tr_open') {
-      rowMap = token.map === null ? null : [token.map[0], token.map[1]]
+      rowMap = token.map
       continue
     }
     if (token.type === 'tr_close') {
@@ -229,10 +227,11 @@ export function extractBlockContents(content: string): BlockContentEntry[] {
 /** 提取唯一指定块 ID 的原始 Markdown；缺失或重复时返回 `null`。 */
 export function extractBlockContent(content: string, blockId: string): string | null {
   const matches = extractBlockContents(content).filter((block) => block.id === blockId)
-  if (matches.length !== 1) {
+  const match = matches.at(0)
+  if (match === undefined || matches.length !== 1) {
     return null
   }
-  return matches[0]?.content ?? null
+  return match.content
 }
 
 /** 统计指定块 ID 在正文中出现的次数，用于判断缺失与重复。 */

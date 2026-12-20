@@ -55,4 +55,50 @@ describe('HTML 样式 Markdown 规则', () => {
     expect(html).toBe('<p>&lt;div class=&quot;note-warning&quot;&gt;纯文本&lt;/div&gt;</p>\n')
     expect(html).not.toContain('data-note-html-block')
   })
+
+  it('无白名单 class 的节点移除 class，未闭合 span 与普通标签走默认转义', () => {
+    expect(sanitizeNoteHtml('<div class="evil other">无白名单</div>')).toBe('<div>无白名单</div>')
+
+    const parser = createMarkdownParser(configureHtmlMarkdown)
+    expect(parser.render('<span>未闭合')).toContain('&lt;span&gt;')
+    expect(parser.render('<b>加粗</b>')).toContain('&lt;b&gt;加粗&lt;/b&gt;')
+  })
+
+  it('静默探测、缩进边界与默认 html 规则均被覆盖', () => {
+    const parser = createMarkdownParser(configureHtmlMarkdown)
+
+    const linked = parser.render('[<span class="note-info">说明</span>](https://example.com)')
+    expect(linked).toContain('data-note-html-inline')
+    expect(linked).toContain('href="https://example.com"')
+
+    const afterParagraph = parser.render('前文\n<div class="note-info">块</div>')
+    expect(afterParagraph).toContain('<p>前文</p>')
+    expect(afterParagraph).toContain('data-note-html-block')
+
+    expect(parser.render('前文\n    <div>缩进</div>')).not.toContain('data-note-html-block')
+    expect(parser.render('<p>普通块标签</p>')).toContain('data-note-html-block')
+    expect(parser.render('<pre>保留文本</pre>')).toContain('data-note-html-block')
+    expect(parser.render('<script>bad()</script>')).not.toContain('data-note-html-block')
+
+    const inlineKey = 'note_html_inline'
+    const blockKey = 'note_html_block'
+    const defaultInlineKey = 'html_inline'
+    const defaultBlockKey = 'html_block'
+    const inlineRule = parser.renderer.rules[inlineKey]
+    const blockRule = parser.renderer.rules[blockKey]
+    const defaultInlineRule = parser.renderer.rules[defaultInlineKey]
+    const defaultBlockRule = parser.renderer.rules[defaultBlockKey]
+    if (
+      inlineRule === undefined ||
+      blockRule === undefined ||
+      defaultInlineRule === undefined ||
+      defaultBlockRule === undefined
+    ) {
+      throw new Error('缺少 HTML 渲染规则')
+    }
+    expect(inlineRule([], 0, parser.options, {}, parser.renderer)).toBe('')
+    expect(blockRule([], 0, parser.options, {}, parser.renderer)).toBe('')
+    expect(defaultInlineRule([], 0, parser.options, {}, parser.renderer)).toBe('')
+    expect(defaultBlockRule([], 0, parser.options, {}, parser.renderer)).toBe('')
+  })
 })

@@ -5,7 +5,8 @@
 #   changes  → 按变更路径判断本次涉及前端 / 后端（不再用 workflow 级 path 过滤）
 #   backend  → 调用 .github/workflows/backend.yml（可复用工作流）
 #   frontend → 调用 .github/workflows/frontend.yml（可复用工作流）
-#   report   → 调用 .github/workflows/report.yml，合并前后端结果生成 Allure 报告
+#   e2e_real → 调用 .github/workflows/e2e-real.yml，起真实后端跑笔记真实后端冒烟
+#   report   → 调用 .github/workflows/report.yml，合并前后端与真实后端 E2E 结果生成 Allure 报告
 #   comment-summary → 只在 PR 上写「一条」以「## CI 摘要」为标题的评论
 #
 # 约定：
@@ -46,6 +47,7 @@ jobs:
     outputs:
       backend: ${{ steps.decide.outputs.backend }}
       frontend: ${{ steps.decide.outputs.frontend }}
+      e2e_real: ${{ steps.decide.outputs.e2e_real }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -71,6 +73,14 @@ jobs:
               - 'package.json'
               - '.github/workflows/frontend.yml'
               - '.github/workflows/ci.yml'
+            e2e_real:
+              - 'apps/backend/**'
+              - 'apps/web/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'package.json'
+              - '.github/workflows/e2e-real.yml'
+              - '.github/workflows/ci.yml'
 
       # 统一出口：dispatch 视为全量，其余事件原样透传路径过滤结果。
       - name: 汇总决策结果
@@ -80,9 +90,11 @@ jobs:
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "backend=true" >> "$GITHUB_OUTPUT"
             echo "frontend=true" >> "$GITHUB_OUTPUT"
+            echo "e2e_real=true" >> "$GITHUB_OUTPUT"
           else
             echo "backend=${{ steps.filter.outputs.backend }}" >> "$GITHUB_OUTPUT"
             echo "frontend=${{ steps.filter.outputs.frontend }}" >> "$GITHUB_OUTPUT"
+            echo "e2e_real=${{ steps.filter.outputs.e2e_real }}" >> "$GITHUB_OUTPUT"
           fi
 
   backend:
@@ -101,14 +113,21 @@ jobs:
     uses: ./.github/workflows/frontend.yml
     secrets: inherit
 
+  e2e_real:
+    name: 真实后端 E2E
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.e2e_real == 'true' }}
+    uses: ./.github/workflows/e2e-real.yml
+    secrets: inherit
+
   # ---------------------------------------------------------------------------
   # 只有确实跑过任一部分才汇总：success / failure 都算（失败结果也要进报告），
-  # skipped 表示该部分本次不涉及。两个都 skipped 时整个 report 跳过。
+  # skipped 表示该部分本次不涉及。三个都 skipped 时整个 report 跳过。
   # ---------------------------------------------------------------------------
   report:
     name: Allure 汇总
-    needs: [backend, frontend]
-    if: ${{ always() && (needs.backend.result == 'success' || needs.backend.result == 'failure' || needs.frontend.result == 'success' || needs.frontend.result == 'failure') }}
+    needs: [backend, frontend, e2e_real]
+    if: ${{ always() && (needs.backend.result == 'success' || needs.backend.result == 'failure' || needs.frontend.result == 'success' || needs.frontend.result == 'failure' || needs.e2e_real.result == 'success' || needs.e2e_real.result == 'failure') }}
     uses: ./.github/workflows/report.yml
     secrets: inherit
 
@@ -118,9 +137,9 @@ jobs:
   # ---------------------------------------------------------------------------
   comment-summary:
     name: 写 PR 摘要评论
-    needs: [backend, frontend, report]
-    # 只在确有测试跑过时评论：前后端都 skipped（如纯文档改动）时不再发噪音评论。
-    if: ${{ always() && github.event_name == 'pull_request' && (needs.backend.result == 'success' || needs.backend.result == 'failure' || needs.frontend.result == 'success' || needs.frontend.result == 'failure') }}
+    needs: [backend, frontend, e2e_real, report]
+    # 只在确有测试跑过时评论：全部 skipped（如纯文档改动）时不再发噪音评论。
+    if: ${{ always() && github.event_name == 'pull_request' && (needs.backend.result == 'success' || needs.backend.result == 'failure' || needs.frontend.result == 'success' || needs.frontend.result == 'failure' || needs.e2e_real.result == 'success' || needs.e2e_real.result == 'failure') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -153,6 +172,7 @@ jobs:
           fi
           BACKEND_STATUS=$(map_status "${{ needs.backend.result }}")
           FRONTEND_STATUS=$(map_status "${{ needs.frontend.result }}")
+          E2E_REAL_STATUS=$(map_status "${{ needs.e2e_real.result }}")
           REPORT_STATUS=$(map_status "${{ needs.report.result }}")
           # 用 heredoc 组装正文，再用 sed 去掉 YAML 缩进带来的左侧空格，
           # 否则首行会被 Markdown 当成缩进代码块而不是标题。
@@ -160,6 +180,7 @@ jobs:
           ## CI 摘要
           - 后端：$BACKEND_STATUS
           - 前端：$FRONTEND_STATUS
+          - 真实后端 E2E：$E2E_REAL_STATUS
           - Allure 报告：$REPORT_STATUS
           $DOWNLOAD_LINE
           > 由 CI 统一入口自动生成 · [查看运行](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})

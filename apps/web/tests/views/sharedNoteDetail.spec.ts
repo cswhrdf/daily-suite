@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
+import { list as listFolders } from '@/api/folders'
 import type { Note, SharedNoteDetail } from '@/api/notes'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import { useAuthStore } from '@/stores/auth'
@@ -26,17 +27,25 @@ vi.mock('vuetify', async (importOriginal) => {
 })
 
 const navigation = vi.hoisted(
-  (): { push: ReturnType<typeof vi.fn>; noteId: string; query: Record<string, string> } => ({
+  (): {
+    push: ReturnType<typeof vi.fn>
+    noteId: string
+    query: Record<string, string | string[]>
+    routeQuery: Record<string, string | string[]>
+  } => ({
     push: vi.fn(),
     noteId: '11',
     query: {},
+    routeQuery: {},
   }),
 )
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>()
+  const { reactive } = await import('vue')
+  navigation.routeQuery = reactive(navigation.query)
   return {
     ...actual,
-    useRoute: () => ({ params: { id: navigation.noteId }, query: navigation.query }),
+    useRoute: () => ({ params: { id: navigation.noteId }, query: navigation.routeQuery }),
     useRouter: () => ({ push: navigation.push }),
   }
 })
@@ -109,6 +118,11 @@ async function mountView(meId: number | null = 1): Promise<Mounted> {
   setActivePinia(pinia)
   const auth = useAuthStore()
   auth.me = meId === null ? null : { id: meId, username: meId === 1 ? 'alice' : 'bob' }
+  // 路由查询对象在挂载前从当前测试意图同步到响应式对象，供 watcher 监听。
+  for (const key of Object.keys(navigation.routeQuery)) {
+    Reflect.deleteProperty(navigation.routeQuery, key)
+  }
+  Object.assign(navigation.routeQuery, navigation.query)
   const wrapper = mount(SharedNoteDetailView, {
     attachTo: document.body,
     global: {
@@ -296,7 +310,9 @@ describe('SharedNoteDetailView', () => {
     marker.className = 'note-block-marker'
     marker.dataset['noteBlockId'] = 'blk'
     paragraph.append(marker)
-    root.append(paragraph)
+    const announce = document.createElement('span')
+    announce.dataset['test'] = 'note-block-announce'
+    root.append(paragraph, announce)
     document.body.append(root)
     const scrollIntoView = vi.fn()
     Object.defineProperty(paragraph, 'scrollIntoView', { value: scrollIntoView })
@@ -306,6 +322,7 @@ describe('SharedNoteDetailView', () => {
     await vi.waitFor(() => {
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
       expect(paragraph.classList.contains('note-block-highlight')).toBe(true)
+      expect(announce.textContent).toBe('已定位到块')
     })
 
     const preview = wrapper.findComponent(NotePreviewStub)
@@ -335,6 +352,15 @@ describe('SharedNoteDetailView', () => {
     wrapper.unmount()
   })
 
+  it('自己的文件夹路径索引加载失败时不影响只读详情展示', async () => {
+    mocks.getShared.mockResolvedValueOnce(sharedDetail)
+    vi.mocked(listFolders).mockRejectedValueOnce(apiError('network', '文件夹加载失败'))
+    const { wrapper } = await mountView(1)
+    await flushPromises()
+    expect(wrapper.get('[data-test="shared-detail-title"]').text()).toBe('共享详情')
+    wrapper.unmount()
+  })
+
   it('其他加载失败展示错误态，重试成功后渲染详情', async () => {
     mocks.getShared.mockRejectedValueOnce(apiError('network', '详情失败'))
     const { wrapper } = await mountView()
@@ -345,6 +371,55 @@ describe('SharedNoteDetailView', () => {
     await wrapper.get('[data-test="shared-detail-error"] .v-btn').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-test="shared-detail-title"]').text()).toBe('共享详情')
+    wrapper.unmount()
+  })
+
+  it('查询参数为数组时取首项，预览容器缺失时安全跳过滚动', async () => {
+    navigation.query = { anchor: ['缺失锚点'], block: ['缺失块'] }
+    mocks.getShared.mockResolvedValueOnce(sharedDetail)
+    const { wrapper } = await mountView(1)
+    await flushPromises()
+    await flushPromises()
+    expect(wrapper.get('[data-test="shared-detail-title"]').text()).toBe('共享详情')
+    expect(wrapper.find('[data-test="note-preview"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('同一页面内锚点与块查询变化时重新滚动定位', async () => {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)
+    mocks.getShared.mockResolvedValueOnce(sharedDetail)
+    const root = document.createElement('div')
+    root.dataset['test'] = 'note-preview'
+    const heading = document.createElement('h2')
+    heading.textContent = '小节'
+    const paragraph = document.createElement('p')
+    paragraph.textContent = '目标段落'
+    const marker = document.createElement('span')
+    marker.className = 'note-block-marker'
+    marker.dataset['noteBlockId'] = 'blk'
+    paragraph.append(marker)
+    const announce = document.createElement('span')
+    announce.dataset['test'] = 'note-block-announce'
+    root.append(heading, paragraph, announce)
+    document.body.append(root)
+    const headingScroll = vi.fn()
+    const blockScroll = vi.fn()
+    Object.defineProperty(heading, 'scrollIntoView', { value: headingScroll })
+    Object.defineProperty(paragraph, 'scrollIntoView', { value: blockScroll })
+
+    const { wrapper } = await mountView(1)
+    await flushPromises()
+    expect(headingScroll).not.toHaveBeenCalled()
+
+    navigation.routeQuery['anchor'] = '小节'
+    await flushPromises()
+    expect(headingScroll).toHaveBeenCalledWith({ block: 'start' })
+
+    navigation.routeQuery['block'] = 'blk'
+    await vi.waitFor(() => {
+      expect(blockScroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+      expect(paragraph.classList.contains('note-block-highlight')).toBe(true)
+    })
     wrapper.unmount()
   })
 })

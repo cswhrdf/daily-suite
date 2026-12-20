@@ -73,7 +73,7 @@ function scrollToRouteTarget(): void {
       return
     }
     if (block !== '') {
-      scrollToBlock(preview, block)
+      scrollToBlock(preview, block, t('notes.embed.blockLocated'))
       return
     }
     scrollToAnchor(preview, anchor)

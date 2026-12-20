@@ -215,8 +215,8 @@ function scanHeadingLines(content: string): HeadingLine[] {
     if (fenceChar === '') {
       const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line)
       if (fenceMatch !== null) {
-        const fence = fenceMatch[1] ?? ''
-        fenceChar = fence[0] ?? ''
+        const fence = fenceMatch[0].trimStart()
+        fenceChar = fence.charAt(0)
         fenceLength = fence.length
         continue
       }
@@ -224,19 +224,24 @@ function scanHeadingLines(content: string): HeadingLine[] {
       if (headingMatch === null) {
         continue
       }
-      const text = (headingMatch[2] ?? '').trim()
+      const raw = headingMatch[0]
+      let level = 0
+      while (raw.charAt(level) === '#') {
+        level += 1
+      }
+      const text = raw
+        .slice(level)
+        .replace(/^[ \t]+/, '')
+        .replace(/[ \t]*#*[ \t]*$/, '')
+        .trim()
       if (text !== '') {
-        headings.push({ level: (headingMatch[1] ?? '#').length, text, index })
+        headings.push({ level, text, index })
       }
       continue
     }
     const closeMatch = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
     const closeFence = closeMatch?.[1] ?? ''
-    if (
-      closeFence !== '' &&
-      (closeFence[0] ?? '') === fenceChar &&
-      closeFence.length >= fenceLength
-    ) {
+    if (closeFence !== '' && closeFence.startsWith(fenceChar) && closeFence.length >= fenceLength) {
       fenceChar = ''
       fenceLength = 0
     }

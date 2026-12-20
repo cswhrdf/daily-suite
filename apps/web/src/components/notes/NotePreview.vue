@@ -112,6 +112,12 @@ interface EmbedTargetInfo {
 
 const { t } = useI18n()
 const previewElement = ref<HTMLElement | null>(null)
+// 预览根在每次渲染时会被 innerHTML 重写，故在 setup 期创建并重复挂载同一个 live region 节点。
+const announceRegion = document.createElement('span')
+announceRegion.className = 'note-preview-announce'
+announceRegion.dataset['test'] = 'note-block-announce'
+announceRegion.setAttribute('aria-live', 'polite')
+announceRegion.setAttribute('aria-atomic', 'true')
 const embedContexts = new WeakMap<HTMLElement, EmbedRenderContext>()
 let renderRevision = 0
 
@@ -709,6 +715,7 @@ function updatePreview(): void {
   for (const target of mermaidTargets) {
     void renderMermaid(target, revision)
   }
+  root.append(announceRegion)
 }
 
 watch(
@@ -854,11 +861,29 @@ onBeforeUnmount(() => {
 }
 
 .note-preview :deep(.note-block-highlight) {
-  background: rgb(var(--v-theme-primary), 0.12);
+  background: rgb(var(--v-theme-primary), 0.06);
   border-radius: var(--v-style-radius-md);
   box-shadow: inset 2px 0 0 0 rgb(var(--v-theme-secondary));
   scroll-margin-block: var(--v-style-spacing-6);
-  transition: background-color 600ms ease-out;
+  animation: note-block-highlight-fade 2400ms ease-out both;
+}
+
+@keyframes note-block-highlight-fade {
+  0% {
+    background-color: rgb(var(--v-theme-primary), 0);
+  }
+
+  8.33% {
+    background-color: rgb(var(--v-theme-primary), 0.2);
+  }
+
+  75% {
+    background-color: rgb(var(--v-theme-primary), 0.2);
+  }
+
+  100% {
+    background-color: rgb(var(--v-theme-primary), 0.06);
+  }
 }
 
 .note-preview :deep(.note-block-highlight:focus) {
@@ -897,10 +922,17 @@ onBeforeUnmount(() => {
 .note-preview :deep(figure.note-embed[data-embed-state='error']),
 .note-preview :deep(figure.note-embed[data-embed-state='cycle']),
 .note-preview :deep(figure.note-embed[data-embed-state='too-deep']) {
-  padding: var(--v-style-spacing-3);
+  padding: 10px 12px;
   background: transparent;
   border: var(--v-style-border-dashed);
   border-radius: var(--v-style-radius-lg);
+}
+
+.note-preview :deep(figure.note-embed figure.note-embed[data-embed-state='broken']),
+.note-preview :deep(figure.note-embed figure.note-embed[data-embed-state='error']),
+.note-preview :deep(figure.note-embed figure.note-embed[data-embed-state='cycle']),
+.note-preview :deep(figure.note-embed figure.note-embed[data-embed-state='too-deep']) {
+  border-radius: var(--v-style-radius-md);
 }
 
 .note-preview :deep(.note-embed-header) {
@@ -936,6 +968,12 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.note-preview :deep(figure.note-embed[data-embed-depth='2'] .note-embed-title),
+.note-preview :deep(figure.note-embed[data-embed-depth='3'] .note-embed-title) {
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .note-preview :deep(a.note-embed-title) {
   text-decoration: none;
   border-bottom: none;
@@ -959,6 +997,16 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
   font-size: 0.9375rem;
   line-height: 1.65;
+}
+
+.note-preview :deep(figure.note-embed[data-embed-depth='2'] > .note-embed-body) {
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.note-preview :deep(figure.note-embed[data-embed-depth='3'] > .note-embed-body) {
+  font-size: 0.875rem;
+  line-height: 1.55;
 }
 
 .note-preview :deep(.note-embed-body > :first-child) {
@@ -1003,6 +1051,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
+/* depth 2/3 仅按 max-height 截断，不提供展开按钮与渐变遮罩。 */
 .note-preview
   :deep(figure.note-embed[data-embed-depth='2'][data-embed-state='ready'] .note-embed-body) {
   max-height: 240px;
@@ -1122,6 +1171,15 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.note-preview :deep(.note-preview-announce) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 @keyframes note-embed-skeleton-pulse {
   0%,
   100% {
@@ -1135,7 +1193,8 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .note-preview :deep(.note-block-highlight) {
-    transition: none;
+    background: rgb(var(--v-theme-primary), 0.14);
+    animation: none;
   }
 
   .note-preview :deep(.note-embed-skeleton-line) {
@@ -1156,6 +1215,11 @@ onBeforeUnmount(() => {
 
   .note-preview :deep(figure.note-embed[data-embed-depth='2']) {
     padding: var(--v-style-spacing-2);
+  }
+
+  .note-preview :deep(.note-embed-toggle) {
+    align-self: stretch;
+    min-height: 40px;
   }
 
   .note-preview

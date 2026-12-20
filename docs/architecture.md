@@ -31,7 +31,7 @@ daily-suite/
 
 关键路径：
 
-- 后端业务代码按功能域拆为 `apps/backend` 下的多个 app：`core`（共享基类/排序/行锁/OpenAPI 工厂）、`tags`、`stickynotes`、`todos`、`events`、`notes`、`plugins`、`dashboard`（首页聚合与全局搜索）；项目配置在 `apps/backend/config/`（settings 拆为 `base`/`dev`/`prod`/`test`）。
+- 后端业务代码按功能域拆为 `apps/backend` 下的多个 app：`core`（共享基类/排序/行锁/OpenAPI 工厂）、`tags`、`stickynotes`、`todos`、`events`、`notes`、`plugins`、`dashboard`（首页聚合与全局搜索）；项目配置在 `apps/backend/config/`（settings 拆为 `base`/`dev`/`prod`/`test`/`e2e`）。
 - 前端代码在 `apps/web/src/`。
 - 部署编排与镜像在 `docker/`、`docker-compose*.yml`。
 
@@ -39,7 +39,7 @@ daily-suite/
 
 ### 配置
 
-- settings 拆为 `config/settings/{base,dev,prod,test}.py`，用 `DJANGO_SETTINGS_MODULE` 切换。
+- settings 拆为 `config/settings/{base,dev,prod,test,e2e}.py`，用 `DJANGO_SETTINGS_MODULE` 切换。
 - 必需配置用 `os.environ[...]` 读取，缺失即崩，不写默认值兜底。
 
 ### 认证

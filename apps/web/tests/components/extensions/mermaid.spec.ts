@@ -1,3 +1,4 @@
+import MarkdownIt from 'markdown-it'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { configureMermaidMarkdown } from '@/components/notes/extensions/mermaid'
@@ -25,5 +26,12 @@ describe('Mermaid Markdown 规则', () => {
 
     expect(html).toContain('<code class="language-ts">const value = 1')
     expect(html).not.toContain('data-type="mermaid"')
+  })
+
+  it('默认 fence 规则缺失时回退为空字符串', () => {
+    const markdownIt = new MarkdownIt()
+    markdownIt.renderer.rules.fence = undefined
+    configureMermaidMarkdown(markdownIt)
+    expect(markdownIt.render('```ts\nconst value = 1\n```')).toBe('')
   })
 })

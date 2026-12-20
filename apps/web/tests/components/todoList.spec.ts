@@ -400,8 +400,10 @@ describe('TodoToolbar', () => {
     const search = wrapper.find('[data-test="todo-search"] input')
     await search.setValue('采购')
     wrapper.findComponent(TagFilterMenu).vm.$emit('update:modelValue', 2)
+    await wrapper.find('[data-test="todo-create"]').trigger('click')
 
     expect(wrapper.emitted('update:view')).toEqual([['today']])
+    expect(wrapper.emitted('create')).toEqual([[]])
     expect(wrapper.emitted('update:viewMode')).toEqual([['list']])
     expect(wrapper.emitted('update:search')?.at(-1)).toEqual(['采购'])
     expect(wrapper.emitted('update:selectedTag')).toEqual([[2]])

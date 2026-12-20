@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, unref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
@@ -30,6 +30,12 @@ const pageTitle = computed(() => {
 })
 const shortcutsTooltip = computed(
   () => `${t('shortcuts.open')} · ${formatShortcutCompact(SHORTCUTS.shortcutsPanel)}`,
+)
+// 桌面端按钮同时露出快捷键提示，可访问名称需包含可见文本以满足“Label in Name”。
+const searchAriaLabel = computed(() =>
+  unref(mdAndUp)
+    ? `${t('globalSearch.open')} ${formatShortcut(SHORTCUTS.globalSearch)}`
+    : t('globalSearch.open'),
 )
 
 useShortcut(
@@ -71,7 +77,8 @@ useShortcut(
     <v-spacer />
     <v-btn
       :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.globalSearch)"
-      :aria-label="t('globalSearch.open')"
+      :aria-label="searchAriaLabel"
+      data-test="app-header-search"
       :icon="mdAndUp ? undefined : 'mdi-magnify'"
       :prepend-icon="mdAndUp ? 'mdi-magnify' : undefined"
       variant="text"
@@ -105,7 +112,7 @@ useShortcut(
       :to="{ name: 'plugin-settings' }"
       variant="text"
     />
-    <v-tooltip location="bottom" :text="shortcutsTooltip">
+    <v-tooltip :aria-label="shortcutsTooltip" location="bottom" :text="shortcutsTooltip">
       <template #activator="{ props: tooltipProps }">
         <v-btn
           v-bind="tooltipProps"

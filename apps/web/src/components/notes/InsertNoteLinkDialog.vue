@@ -469,11 +469,43 @@ function chooseBlockSuggestion(option: BlockSuggestion): void {
   closeBlockMenu()
 }
 
-function onAnchorEnter(event: KeyboardEvent): void {
-  const option = filteredAnchorSuggestions.value[anchorActiveIndex.value]
-  if (anchorMenuOpen.value && anchorActiveIndex.value >= 0 && option !== undefined) {
+function hasInsertModifier(event: KeyboardEvent): boolean {
+  return event.ctrlKey || event.metaKey
+}
+
+function hasAnyModifier(event: KeyboardEvent): boolean {
+  return event.ctrlKey || event.metaKey || event.altKey
+}
+
+function selectHighlightedOption<T>(
+  event: KeyboardEvent,
+  menuOpen: boolean,
+  activeIndex: number,
+  option: T | undefined,
+  choose: (value: T) => void,
+): boolean {
+  if (menuOpen && activeIndex >= 0 && option !== undefined) {
     event.preventDefault()
-    chooseAnchorSuggestion(option)
+    choose(option)
+    return true
+  }
+  return false
+}
+
+function onAnchorEnter(event: KeyboardEvent): void {
+  if (hasInsertModifier(event)) {
+    return
+  }
+  const option = filteredAnchorSuggestions.value[anchorActiveIndex.value]
+  if (
+    selectHighlightedOption(
+      event,
+      anchorMenuOpen.value,
+      anchorActiveIndex.value,
+      option,
+      chooseAnchorSuggestion,
+    )
+  ) {
     return
   }
   event.preventDefault()
@@ -481,14 +513,51 @@ function onAnchorEnter(event: KeyboardEvent): void {
 }
 
 function onBlockEnter(event: KeyboardEvent): void {
+  if (hasInsertModifier(event)) {
+    return
+  }
   const option = filteredBlockSuggestions.value[blockActiveIndex.value]
-  if (blockMenuOpen.value && blockActiveIndex.value >= 0 && option !== undefined) {
-    event.preventDefault()
-    chooseBlockSuggestion(option)
+  if (
+    selectHighlightedOption(
+      event,
+      blockMenuOpen.value,
+      blockActiveIndex.value,
+      option,
+      chooseBlockSuggestion,
+    )
+  ) {
     return
   }
   event.preventDefault()
   insertSelected()
+}
+
+function onAnchorSpace(event: KeyboardEvent): void {
+  if (hasAnyModifier(event)) {
+    return
+  }
+  const option = filteredAnchorSuggestions.value[anchorActiveIndex.value]
+  selectHighlightedOption(
+    event,
+    anchorMenuOpen.value,
+    anchorActiveIndex.value,
+    option,
+    chooseAnchorSuggestion,
+  )
+}
+
+function onBlockSpace(event: KeyboardEvent): void {
+  if (hasAnyModifier(event)) {
+    return
+  }
+  const option = filteredBlockSuggestions.value[blockActiveIndex.value]
+  selectHighlightedOption(
+    event,
+    blockMenuOpen.value,
+    blockActiveIndex.value,
+    option,
+    chooseBlockSuggestion,
+  )
 }
 
 function onAnchorEscape(event: KeyboardEvent): void {
@@ -790,6 +859,13 @@ function clearSelection(): void {
   contentError.value = false
   selectedContent.value = ''
   selected.value = null
+  setAliasValue('', true)
+  aliasTouched.value = false
+  setAutoFolderPath('')
+  pathTouched.value = false
+  anchor.value = ''
+  blockId.value = ''
+  embed.value = false
 }
 
 function chooseAndInsert(candidate: InsertLinkCandidate): void {
@@ -1075,6 +1151,7 @@ function clearSearch(): void {
               @keydown.down.prevent="moveAnchorCursor(1)"
               @keydown.enter="onAnchorEnter"
               @keydown.esc="onAnchorEscape"
+              @keydown.space="onAnchorSpace"
               @keydown.up.prevent="moveAnchorCursor(-1)"
             >
               <template v-if="contentLoading" #append-inner>
@@ -1225,6 +1302,7 @@ function clearSearch(): void {
               @keydown.down.prevent="moveBlockCursor(1)"
               @keydown.enter="onBlockEnter"
               @keydown.esc="onBlockEscape"
+              @keydown.space="onBlockSpace"
               @keydown.up.prevent="moveBlockCursor(-1)"
             >
               <template v-if="contentLoading" #append-inner>

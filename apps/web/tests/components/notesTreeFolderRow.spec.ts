@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Folder } from '@/api/folders'
 import NotesTreeFolderRow from '@/components/notes/NotesTreeFolderRow.vue'
+import NotesTreeInlineTitle from '@/components/notes/NotesTreeInlineTitle.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
 import { useUiStore } from '@/stores/ui'
@@ -44,14 +45,14 @@ interface MountedRow {
   folder: Folder
 }
 
-async function mountRow(folderId = 1): Promise<MountedRow> {
+async function mountRow(folderId = 1, collapsed = false): Promise<MountedRow> {
   setActivePinia(createPinia())
   const store = useNotesStore()
   await store.fetchFolders()
   const folder = at(store.folders, folderId === 1 ? 0 : 1)
   const wrapper = mount(NotesTreeFolderRow, {
     attachTo: document.body,
-    props: { collapsed: false, folder, selected: false },
+    props: { collapsed, folder, selected: false },
   })
   await flushPromises()
   return { wrapper, folder }
@@ -287,5 +288,100 @@ describe('NotesTreeFolderRow', () => {
     await clickDocument('folder-move-to-root')
     expect(child.wrapper.emitted('move-folder-to')).toEqual([[{ id: 2, parentId: null }]])
     child.wrapper.unmount()
+  })
+
+  it('折叠态显示展开入口与折叠图标，菜单切换仍抛出 toggle', async () => {
+    const { wrapper, folder } = await mountRow(1, true)
+    const id = String(folder.id)
+    expect(wrapper.get(`[data-test="folder-toggle-${id}"]`).attributes('aria-label')).toContain(
+      '展开',
+    )
+    await openMenu(wrapper)
+    expect(document.querySelector(`[data-test="folder-menu-toggle-${id}"]`)?.textContent).toContain(
+      '展开',
+    )
+    await clickDocument(`folder-menu-toggle-${id}`)
+    expect(wrapper.emitted('toggle')).toEqual([[folder.id]])
+
+    await wrapper.get(`[data-test="folder-select-${id}"]`).trigger('dblclick')
+    expect(wrapper.get('.notes-tree-inline-icon').classes()).toContain('mdi-folder-outline')
+    wrapper.unmount()
+  })
+
+  it('编辑态下再次请求重命名被忽略，提交原名直接退出且不发请求', async () => {
+    const { wrapper, folder } = await mountRow()
+    const id = String(folder.id)
+    const input = `[data-test="folder-name-${id}"]`
+    await wrapper.get(`[data-test="folder-select-${id}"]`).trigger('dblclick')
+    expect(wrapper.find(input).exists()).toBe(true)
+
+    // 编辑态下再次收到页面级重命名请求会被忽略，不会重置已输入内容。
+    useUiStore().requestNotesRename('folder', folder.id)
+    await flushPromises()
+    expect(wrapper.findAll(input)).toHaveLength(1)
+
+    await wrapper.get(input).setValue(folder.name)
+    await wrapper.get(input).trigger('keydown.enter')
+    await flushPromises()
+    expect(mocks.updateFolder).not.toHaveBeenCalled()
+    expect(wrapper.find(input).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('同一文件夹已有变更在途时重命名返回空结果并保持编辑态', async () => {
+    const { wrapper, folder } = await mountRow()
+    const store = useNotesStore()
+    const id = String(folder.id)
+    const input = `[data-test="folder-name-${id}"]`
+    let release: (() => void) | undefined
+    mocks.updateFolder.mockReturnValueOnce(
+      new Promise<Folder>((resolve) => {
+        release = () => {
+          resolve({ ...folder, name: '占位名称' })
+        }
+      }),
+    )
+    const pendingUpdate = store.updateFolder(folder.id, { name: '占位名称' })
+
+    await wrapper.get(`[data-test="folder-select-${id}"]`).trigger('dblclick')
+    await wrapper.get(input).setValue('新名称')
+    await wrapper.get(input).trigger('keydown.enter')
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(true)
+    expect(mocks.updateFolder).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(wrapper.get(input).element)
+
+    release?.()
+    await pendingUpdate
+    await flushPromises()
+    wrapper.unmount()
+  })
+
+  it('保存中再次提交重命名被忽略', async () => {
+    const { wrapper, folder } = await mountRow()
+    const id = String(folder.id)
+    const input = `[data-test="folder-name-${id}"]`
+    let release: (() => void) | undefined
+    mocks.updateFolder.mockReturnValueOnce(
+      new Promise<Folder>((resolve) => {
+        release = () => {
+          resolve({ ...folder, name: '新名称' })
+        }
+      }),
+    )
+    await wrapper.get(`[data-test="folder-select-${id}"]`).trigger('dblclick')
+    await wrapper.get(input).setValue('新名称')
+    await wrapper.get(input).trigger('keydown.enter')
+    await flushPromises()
+    expect(wrapper.get(input).attributes('disabled')).toBeDefined()
+
+    wrapper.findComponent(NotesTreeInlineTitle).vm.$emit('commit', '再次提交')
+    await flushPromises()
+    expect(mocks.updateFolder).toHaveBeenCalledTimes(1)
+
+    release?.()
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(false)
+    wrapper.unmount()
   })
 })
