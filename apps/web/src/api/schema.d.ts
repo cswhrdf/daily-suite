@@ -327,6 +327,7 @@ export interface paths {
          *
          *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
          *     请求体只接收 ``title``、``content_md``、``folder_id`` 与 ``is_public``，
+         *     ``title`` 必填，``content_md`` 可为空或省略，允许先创建仅含标题的空笔记；
          *     ``folder_id`` 可空，为空表示笔记位于根目录；``is_public`` 默认 false，
          *     所属文件夹或祖先文件夹公开时笔记也会对他人只读可见。
          *     新建时 ``position`` 追加到目标文件夹末尾，``content_text``、``position``
@@ -1027,9 +1028,9 @@ export interface components {
         /**
          * @description 笔记的读写序列化器。
          *
-         *     ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
-         *     markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
-         *     ``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
+         *     ``content_md`` 是 Markdown 源，可为空或省略（先创建仅含标题的空笔记），
+         *     ``content_text`` 由服务端在保存时用 markdown-it-py 从源文本提取并作为搜索索引，
+         *     客户端只读；``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
          *     组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
          *     列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
          */
@@ -1039,7 +1040,7 @@ export interface components {
             /** 标题 */
             title: string;
             /** Markdown 源 */
-            content_md: string;
+            content_md?: string;
             /** 纯文本 */
             readonly content_text: string;
             /** 排序位置 */
@@ -1070,7 +1071,7 @@ export interface components {
             /** 标题 */
             title: string;
             /** Markdown 源 */
-            content_md: string;
+            content_md?: string;
             /** 纯文本 */
             readonly content_text: string;
             /** 排序位置 */
@@ -1276,9 +1277,9 @@ export interface components {
         /**
          * @description 笔记的读写序列化器。
          *
-         *     ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
-         *     markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
-         *     ``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
+         *     ``content_md`` 是 Markdown 源，可为空或省略（先创建仅含标题的空笔记），
+         *     ``content_text`` 由服务端在保存时用 markdown-it-py 从源文本提取并作为搜索索引，
+         *     客户端只读；``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
          *     组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
          *     列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
          */

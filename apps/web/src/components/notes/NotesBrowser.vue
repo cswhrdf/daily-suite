@@ -36,6 +36,7 @@ const emit = defineEmits<{
   'create-note': [folderId: number | null]
   'delete-folder': [folder: Folder]
   'delete-note': [note: Note]
+  'draft-title-committed': [title: string]
   'graph-note': [note: Note]
   'note-moved': [note: Note]
   'note-renamed': [note: Note]
@@ -83,6 +84,8 @@ const draggingDisabled = computed(() => moving.value || search.value !== '')
 /** 顶部两个新建入口共用的目标文件夹：与筛选一致，落在当前选中文件夹，未选中则落在根目录。 */
 const createTargetFolderId = computed(() => store.filters.folder)
 const rootEntries = computed(() => rootTreeEntries())
+/** 笔记或文件夹草稿行打开时不再保留空态占位，避免把草稿行挤到占位下面。 */
+const draftRowOpen = computed(() => props.creating || folderDraftOpen.value)
 const emptyTitle = computed(() =>
   search.value === '' ? t('notes.list.emptyTitle') : t('notes.list.filteredTitle'),
 )
@@ -393,6 +396,7 @@ function commitDraftTitle(value: string): void {
   draftEditing.value = false
   draftInvalid.value = false
   emit('update:draft-title', value)
+  emit('draft-title-committed', value)
 }
 
 function cancelDraftTitle(): void {
@@ -557,7 +561,7 @@ defineExpose({ focusSearch })
           <span>{{ t('notes.folders.all') }}</span>
         </button>
         <app-empty-state
-          v-if="rootEntries.length === 0"
+          v-if="rootEntries.length === 0 && !draftRowOpen"
           :description="emptyDescription"
           icon="mdi-note-outline"
           :title="emptyTitle"

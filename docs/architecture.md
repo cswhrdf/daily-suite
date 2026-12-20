@@ -61,10 +61,26 @@ daily-suite/
 
 - 本地 `MEDIA_ROOT` 卷 + nginx `X-Accel-Redirect`（`/protected-media/` 内联 alias）。
 
-### 笔记互链与后续语法候选
+### 笔记公开分享与共享引用
 
-- 当前 L1 已支持 `[[标题]]`、`[[标题|别名]]`、`[[标题#小节]]`、`[[@用户名/标题]]`（含别名/锚点组合）及快捷栏「插入笔记链接」选择器；解析底座在 `apps/backend/notes/services/wikilinks.py` 与 `apps/web/src/utils/noteGraph.ts`，预览渲染在 `apps/web/src/components/notes/extensions/wikilink.ts`，插入语法拼装在 `apps/web/src/components/notes/noteLinkSyntax.ts`。
-- 后续迭代候选（尚未实现，捷径入口以禁用占位呈现）：L2 嵌入 `![[标题]]`/`![[@用户名/标题]]`（自嵌入/循环嵌套深度上限 3）、L3 块引用 `[[标题^块]]`（需先定义 `^id` 块标记与高亮）、L4 路径 `[[文件夹/标题]]`（需公开文件夹路径只读接口与 `/` 标题兼容策略）。
+- **可见性模型**：笔记默认仅自己可见；`Note.is_public` 与 `Folder.is_public` 可通过各自 PATCH 接口切换（仅 owner 可写）。文件夹公开为递归语义：某笔记对他人可见 ⇔ 自身 `is_public` 为真，或其所属文件夹、任意祖先文件夹 `is_public` 为真；可见性在每次读取时实时判定，不落快照，取消公开、移动、删除立即生效（父链异常环按未公开处理）。
+- **共享范围与权限**：仅同一实例内已登录用户可只读查看他人的公开笔记，匿名/未登录不可见；公开笔记只允许只读与「复制为我的笔记」，不可直接编辑。共享列表/索引排除当前用户自己的笔记；owner 仍可走共享详情路径读取自己的笔记。
+- **共享接口**：
+  - `GET /api/notes/shared/`：分页列出「非自己且对当前用户可见」的公开笔记，支持 `search`（标题/`content_text`）、`author`（`username`）、`title` 筛选；列表不返回 `content_md`/`folder_id`/`position`。
+  - `GET /api/notes/shared/<id>/`：共享只读详情，额外返回 `content_md` 与按作者配置解析的 `resolved_plugins`，不暴露作者 `folder_id`/`position`。
+  - `POST /api/notes/shared/<id>/copy/`：复制公开笔记为当前用户笔记，`content_md` 原文逐字复制并重算 `content_text`/`position`，可校验可选 `folder_id` 仅属于自己的文件夹。
+  - `GET /api/notes/shared/index/`：返回对当前用户可见的公开笔记精简数组 `{id, username, title}`，不含正文、不含自己与私有笔记；前端 `sharedIndex` 用它解析跨用户引用，自己的标题索引由 `notesStore.titleIndex` 提供。
+  - 共享接口复用全局 `IsAuthenticated`，匿名/未登录返回 401；不引入匿名分享入口。
+- **当前用户信息**：`GET /api/auth/me/` 返回 `{id, username}`；前端 `auth.me`/`fetchMe` 在登录或 Cookie 恢复会话后拉取，失败静默降级为 `null`，不阻断登录与刷新。
+
+### 笔记互链语法（L1）与后续候选
+
+- **L1 已支持**：`[[标题]]`、`[[标题|别名]]`、`[[标题#小节]]`（含别名组合）、`[[@用户名/标题]]`（含别名/锚点组合）。统一解析约定：`|` 取最末一个分别名；`#` 取首个分锚点（锚点文本可按标题精确匹配，跳转后滚动到首个匹配，不区分 h1–h6）；`@` 仅允许出现在开头定位作者，按首个 `/` 拆分 `username` 与标题；`!`、`^`、路径等后续前缀不参与当前 L1 语法。
+- **语义边界**：`[[标题]]` 只解析自己的笔记；跨用户引用按 `username` 精确匹配公开笔记（大小写敏感），零命中失效、多命中歧义选择器、`[[@当前用户名/标题]]` 按自己的链接解析。共享详情页非 owner 的 `[[标题]]` 一律按失效渲染；图谱（`NotesGraphView`）仍只渲染自己的笔记，全局搜索不纳入他人公开笔记；导出保留原文引用不展开。
+- **一致性与实现位置**：后端 `apps/backend/notes/services/wikilinks.py` 与前端 `apps/web/src/utils/noteGraph.ts` 保持同一解析口径；预览渲染在 `apps/web/src/components/notes/extensions/wikilink.ts`，预览点击事件与锚点跳转在 `NotePreview.vue` / `NotesView.vue` / `SharedNoteDetailView.vue`；插入语法拼装在 `apps/web/src/components/notes/noteLinkSyntax.ts`，选择器为 `InsertNoteLinkDialog.vue`。
+- **插入笔记链接**：编辑器格式工具栏提供「插入笔记链接」选择器，分区展示自己的笔记与公开笔记，支持公开搜索防抖/错误重试、别名与锚点输入预览、选区替换及光标归还；公开分区直连 `listShared`，不复用共享页 store 状态。嵌入 `!`、路径、块引用以禁用占位呈现，标注后续版本提供。
+- **后续迭代候选（尚未实现）**：L2 嵌入 `![[标题]]`/`![[@用户名/标题]]`（自嵌入与循环嵌套深度上限 3，需异步内容加载与缓存）、L3 块引用 `[[标题^块]]`（需先定义 `^id` 块标记与高亮）、L4 路径 `[[文件夹/标题]]`（需公开文件夹路径只读接口与 `/` 标题兼容策略）。
+- **一期边界更新**：笔记分享一期后端零改动；二期起引入 `Note.is_public` / `Folder.is_public`、共享只读/复制接口、`/api/auth/me/` 与跨用户 wiki 引用解析。
 
 ### HTTPS
 

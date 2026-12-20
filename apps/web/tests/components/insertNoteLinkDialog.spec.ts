@@ -172,6 +172,11 @@ describe('InsertNoteLinkDialog', () => {
     const wrapper = await mountDialog(' 选中文本 ')
     useNotesStore().activeNoteId = 1
     await nextTick()
+    expect(
+      document.querySelector(
+        '[data-test="insert-link-dialog"] .insert-link-heading .mdi-link-variant-plus',
+      ),
+    ).not.toBeNull()
     expect(element('[data-test="insert-link-item-own-1"]').textContent).toContain('当前笔记')
     expect(element('[data-test="insert-link-minimum"]').textContent).toContain('至少 2 个字符')
     expect(document.querySelector('[data-test="insert-link-item-own-5"]')).toBeNull()

@@ -32,7 +32,7 @@ export interface InsertNoteLinkTool {
 }
 
 export const insertNoteLinkTool: InsertNoteLinkTool = {
-  icon: 'mdi-note-link-outline',
+  icon: 'mdi-link-variant-plus',
   label: 'notes.editor.insertLink.button',
   testId: 'note-toolbar-insert-note-link',
 }

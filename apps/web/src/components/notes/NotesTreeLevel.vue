@@ -92,6 +92,13 @@ const folderDraftEditorRef = ref<InstanceType<typeof NotesTreeInlineTitle> | nul
 const noteDraftLabel = computed(() =>
   props.noteDraftTitle.trim() === '' ? t('notes.editor.titlePlaceholder') : props.noteDraftTitle,
 )
+/** 根级草稿存在时为空根列表不渲染空拖放区，避免把草稿行挤到滚动视图最底部。 */
+const rootDraftVisible = computed(
+  () =>
+    props.parentId === null &&
+    ((props.creating && props.noteDraftFolderId === null) ||
+      (props.folderDraftOpen && props.folderDraftParentId === null)),
+)
 
 watch(
   () => props.entries,
@@ -208,6 +215,7 @@ defineExpose({ canMove, finishMove, targetParent })
     />
   </div>
   <vue-draggable
+    v-if="localEntries.length > 0 || !rootDraftVisible"
     v-model="localEntries"
     :animation="180"
     class="notes-tree-level"

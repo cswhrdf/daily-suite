@@ -390,18 +390,72 @@ async function handlePluginsSaved(): Promise<void> {
   }
 }
 
-async function saveNote(): Promise<void> {
-  if (saving.value || !hasDraft.value || (!isCreating.value && !dirty.value)) {
+/** 判断新建响应回来时仍停留在发起请求的那次草稿创建态。 */
+function isCurrentDraft(revision: number): boolean {
+  return isCreating.value && revision === createRevision.value
+}
+
+/** 从侧栏草稿创建笔记；标题必填，正文可为空，响应期间保留发起时的修订号。 */
+async function createNoteFromDraft(titleValue: string): Promise<void> {
+  if (saving.value || !isCreating.value || !hasDraft.value) {
     return
   }
-  const title = draftTitle.value.trim()
+  const title = titleValue.trim()
   if (title === '') {
     // 标题只在侧栏维护：把草稿行重新拉回编辑态并提示，不提交保存。
     titleEditToken.value += 1
     return
   }
+  const revision = createRevision.value
+  saving.value = true
+  try {
+    const note = await store.create({
+      title,
+      content_md: draftContent.value,
+      folder_id: draftFolderId.value,
+    })
+    if (note === undefined) {
+      return
+    }
+    snackbar.success(t('notes.feedback.created'))
+    // 请求期间若已切换笔记或重新新建，只保留列表更新，不覆盖当前打开内容。
+    if (!isCurrentDraft(revision)) {
+      return
+    }
+    isCreating.value = false
+    store.activeNoteId = note.id
+    store.activeDetail = null
+    applyNote(note)
+    // 新建响应没有插件解析结果；后台补取详情，不覆盖用户继续输入的草稿。
+    void execute(() => store.fetchDetail(note.id))
+  } catch (error: unknown) {
+    showFailure(error)
+  } finally {
+    saving.value = false
+  }
+}
+
+/** 侧栏内联标题确认即保存：完成标题创建后笔记立即落库，不要求先填正文。 */
+function handleDraftTitleCommitted(title: string): void {
+  draftTitle.value = title
+  void createNoteFromDraft(title)
+}
+
+async function saveNote(): Promise<void> {
+  if (saving.value || !hasDraft.value || (!isCreating.value && !dirty.value)) {
+    return
+  }
+  if (isCreating.value) {
+    await createNoteFromDraft(draftTitle.value)
+    return
+  }
+  const title = draftTitle.value.trim()
+  if (title === '') {
+    titleEditToken.value += 1
+    return
+  }
   const id = store.activeNoteId
-  if (!isCreating.value && id === null) {
+  if (id === null) {
     return
   }
   saving.value = true
@@ -411,26 +465,12 @@ async function saveNote(): Promise<void> {
     folder_id: draftFolderId.value,
   }
   try {
-    if (isCreating.value) {
-      const note = await store.create(input)
-      if (note === undefined) {
-        return
-      }
-      isCreating.value = false
-      store.activeNoteId = note.id
-      store.activeDetail = null
-      applyNote(note)
-      snackbar.success(t('notes.feedback.created'))
-      // 新建响应没有插件解析结果；后台补取详情，不覆盖用户继续输入的草稿。
-      void execute(() => store.fetchDetail(note.id))
-    } else if (id !== null) {
-      const detail = await store.update(id, input)
-      if (detail === undefined) {
-        return
-      }
-      applyDetail(detail)
-      snackbar.success(t('notes.feedback.updated'))
+    const detail = await store.update(id, input)
+    if (detail === undefined) {
+      return
     }
+    applyDetail(detail)
+    snackbar.success(t('notes.feedback.updated'))
   } catch (error: unknown) {
     showFailure(error)
   } finally {
@@ -540,6 +580,7 @@ onMounted(() => {
         @create-note="startCreate"
         @delete-folder="folderDeleteTarget = $event"
         @delete-note="noteDeleteTarget = $event"
+        @draft-title-committed="handleDraftTitleCommitted"
         @graph-note="openGraphForNote"
         @note-moved="handleNoteMoved"
         @note-renamed="handleNoteRenamed"
@@ -797,6 +838,7 @@ onMounted(() => {
           @create-note="startCreate"
           @delete-folder="folderDeleteTarget = $event"
           @delete-note="noteDeleteTarget = $event"
+          @draft-title-committed="handleDraftTitleCommitted"
           @graph-note="openGraphForNote"
           @note-moved="handleNoteMoved"
           @note-renamed="handleNoteRenamed"

@@ -35,7 +35,7 @@ class Note(OwnedModel):
         verbose_name="所属文件夹",
     )
     title = models.CharField(max_length=200, verbose_name="标题")
-    content_md = models.TextField(verbose_name="Markdown 源")
+    content_md = models.TextField(blank=True, verbose_name="Markdown 源")
     content_text = models.TextField(blank=True, default="", verbose_name="纯文本")
     position = models.PositiveIntegerField(verbose_name="排序位置")
     is_public = models.BooleanField(default=False, verbose_name="公开")

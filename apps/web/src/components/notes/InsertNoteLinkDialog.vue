@@ -284,7 +284,7 @@ function clearSearch(): void {
     >
       <v-card-item class="insert-link-heading">
         <template #prepend>
-          <v-icon aria-hidden="true" icon="mdi-note-link-outline" />
+          <v-icon aria-hidden="true" icon="mdi-link-variant-plus" />
         </template>
         <v-card-title>
           <h2 class="text-h6">{{ t('notes.editor.insertLink.title') }}</h2>

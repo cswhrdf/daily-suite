@@ -154,6 +154,7 @@ NOTE_CREATE_DESCRIPTION = (
     "\n"
     "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
     "请求体只接收 ``title``、``content_md``、``folder_id`` 与 ``is_public``，\n"
+    "``title`` 必填，``content_md`` 可为空或省略，允许先创建仅含标题的空笔记；\n"
     "``folder_id`` 可空，为空表示笔记位于根目录；``is_public`` 默认 false，\n"
     "所属文件夹或祖先文件夹公开时笔记也会对他人只读可见。\n"
     "新建时 ``position`` 追加到目标文件夹末尾，``content_text``、``position``\n"

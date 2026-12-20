@@ -565,7 +565,7 @@ const zhCN = {
     },
     editor: {
       emptyTitle: '选择一篇笔记开始编辑',
-      emptyDescription: '也可以直接新建笔记，内容会在点击保存后提交。',
+      emptyDescription: '也可以直接新建笔记，确认标题后即保存，正文可稍后补充。',
       titlePlaceholder: '无标题笔记',
       titleRequired: '请输入笔记标题。',
       content: 'Markdown 正文编辑区',

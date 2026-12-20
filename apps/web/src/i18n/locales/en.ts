@@ -564,7 +564,8 @@ const en = {
     },
     editor: {
       emptyTitle: 'Select a note to start editing',
-      emptyDescription: 'You can also create a note. Content is submitted only when you save.',
+      emptyDescription:
+        'You can also create a note: confirming its title saves it, and you can add content later.',
       titlePlaceholder: 'Untitled note',
       titleRequired: 'Enter a note title.',
       content: 'Markdown content editor',

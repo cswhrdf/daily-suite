@@ -245,6 +245,18 @@ describe('NotesTreeLevel', () => {
     idle.unmount()
   })
 
+  it('根级空列表且存在根级草稿时不渲染空拖放区，避免把草稿行顶到底部', () => {
+    const noteDraft = mountLevel([], { creating: true, noteDraftFolderId: null })
+    expect(noteDraft.find('[data-test="notes-tree-root"]').exists()).toBe(false)
+    expect(noteDraft.find('[data-test="note-draft-row"]').exists()).toBe(true)
+    noteDraft.unmount()
+
+    const folderDraft = mountLevel([], { folderDraftOpen: true, folderDraftParentId: null })
+    expect(folderDraft.find('[data-test="notes-tree-root"]').exists()).toBe(false)
+    expect(folderDraft.find('[data-test="folder-draft-row"]').exists()).toBe(true)
+    folderDraft.unmount()
+  })
+
   it('嵌套层向根节点转发全部树操作', () => {
     const wrapper = mountLevel()
     const levels = wrapper.findAllComponents(NotesTreeLevel)

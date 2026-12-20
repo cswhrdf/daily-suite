@@ -40,6 +40,11 @@
 - **跨域**：生产 nginx 同源（`/` 出 dist、`/api/` 反代 backend），不引入 `django-cors-headers`；开发用 Vite proxy。
 - **数据库**：开发与生产统一 PostgreSQL（`postgres:19-alpine` + `pg_trgm`），SQLite 仅临时脚本。
 - **富文本图片**：本地 `MEDIA_ROOT` 卷 + nginx `X-Accel-Redirect`（`/protected-media/` 内联 alias）。
+- **笔记公开分享**：笔记/文件夹 `is_public` 仅 owner 可 PATCH；文件夹公开递归生效，可见性读取时实时判定、不落快照。共享范围仅同一实例内已登录用户，匿名不可见；公开笔记只读且可复制为我的笔记，不暴露作者 `folder_id`/`position`。共享列表/索引排除自己的笔记；owner 仍可读取共享详情。
+- **共享接口**：`GET /api/notes/shared/`（分页，`search`/`author`/`title` 筛选）、`GET /api/notes/shared/<id>/`（含 `content_md` 与作者 `resolved_plugins`）、`POST /api/notes/shared/<id>/copy/`（原样复制 `content_md` 并重算 `content_text`/`position`）、`GET /api/notes/shared/index/`（仅 `{id, username, title}` 精简数组，排除自己与私有、不含正文）。全部复用全局 `IsAuthenticated`，匿名 401。
+- **当前用户信息**：`GET /api/auth/me/` 返回 `{id, username}`；前端在 `stores/auth.ts` 的 `me` 缓存，登录/刷新会话后 `fetchMe()` 拉取，失败静默降级不阻断登录。
+- **笔记互链语法**：L1 支持 `[[标题]]`、`[[标题|别名]]`、`[[标题#小节]]`（含别名组合）、`[[@用户名/标题]]`（含别名/锚点组合）。`|` 取最末、`#` 取首个、`@` 仅开头且按首个 `/` 拆用户名与标题；`[[标题]]` 只解析自己的笔记，图谱不纳入公开笔记；跨用户按 `username` 大小写敏感匹配公开笔记，零命中失效、多命中歧义选择器，`[[@当前用户名/标题]]` 按自己的链接解析；共享详情非 owner 的 `[[标题]]` 按失效渲染。前后端解析底座 `notes/services/wikilinks.py` 与 `utils/noteGraph.ts` 必须同步，导出保留原文不展开。
+- **插入笔记链接与快捷键**：编辑器格式工具栏「插入笔记链接」选择器（自己的 + 公开笔记、别名/锚点、公开搜索直连 `listShared`）拼接 L1 语法；嵌入 `!`、路径、块引用仅禁用占位。快捷键由 `utils/shortcuts.ts` 统一定义（全局 `Ctrl/Cmd+K`、笔记页 `Ctrl/Cmd+N`/搜索聚焦等），输入框内不拦截普通字符，控件同步 `aria-keyshortcuts` 与 `{mod}` i18n 文案。
 - **HTTPS**：`SECURE_SSL_REDIRECT=true`（当前）；HSTS 默认关子域覆盖/preload（`SECURE_HSTS_INCLUDE_SUBDOMAINS`/`PRELOAD` env 可控）。公网走 Cloudflare Tunnel（cloudflared），内网走 Caddy DNS-01（自建镜像），两层都反代 `nginx:80`。
 - **admin 静态**：DEBUG 下由 Django 托管，不引入 collectstatic/whitenoise（后台后续重写）。
 
@@ -61,6 +66,7 @@
 - **postgres 18+ 的 PGDATA 在 `/var/lib/postgresql/<major>/docker`**，命名卷要挂父目录 `/var/lib/postgresql`，否则数据写进匿名卷。
 - **Django 6.0 + django-celery-beat 2.9 是刻意降级**（beat 2.1.0 与 Celery 5.7 zoneinfo 不兼容）。升级 Django 6.1 前先看 `apps/backend/pyproject.toml` 顶部 TODO 与 celery 仓库 issue #1079。
 - **登录端点必须带尾斜杠** `/api/auth/login/`，不带会 301，浏览器把 POST 降级成 GET 得到 405。
+- **共享索引不含自己**：`GET /api/notes/shared/index/` 只返回他人可见公开笔记；`[[@当前用户名/标题]]`/自身跨用户引用由前端自己的 `titleIndex`/`selfIndex` 解析，别把后端索引改回包含自己；共享详情非 owner 的 `[[标题]]` 必须传空 `noteIndex`，仅 `[[@me/标题]]` 使用自己的 `selfIndex`。
 - **对话框与卡片圆角必须统一**：使用 `rounded="lg"`，移动端全屏面板使用 `'0'`；禁止使用 `rounded="xl"` 等过大圆角，避免观感突兀，新增弹窗也沿用该约定。圆角、层级、边框与间距的完整档位见 [主题样式](docs/design/theme-styles.md)。
 - **pnpm 需在 PATH**（本机 WSL 若未装，参考 `.vscode/tasks.json` 里的绝对路径）；安装必须 `--frozen-lockfile`。
 
@@ -81,7 +87,8 @@
 ## 关键文件
 
 - 后端配置：`apps/backend/config/settings/*.py`；认证：`apps/backend/config/auth_views.py`、`auth_cookies.py`、`auth_serializers.py`；路由：`apps/backend/config/urls.py`
-- 前端：`apps/web/src/`（`api/http.ts`、`stores/auth.ts`、`router/guard.ts`、`views/LoginView.vue`）；`apps/web/vite.config.ts`
+- 笔记与共享：后端 `apps/backend/notes/`（`services/visibility.py`、`services/wikilinks.py`、`views.py`、`serializers.py`、`filters.py`）；前端 `apps/web/src/{views/NotesView.vue, views/SharedNotesView.vue, views/SharedNoteDetailView.vue, components/notes/, stores/notes.ts, utils/noteGraph.ts, utils/shortcuts.ts, composables/useShortcut.ts}`
+- 前端通用：`apps/web/src/`（`api/http.ts`、`stores/auth.ts`、`router/guard.ts`、`views/LoginView.vue`）；`apps/web/vite.config.ts`
 - 部署：`docker-compose.yml`、`docker-compose.infra.yml`、`docker/{nginx.conf, Caddyfile, caddy.Dockerfile, backend.Dockerfile}`
 - 基础镜像自动化：`renovate.json`、`.github/scripts/base_images.py`、`.github/workflows/security.yml`
 - 通用文档：`docs/getting-started.md`、`docs/deployment.md`、`docs/architecture.md`、`docs/quality-gates.md`、`docs/ci-cd.md`、`docs/base-image-updates.md`

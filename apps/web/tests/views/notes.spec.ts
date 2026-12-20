@@ -999,7 +999,7 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('新建校验标题、携带 Markdown 与树中选中文件夹，成功后补取详情并拦截重复保存', async () => {
+  it('新建校验标题，确认标题即创建空正文笔记并补取详情，后续正文走更新保存', async () => {
     const { wrapper, store } = await mountView()
     await wrapper.get('[data-test="folder-select-1"]').trigger('click')
     await wrapper.get('[data-test="note-create-browser"]').trigger('click')
@@ -1013,30 +1013,29 @@ describe('NotesView', () => {
     expect(wrapper.text()).toContain('请输入笔记标题。')
     expect(mocks.create).not.toHaveBeenCalled()
 
-    await commitDraftTitle(wrapper, '  新笔记  ')
-    wrapper.findComponent(NoteSourceEditor).vm.$emit('update:content', '# 新正文')
-    await flushPromises()
     const created: Note = {
       ...at(copyMarkdownNoteFixtures(), 0),
       id: 4,
       folder_id: 1,
       title: '新笔记',
-      content_md: '# 新正文',
+      content_md: '',
+      content_text: '',
     }
     const request = deferred<Note>()
     mocks.create.mockReturnValueOnce(request.promise)
     mocks.get.mockResolvedValueOnce(toNoteDetail(created))
-    await wrapper.get('[data-test="note-save"]').trigger('click')
+    await commitDraftTitle(wrapper, '  新笔记  ')
+    // 创建未完成时点击保存按钮不重复提交。
     await wrapper.get('[data-test="note-save"]').trigger('click')
     expect(mocks.create).toHaveBeenCalledTimes(1)
+    expect(mocks.create).toHaveBeenCalledWith({
+      title: '新笔记',
+      content_md: '',
+      folder_id: 1,
+    })
     request.resolve(created)
     await flushPromises()
 
-    expect(mocks.create).toHaveBeenCalledWith({
-      title: '新笔记',
-      content_md: '# 新正文',
-      folder_id: 1,
-    })
     expect(mocks.get).toHaveBeenCalledWith(4)
     expect(store.activeDetail?.resolved_plugins).toEqual({
       math_katex: false,
@@ -1046,6 +1045,19 @@ describe('NotesView', () => {
     expect(useSnackbarState().state.message).toBe('笔记已创建。')
     expect(wrapper.get('[data-test="note-select-4"]').text()).toContain('新笔记')
     expect(wrapper.find('[data-test="note-draft-row"]').exists()).toBe(false)
+    expect(saveStatus(wrapper)).toContain('已保存')
+
+    await dirtyEditor(wrapper, '# 新正文')
+    const updated = { ...toNoteDetail(created), content_md: '# 新正文' }
+    mocks.update.mockResolvedValueOnce(updated)
+    await wrapper.get('[data-test="note-save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledWith(4, {
+      title: '新笔记',
+      content_md: '# 新正文',
+      folder_id: 1,
+    })
+    expect(useSnackbarState().state.message).toBe('笔记修改已保存。')
     wrapper.unmount()
   })
 
@@ -1100,14 +1112,46 @@ describe('NotesView', () => {
     )
 
     await wrapper.get('[data-test="note-create-browser"]').trigger('click')
-    await commitDraftTitle(wrapper, '保留草稿')
-    const created = { ...at(copyMarkdownNoteFixtures(), 0), id: 4, title: '保留草稿' }
+    const created = {
+      ...at(copyMarkdownNoteFixtures(), 0),
+      id: 4,
+      title: '保留草稿',
+      content_md: '',
+      content_text: '',
+    }
     mocks.create.mockResolvedValueOnce(created)
     mocks.get.mockRejectedValueOnce(apiError('后台详情失败'))
-    await wrapper.get('[data-test="note-save"]').trigger('click')
+    await commitDraftTitle(wrapper, '保留草稿')
     await flushPromises()
     expect(wrapper.text()).toContain('后台详情失败')
     expect(wrapper.get('[data-test="note-select-4"]').text()).toContain('保留草稿')
+    wrapper.unmount()
+  })
+
+  it('新建请求未返回时切到其他笔记，创建结果只更新列表不抢占当前打开内容', async () => {
+    const { wrapper, store } = await mountView()
+    await wrapper.get('[data-test="note-create-browser"]').trigger('click')
+    const created: Note = {
+      ...at(copyMarkdownNoteFixtures(), 0),
+      id: 4,
+      title: '后台创建',
+      content_md: '',
+      content_text: '',
+    }
+    const request = deferred<Note>()
+    mocks.create.mockReturnValueOnce(request.promise)
+    await commitDraftTitle(wrapper, '后台创建')
+    mocks.get.mockResolvedValueOnce(toNoteDetail(at(copyMarkdownNoteFixtures(), 1)))
+    await wrapper.get('[data-test="note-select-2"]').trigger('click')
+    await flushPromises()
+    request.resolve(created)
+    await flushPromises()
+
+    expect(store.activeNoteId).toBe(2)
+    expect(wrapper.findComponent(NoteSourceEditor).props('content')).toBe(
+      at(copyMarkdownNoteFixtures(), 1).content_md,
+    )
+    expect(wrapper.get('[data-test="note-select-4"]').text()).toContain('后台创建')
     wrapper.unmount()
   })
 
@@ -1428,14 +1472,37 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('真空态与筛选空态分别提供新建和清除入口', async () => {
+  it('真空态提供新建入口，点击后隐藏占位并把草稿行直接放在根级列表顶部', async () => {
     mocks.listPage.mockResolvedValue(notePage([]))
     mocks.listFolders.mockResolvedValue([])
     const { wrapper } = await mountView()
     expect(wrapper.text()).toContain('还没有笔记')
     await wrapper.find('.notes-browser .app-empty-state .v-btn').trigger('click')
+    await flushPromises()
     expect(wrapper.find('[data-test="note-draft-title"]').exists()).toBe(true)
+    expect(wrapper.find('.notes-browser .app-empty-state').exists()).toBe(false)
+    expect(wrapper.find('.notes-tree-level-root').exists()).toBe(false)
+    const draftRow = wrapper.get('[data-test="note-draft-row"]')
+    expect(draftRow.element.previousElementSibling?.getAttribute('data-test')).toBe('folder-all')
+    wrapper.unmount()
+  })
 
+  it('真空态新建文件夹同样隐藏占位，草稿行紧接根级列表入口', async () => {
+    mocks.listPage.mockResolvedValue(notePage([]))
+    mocks.listFolders.mockResolvedValue([])
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="folder-create"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.notes-browser .app-empty-state').exists()).toBe(false)
+    const draftRow = wrapper.get('[data-test="folder-draft-row"]')
+    expect(draftRow.element.previousElementSibling?.getAttribute('data-test')).toBe('folder-all')
+    wrapper.unmount()
+  })
+
+  it('筛选无结果时展示筛选空态占位并支持清除入口', async () => {
+    mocks.listPage.mockResolvedValue(notePage([]))
+    mocks.listFolders.mockResolvedValue([])
+    const { wrapper } = await mountView()
     await fillField(wrapper, 'notes-search', '无结果')
     await flushPromises()
     expect(wrapper.text()).toContain('没有匹配的笔记')
@@ -1569,6 +1636,7 @@ describe('NotesView', () => {
     expect(button.attributes('aria-label')).toBe('插入笔记链接')
     expect(button.attributes('title')).toBe('插入笔记链接')
     expect(button.attributes('aria-keyshortcuts')).toBeUndefined()
+    expect(button.find('.mdi-link-variant-plus').exists()).toBe(true)
     await button.trigger('click')
     await flushPromises()
     expect(wrapper.findComponent(InsertNoteLinkDialog).props('modelValue')).toBe(true)

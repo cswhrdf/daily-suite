@@ -133,9 +133,9 @@ def _build_content_text(markdown_source: str) -> str:
 class NoteSerializer(serializers.ModelSerializer[Note]):
     """笔记的读写序列化器。
 
-    ``content_md`` 是 Markdown 源，``content_text`` 由服务端在保存时用
-    markdown-it-py 从源文本提取并作为搜索索引，客户端只读；
-    ``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
+    ``content_md`` 是 Markdown 源，可为空或省略（先创建仅含标题的空笔记），
+    ``content_text`` 由服务端在保存时用 markdown-it-py 从源文本提取并作为搜索索引，
+    客户端只读；``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
     组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
     列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
     """
@@ -177,8 +177,10 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
         return value
 
     def create(self, validated_data: dict[str, Any]) -> Note:
-        """创建笔记，并由 Markdown 源生成搜索索引文本。"""
-        validated_data["content_text"] = _build_content_text(validated_data["content_md"])
+        """创建笔记，并由 Markdown 源生成搜索索引文本；正文省略时按空字符串落库。"""
+        content_md: str = validated_data.get("content_md", "")
+        validated_data["content_md"] = content_md
+        validated_data["content_text"] = _build_content_text(content_md)
         return super().create(validated_data)
 
     def update(self, instance: Note, validated_data: dict[str, Any]) -> Note:

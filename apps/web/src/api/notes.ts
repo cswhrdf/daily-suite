@@ -11,8 +11,8 @@ type SharedNoteListSchema = components['schemas']['SharedNoteList']
 type SharedNoteDetailSchema = components['schemas']['SharedNoteDetail']
 type SharedNoteIndexSchema = components['schemas']['SharedNoteIndex']
 
-/** 读接口始终返回所属文件夹；生成类型因序列化器允许缺省而标为可选，故在此收窄。 */
-type NoteReadFields = 'folder_id'
+/** 读接口始终返回所属文件夹与正文源；生成类型因序列化器允许缺省而标为可选，故在此收窄。 */
+type NoteReadFields = 'folder_id' | 'content_md'
 
 export type SharedNote = SharedNoteListSchema
 
@@ -43,9 +43,10 @@ export type NoteDetail = Omit<NoteDetailSchema, NoteReadFields | 'resolved_plugi
     readonly resolved_plugins: Record<string, boolean>
   }
 
-// 写请求只开放标题、Markdown 源、所属文件夹与公开状态，纯文本索引由服务端生成。
-export type NoteInput = Required<Pick<NoteSchema, 'title' | 'content_md'>> &
-  Partial<Pick<NoteSchema, 'folder_id' | 'is_public'>>
+// 写请求只开放标题、Markdown 源、所属文件夹与公开状态，纯文本索引由服务端生成；
+// 新建时正文可为空或省略。
+export type NoteInput = Required<Pick<NoteSchema, 'title'>> &
+  Partial<Pick<NoteSchema, 'content_md' | 'folder_id' | 'is_public'>>
 
 export type NotePatch = Partial<NoteInput>
 

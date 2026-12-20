@@ -140,6 +140,23 @@ def test_create_note_generates_index_text(auth_client: APIClient, auth_user: Use
 
 
 @pytest.mark.django_db
+def test_create_note_allows_title_only_with_empty_content(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    response = auth_client.post(reverse("note-list"), {"title": "仅标题"}, format="json")
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["title"] == "仅标题"
+    assert body["content_md"] == ""
+    assert body["content_text"] == ""
+    note = Note.objects.get(pk=body["id"])
+    assert note.owner == auth_user
+    assert note.content_md == ""
+
+
+@pytest.mark.django_db
 def test_create_note_strips_embedded_script_from_index(
     auth_client: APIClient,
 ) -> None:

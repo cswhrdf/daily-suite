@@ -61,38 +61,47 @@ function noteListItem(page: Page, title: string): Locator {
   return page.locator('[data-test^="note-select-"]').filter({ hasText: title })
 }
 
-/** 打开新建面板，在侧栏草稿行填写标题并确认，返回可自动重定位的编辑器。 */
+/** 打开新建面板，填写侧栏草稿标题并确认：确认标题即创建空正文笔记。 */
 async function startCreate(page: Page, title: string): Promise<Locator> {
   await page.locator(NOTE_CREATE).click()
   const titleInput = page.locator(NOTE_DRAFT_TITLE)
   await expect(titleInput).toBeVisible()
   await titleInput.fill(title)
-  await titleInput.press('Enter')
-  const editor = page.locator(NOTE_EDITOR)
-  await expect(editor).toBeVisible()
-  return editor
-}
-
-/** 保存新建笔记，并同时验证真实响应、成功提示与列表结果。 */
-async function saveNewNote(page: Page, title: string): Promise<void> {
   const createResponse = page.waitForResponse(
     (response) =>
       response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/notes/',
   )
-  await page.locator(NOTE_SAVE).click()
+  await titleInput.press('Enter')
   expect((await createResponse).ok()).toBe(true)
 
   await expect(page.getByText('笔记已创建。', { exact: true })).toBeVisible()
   const item = noteListItem(page, title)
   await expect(item).toBeVisible()
   await expect(item).toContainText(title)
+  const editor = page.locator(NOTE_EDITOR)
+  await expect(editor).toBeVisible()
+  return editor
 }
 
-/** 用普通 Markdown 正文创建笔记，供编辑、转义与删除场景复用。 */
+/** 保存对已创建笔记正文的修改，并验证真实更新响应与提示。 */
+async function saveNoteChanges(page: Page, title: string): Promise<void> {
+  const updateResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PATCH' &&
+      /^\/api\/notes\/\d+\/$/.test(new URL(response.url()).pathname),
+  )
+  await page.locator(NOTE_SAVE).click()
+  expect((await updateResponse).ok()).toBe(true)
+
+  await expect(page.getByText('笔记修改已保存。', { exact: true })).toBeVisible()
+  await expect(noteListItem(page, title)).toBeVisible()
+}
+
+/** 先以标题创建空笔记再写入普通 Markdown 正文，供编辑、转义与删除场景复用。 */
 async function createNote(page: Page, title: string, content: string): Promise<void> {
   const editor = await startCreate(page, title)
   await editor.fill(content)
-  await saveNewNote(page, title)
+  await saveNoteChanges(page, title)
 }
 
 /** 重新加载页面并读取服务端详情，避免把编辑器内存态误判为持久化结果。 */
@@ -340,7 +349,7 @@ test.describe('笔记', () => {
     await editor.press('Enter')
     await editor.pressSequentially('Second item')
 
-    await saveNewNote(page, title)
+    await saveNoteChanges(page, title)
     await expect(editor.locator('h1')).toHaveText('E2E Heading')
     await expect(editor.locator('li')).toHaveText(['First item', 'Second item'])
 
@@ -458,7 +467,7 @@ test.describe('笔记', () => {
       const editor = await startCreate(page, titleA)
       await editor.click()
       await editor.pressSequentially(`参考 [[${titleB}]]`)
-      await saveNewNote(page, titleA)
+      await saveNoteChanges(page, titleA)
 
       // 重新打开 A 切到预览，点击互链跳转到 B（URL 出现 ?note=）。
       await reopenNote(page, titleA)
