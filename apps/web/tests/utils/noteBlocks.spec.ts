@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
   countBlockId,
+  extractBlockContent,
+  extractBlockContents,
+  extractBlockEntries,
   extractBlockIds,
   findBlockMarker,
   resolveBlockContainer,
@@ -87,6 +90,81 @@ describe('从 Markdown 提取块 ID', () => {
     expect(extractBlockIds('~~~\n^t\n```\n~~~')).toEqual([])
     expect(extractBlockIds('````\ncode\n```\n^short')).toEqual(['short'])
     expect(extractBlockIds('普通文本')).toEqual([])
+  })
+
+  it('提取块条目并附带单行摘要，摘要截断到 60 字符', () => {
+    const longLine = `长内容 ${'甲'.repeat(80)}`
+    const content = [
+      '段落内容 ^para',
+      '',
+      '- 列表项 ^item',
+      '',
+      '```ts',
+      'const a = 1',
+      'const answer = longName',
+      '^code',
+      '```',
+      '',
+      `${longLine} ^long`,
+    ].join('\n')
+    expect(extractBlockEntries(content)).toEqual([
+      { id: 'para', text: '段落内容' },
+      { id: 'item', text: '- 列表项' },
+      { id: 'code', text: 'const answer = longName' },
+      { id: 'long', text: longLine.replace(/\s+/g, ' ').slice(0, 60) },
+    ])
+    expect(extractBlockEntries('```\n^only')).toEqual([{ id: 'only', text: '' }])
+  })
+
+  it('提取块的原始 Markdown 片段，供按块嵌入使用', () => {
+    const content = [
+      '# 标题 ^head',
+      '',
+      '第一行',
+      '第二行 ^para',
+      '',
+      '- 列表项 ^item',
+      '',
+      '> 引用一',
+      '> 引用二 ^quote',
+      '',
+      '```ts',
+      'const a = 1',
+      '^code',
+      '```',
+    ].join('\n')
+    expect(extractBlockContents(content)).toEqual([
+      { id: 'head', content: '# 标题' },
+      { id: 'para', content: '第一行\n第二行' },
+      { id: 'item', content: '- 列表项' },
+      { id: 'quote', content: '> 引用一\n> 引用二' },
+      { id: 'code', content: '```ts\nconst a = 1\n```' },
+    ])
+    expect(extractBlockContent(content, 'para')).toBe('第一行\n第二行')
+    expect(extractBlockContent(content, 'code')).toBe('```ts\nconst a = 1\n```')
+    expect(extractBlockContent(content, 'missing')).toBeNull()
+    expect(extractBlockContents('```\ncode ^unclosed')).toEqual([
+      { id: 'unclosed', content: '```\ncode' },
+    ])
+    expect(extractBlockContent('同一块 ^dup\n\n另一块 ^dup', 'dup')).toBeNull()
+  })
+
+  it('块内容从标记所在段落起截取，不带出引用前段、分隔线或表格表头', () => {
+    const content = [
+      '---',
+      '分隔线后的段落 ^afterHr',
+      '',
+      '> 引用第一段',
+      '>',
+      '> 引用第二段 ^quote2',
+      '',
+      '| A | B |',
+      '| - | - |',
+      '| 1 | 2 ^cell |',
+    ].join('\n')
+    expect(extractBlockContent(content, 'afterHr')).toBe('分隔线后的段落')
+    expect(extractBlockContent(content, 'quote2')).toBe('> 引用第二段')
+    expect(extractBlockContent(content, 'cell')).toBe('2')
   })
 })
 

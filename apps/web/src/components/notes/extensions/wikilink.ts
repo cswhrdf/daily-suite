@@ -201,7 +201,8 @@ function renderEmbed(
   const title = escapeHtml(meta.title)
   const label = escapeHtml(meta.label)
   const anchorAttr = meta.anchor === null ? '' : ` data-embed-anchor="${escapeHtml(meta.anchor)}"`
-  const baseAttrs = `class="note-embed" data-note-embed="true" data-embed-state="loading" data-embed-title="${title}" data-embed-label="${label}"${anchorAttr}`
+  const blockAttr = meta.blockId === null ? '' : ` data-embed-block="${escapeHtml(meta.blockId)}"`
+  const baseAttrs = `class="note-embed" data-note-embed="true" data-embed-state="loading" data-embed-title="${title}" data-embed-label="${label}"${anchorAttr}${blockAttr}`
   const username = meta.username
   if (username !== null && username !== resolvers.currentUsername) {
     const ids = resolvers.resolveShared?.(username, meta.title)

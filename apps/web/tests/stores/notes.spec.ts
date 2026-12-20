@@ -644,10 +644,13 @@ describe('notes store', () => {
     await expect(store.fetchSharedFolders()).resolves.toBeUndefined()
     expect(store.sharedPathIndex.get('alice\u0000目录\u0000子\u0001公开')).toEqual([7])
     expect(store.sharedPathIndex.size).toBe(1)
+    expect(store.sharedFolderPaths.get(7)).toBe('目录/子')
+    expect(store.sharedFoldersRequest.status).toBe('success')
 
     mocks.getSharedFolders.mockRejectedValueOnce(apiError('路径索引失败'))
     await expect(store.fetchSharedFolders()).resolves.toBeUndefined()
     expect(store.sharedPathIndex.size).toBe(1)
+    expect(store.sharedFoldersRequest.status).toBe('error')
   })
 
   it('自己的路径索引随笔记与文件夹构建', async () => {

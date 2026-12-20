@@ -400,7 +400,13 @@ describe('L2–L4 扩展渲染', () => {
 
     const blockTarget = parse(renderHtml('![[目标^blk]]')).querySelector('figure.note-embed')
     expect(blockTarget?.getAttribute('data-note-id')).toBe('12')
+    expect(blockTarget?.getAttribute('data-embed-block')).toBe('blk')
     expect(blockTarget?.hasAttribute('data-note-block')).toBe(false)
+    const blockWithAnchor = parse(renderHtml('![[目标^blk#小节|别名]]')).querySelector(
+      'figure.note-embed',
+    )
+    expect(blockWithAnchor?.getAttribute('data-embed-anchor')).toBe('小节')
+    expect(blockWithAnchor?.getAttribute('data-embed-block')).toBe('blk')
 
     const missing = parse(renderHtml('![[不存在]]')).querySelector('figure.note-embed')
     expect(missing?.getAttribute('data-embed-kind')).toBe('unresolved')

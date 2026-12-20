@@ -463,6 +463,93 @@ describe('NotePreview 嵌入块与块引用', () => {
     wrapper.unmount()
   })
 
+  it('嵌入块按块裁剪内容，并受小节范围限制', async () => {
+    const content = [
+      '# 其他',
+      '',
+      '开头块 ^outside',
+      '',
+      '## 小节',
+      '',
+      '小节内块 ^inside',
+      '',
+      '## 下一节',
+      '',
+      '末尾块 ^after',
+    ].join('\n')
+    const note = { id: 22, title: '目标', content_md: content }
+    const extras = {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [note],
+    }
+
+    const blockOnly = await mountExtras('![[目标^inside]]', extras)
+    expect(blockOnly.get('.note-embed-body').text()).toContain('小节内块')
+    expect(blockOnly.get('.note-embed-body').text()).not.toContain('开头块')
+    expect(blockOnly.get('.note-embed-body').text()).not.toContain('末尾块')
+    const blockLink = blockOnly.get('a.note-embed-title')
+    expect(blockLink.attributes('href')).toBe('/notes?note=22&block=inside')
+    expect(blockLink.attributes('data-note-block')).toBe('inside')
+    blockLink.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(blockOnly.emitted('open-note')).toEqual([[22, undefined, 'inside']])
+    blockOnly.unmount()
+
+    const scoped = await mountExtras('![[目标^inside#小节]]', extras)
+    expect(scoped.get('.note-embed-body').text()).toContain('小节内块')
+    expect(scoped.get('.note-embed-body').text()).not.toContain('开头块')
+    expect(scoped.get('.note-embed-body').text()).not.toContain('末尾块')
+    const scopedLink = scoped.get('a.note-embed-title')
+    expect(scopedLink.attributes('href')).toBe(
+      '/notes?note=22&anchor=%E5%B0%8F%E8%8A%82&block=inside',
+    )
+    expect(scopedLink.attributes('data-note-anchor')).toBe('小节')
+    expect(scopedLink.attributes('data-note-block')).toBe('inside')
+    scopedLink.element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(scoped.emitted('open-note')).toEqual([[22, '小节', 'inside']])
+    scoped.unmount()
+
+    const outside = await mountExtras('![[目标^outside#小节]]', extras)
+    expect(outside.get('.note-embed-body').text()).toContain('小节内块')
+    expect(outside.get('.note-embed-body').text()).not.toContain('开头块')
+    expect(outside.get('.note-embed-body').text()).not.toContain('末尾块')
+    outside.unmount()
+  })
+
+  it('嵌入块从定位到的段落开始显示，不带出引用前段或分隔线', async () => {
+    const content = [
+      '## 小节',
+      '',
+      '> 引用第一段',
+      '>',
+      '> 引用第二段 ^quote',
+      '',
+      '---',
+      '',
+      '分隔后的段落 ^para',
+      '',
+      '## 下一节',
+      '',
+      '末尾内容',
+    ].join('\n')
+    const extras = {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [{ id: 22, title: '目标', content_md: content }],
+    }
+
+    const quote = await mountExtras('![[目标^quote#小节]]', extras)
+    expect(quote.get('.note-embed-body').text()).toContain('引用第二段')
+    expect(quote.get('.note-embed-body').text()).not.toContain('引用第一段')
+    quote.unmount()
+
+    const paragraph = await mountExtras('![[目标^para#小节]]', extras)
+    const body = paragraph.get('.note-embed-body')
+    expect(body.text()).toBe('分隔后的段落')
+    expect(body.get('p').text()).toBe('分隔后的段落')
+    paragraph.unmount()
+  })
+
   it('嵌入锚点仅渲染目标小节，找不到时回退全文', async () => {
     const content = '# 其他\n\n## 小节\n\n小节内容\n\n## 下一节\n\n不应包含'
     const note = { id: 22, title: '目标', content_md: content }

@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   buildOwnPathIndex,
   buildSharedFolderPathIndex,
+  buildSharedFolderPathMap,
+  extractMarkdownHeadings,
   extractMarkdownSection,
+  folderPathOf,
   ownPathIndexKey,
   resolveOwnTarget,
   resolveSharedTarget,
@@ -59,6 +62,36 @@ describe('路径索引构建', () => {
     expect(index.get(sharedPathIndexKey('alice', ['目录'], 'A'))).toEqual([1, 2])
     expect(index.size).toBe(1)
   })
+
+  it('构建公开笔记主键到路径映射并跳过 null 与空路径', () => {
+    const paths = buildSharedFolderPathMap([
+      { id: 1, title: 'A', username: 'alice', folder_path: [' 目录 ', '子'] },
+      { id: 2, title: 'B', username: 'alice', folder_path: null },
+      { id: 3, title: 'C', username: 'alice', folder_path: [] },
+    ])
+    expect([...paths.entries()]).toEqual([[1, '目录/子']])
+  })
+
+  it('按文件夹主键回溯路径字符串并处理根目录、缺失与异常环', () => {
+    expect(folderPathOf(null, folders)).toBe('')
+    expect(folderPathOf(1, folders)).toBe('项目')
+    expect(folderPathOf(2, folders)).toBe('项目/子目录')
+    expect(folderPathOf(99, folders)).toBe('')
+    expect(
+      folderPathOf(2, [
+        ...folders,
+        { id: 3, name: '环', parent_id: 4 },
+        { id: 4, name: '环2', parent_id: 3 },
+      ]),
+    ).toBe('项目/子目录')
+    expect(
+      folderPathOf(3, [
+        ...folders,
+        { id: 3, name: '环', parent_id: 4 },
+        { id: 4, name: '环2', parent_id: 3 },
+      ]),
+    ).toBe('')
+  })
 })
 
 describe('路径优先回退解析', () => {
@@ -90,6 +123,32 @@ describe('路径优先回退解析', () => {
     expect(resolveSharedTarget('bob', '目录/标题', sharedIndex, pathIndex)).toEqual([9])
     expect(resolveSharedTarget('', '   ', sharedIndex, pathIndex)).toEqual([])
     expect(resolveSharedTarget('alice', '无路径', sharedIndex, pathIndex)).toEqual([])
+  })
+})
+
+describe('Markdown 标题提取', () => {
+  it('提取 ATX 标题，跳过围栏代码块、空标题与尾随井号', () => {
+    const content = [
+      '# 总览',
+      '',
+      '```md',
+      '## 代码里的标题',
+      '```',
+      '',
+      '## 小节 ##',
+      '###### ',
+      '### 子节 ###  ',
+      '正文 ## 不是标题',
+      '~~~',
+      '# 另一个代码块',
+      '~~~',
+    ].join('\n')
+    expect(extractMarkdownHeadings(content)).toEqual([
+      { level: 1, text: '总览' },
+      { level: 2, text: '小节' },
+      { level: 3, text: '子节' },
+    ])
+    expect(extractMarkdownHeadings('')).toEqual([])
   })
 })
 

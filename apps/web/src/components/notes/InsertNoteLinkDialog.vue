@@ -17,6 +17,12 @@ import {
 } from '@/components/notes/noteLinkSyntax'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
+import { extractBlockEntries, type BlockEntry } from '@/utils/noteBlocks'
+import {
+  extractMarkdownHeadings,
+  extractMarkdownSection,
+  folderPathOf,
+} from '@/utils/noteResolution'
 
 const props = withDefaults(
   defineProps<{
@@ -33,6 +39,8 @@ const emit = defineEmits<{
 
 const OWN_LIMIT = 20
 const SHARED_DEBOUNCE_MS = 300
+const SUGGESTION_LIMIT = 8
+const DEFAULT_SUGGESTION_MENU_WIDTH = 240
 
 interface InsertLinkCandidate {
   key: string
@@ -42,6 +50,18 @@ interface InsertLinkCandidate {
   subtitle: string
   username: string | null
   duplicateCount: number
+}
+
+interface AnchorSuggestion {
+  text: string
+  level: number
+  count: number
+}
+
+interface BlockSuggestion {
+  id: string
+  text: string
+  count: number
 }
 
 const { t } = useI18n()
@@ -61,9 +81,28 @@ const sharedLoading = ref(false)
 const sharedError = ref<ApiError | null>(null)
 const sharedHasMore = ref(false)
 const activeIndex = ref(-1)
+const aliasTouched = ref(false)
+const pathTouched = ref(false)
+const pathAutoLoading = ref(false)
+const pathAutoFailed = ref(false)
+const selectedContent = ref('')
+const contentLoading = ref(false)
+const contentError = ref(false)
+const anchorMenuOpen = ref(false)
+const blockMenuOpen = ref(false)
+const anchorActiveIndex = ref(-1)
+const blockActiveIndex = ref(-1)
+const anchorMenuWidth = ref(DEFAULT_SUGGESTION_MENU_WIDTH)
+const blockMenuWidth = ref(DEFAULT_SUGGESTION_MENU_WIDTH)
+const anchorFieldRef = ref<HTMLElement | null>(null)
+const blockFieldRef = ref<HTMLElement | null>(null)
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let requestSequence = 0
 let sharedAbortController: AbortController | null = null
+let pathRequestToken = 0
+let contentToken = 0
+let autoFillingAlias = false
+let autoFillingPath = false
 
 const keyword = computed(() => query.value.trim())
 const canSearchShared = computed(() => Array.from(keyword.value).length >= 2)
@@ -76,6 +115,163 @@ const blockInvalid = computed(
   () => normalizedBlock.value !== '' && !isValidLinkBlockId(normalizedBlock.value),
 )
 const hasValidationError = computed(() => pathInvalid.value || blockInvalid.value)
+
+const headingSuggestions = computed<AnchorSuggestion[]>(() => {
+  const unique = new Map<string, AnchorSuggestion>()
+  for (const heading of extractMarkdownHeadings(selectedContent.value)) {
+    const existing = unique.get(heading.text)
+    unique.set(
+      heading.text,
+      existing === undefined
+        ? { text: heading.text, level: heading.level, count: 1 }
+        : { ...existing, count: existing.count + 1 },
+    )
+  }
+  return [...unique.values()]
+})
+
+const anchorTarget = computed(() => anchor.value.trim().replace(/^#+/, '').trim())
+
+interface BlockScope {
+  scoped: boolean
+  sectionMissing: boolean
+  entries: BlockEntry[]
+}
+
+const blockScope = computed<BlockScope>(() => {
+  const target = anchorTarget.value
+  if (target === '') {
+    return {
+      scoped: false,
+      sectionMissing: false,
+      entries: extractBlockEntries(selectedContent.value),
+    }
+  }
+  const section = extractMarkdownSection(selectedContent.value, target)
+  if (section === null) {
+    return { scoped: true, sectionMissing: true, entries: [] }
+  }
+  return { scoped: true, sectionMissing: false, entries: extractBlockEntries(section) }
+})
+
+const blockSuggestions = computed<BlockSuggestion[]>(() => {
+  const unique = new Map<string, BlockSuggestion>()
+  for (const entry of blockScope.value.entries) {
+    const existing = unique.get(entry.id)
+    unique.set(
+      entry.id,
+      existing === undefined
+        ? { id: entry.id, text: entry.text, count: 1 }
+        : { ...existing, count: existing.count + 1 },
+    )
+  }
+  return [...unique.values()]
+})
+
+const anchorQuery = computed(() => anchorTarget.value.toLocaleLowerCase())
+const blockQuery = computed(() => blockId.value.trim().replace(/^\^+/, '').toLocaleLowerCase())
+
+const filteredAnchorSuggestions = computed<AnchorSuggestion[]>(() => {
+  const query = anchorQuery.value
+  return headingSuggestions.value
+    .filter((option) => query === '' || option.text.toLocaleLowerCase().includes(query))
+    .slice(0, SUGGESTION_LIMIT)
+})
+
+const filteredBlockSuggestions = computed<BlockSuggestion[]>(() => {
+  const query = blockQuery.value
+  return blockSuggestions.value
+    .filter(
+      (option) =>
+        query === '' ||
+        option.id.toLocaleLowerCase().includes(query) ||
+        option.text.toLocaleLowerCase().includes(query),
+    )
+    .slice(0, SUGGESTION_LIMIT)
+})
+
+const anchorMenuStatus = computed(() => {
+  if (contentLoading.value) {
+    return t('notes.editor.insertLink.suggestLoading')
+  }
+  if (contentError.value) {
+    return t('notes.editor.insertLink.suggestLoadError')
+  }
+  if (headingSuggestions.value.length === 0) {
+    return t('notes.editor.insertLink.anchorEmpty')
+  }
+  if (filteredAnchorSuggestions.value.length === 0) {
+    return t('notes.editor.insertLink.suggestNoMatch')
+  }
+  return ''
+})
+
+const blockScopeMessage = computed(() => {
+  if (blockScope.value.scoped && blockScope.value.sectionMissing) {
+    return t('notes.editor.insertLink.blockSectionMissing', { anchor: anchorTarget.value })
+  }
+  if (blockSuggestions.value.length === 0) {
+    return blockScope.value.scoped
+      ? t('notes.editor.insertLink.blockSectionEmpty')
+      : t('notes.editor.insertLink.blockEmpty')
+  }
+  return ''
+})
+
+const blockMenuStatus = computed(() => {
+  if (contentLoading.value) {
+    return t('notes.editor.insertLink.suggestLoading')
+  }
+  if (contentError.value) {
+    return t('notes.editor.insertLink.suggestLoadError')
+  }
+  if (blockScopeMessage.value !== '') {
+    return blockScopeMessage.value
+  }
+  if (filteredBlockSuggestions.value.length === 0) {
+    return t('notes.editor.insertLink.suggestNoMatch')
+  }
+  return ''
+})
+
+const pathAssistText = computed(() => {
+  if (selected.value === null || pathInvalid.value || pathAutoLoading.value) {
+    return ''
+  }
+  return pathAutoFailed.value ? t('notes.editor.insertLink.pathLoadFailed') : ''
+})
+
+const anchorAssistText = computed(() => {
+  if (selected.value === null || contentLoading.value) {
+    return ''
+  }
+  if (contentError.value) {
+    return t('notes.editor.insertLink.suggestLoadError')
+  }
+  return headingSuggestions.value.length === 0 ? t('notes.editor.insertLink.anchorEmpty') : ''
+})
+
+const blockAssistText = computed(() => {
+  if (selected.value === null || contentLoading.value || blockInvalid.value) {
+    return ''
+  }
+  if (contentError.value) {
+    return t('notes.editor.insertLink.suggestLoadError')
+  }
+  return blockScopeMessage.value
+})
+
+const anchorActiveDescendant = computed(() =>
+  anchorMenuOpen.value && anchorActiveIndex.value >= 0
+    ? `insert-link-anchor-option-${String(anchorActiveIndex.value)}`
+    : undefined,
+)
+
+const blockActiveDescendant = computed(() =>
+  blockMenuOpen.value && blockActiveIndex.value >= 0
+    ? `insert-link-block-option-${String(blockActiveIndex.value)}`
+    : undefined,
+)
 
 const matchedOwnNotes = computed(() => {
   const term = keyword.value.toLocaleLowerCase()
@@ -162,6 +358,219 @@ function focusSearchInput(): void {
   })
 }
 
+function setAliasValue(value: string, auto: boolean): void {
+  autoFillingAlias = auto
+  alias.value = value
+  autoFillingAlias = false
+}
+
+function setAutoFolderPath(value: string): void {
+  autoFillingPath = true
+  folderPath.value = value
+  autoFillingPath = false
+}
+
+function closeSuggestionMenus(): void {
+  anchorMenuOpen.value = false
+  blockMenuOpen.value = false
+  anchorActiveIndex.value = -1
+  blockActiveIndex.value = -1
+}
+
+function openSuggestionMenu(kind: 'anchor' | 'block'): void {
+  if (selected.value === null) {
+    return
+  }
+  if (kind === 'anchor') {
+    anchorMenuOpen.value = true
+    const anchorWidth = anchorFieldRef.value?.clientWidth ?? 0
+    anchorMenuWidth.value = anchorWidth > 0 ? anchorWidth : DEFAULT_SUGGESTION_MENU_WIDTH
+    anchorActiveIndex.value = filteredAnchorSuggestions.value.length > 0 ? 0 : -1
+    return
+  }
+  blockMenuOpen.value = true
+  const blockWidth = blockFieldRef.value?.clientWidth ?? 0
+  blockMenuWidth.value = blockWidth > 0 ? blockWidth : DEFAULT_SUGGESTION_MENU_WIDTH
+  blockActiveIndex.value = filteredBlockSuggestions.value.length > 0 ? 0 : -1
+}
+
+function closeAnchorMenu(): void {
+  anchorMenuOpen.value = false
+  anchorActiveIndex.value = -1
+}
+
+function closeBlockMenu(): void {
+  blockMenuOpen.value = false
+  blockActiveIndex.value = -1
+}
+
+function moveAnchorCursor(delta: number): void {
+  if (!anchorMenuOpen.value) {
+    openSuggestionMenu('anchor')
+  }
+  const count = filteredAnchorSuggestions.value.length
+  if (count === 0) {
+    anchorActiveIndex.value = -1
+    return
+  }
+  if (anchorActiveIndex.value < 0) {
+    anchorActiveIndex.value = delta > 0 ? 0 : count - 1
+    return
+  }
+  anchorActiveIndex.value = (anchorActiveIndex.value + delta + count) % count
+}
+
+function moveBlockCursor(delta: number): void {
+  if (!blockMenuOpen.value) {
+    openSuggestionMenu('block')
+  }
+  const count = filteredBlockSuggestions.value.length
+  if (count === 0) {
+    blockActiveIndex.value = -1
+    return
+  }
+  if (blockActiveIndex.value < 0) {
+    blockActiveIndex.value = delta > 0 ? 0 : count - 1
+    return
+  }
+  blockActiveIndex.value = (blockActiveIndex.value + delta + count) % count
+}
+
+function chooseAnchorSuggestion(option: AnchorSuggestion): void {
+  anchor.value = option.text
+  closeAnchorMenu()
+}
+
+function chooseBlockSuggestion(option: BlockSuggestion): void {
+  blockId.value = option.id
+  closeBlockMenu()
+}
+
+function onAnchorEnter(event: KeyboardEvent): void {
+  const option = filteredAnchorSuggestions.value[anchorActiveIndex.value]
+  if (anchorMenuOpen.value && anchorActiveIndex.value >= 0 && option !== undefined) {
+    event.preventDefault()
+    chooseAnchorSuggestion(option)
+    return
+  }
+  event.preventDefault()
+  insertSelected()
+}
+
+function onBlockEnter(event: KeyboardEvent): void {
+  const option = filteredBlockSuggestions.value[blockActiveIndex.value]
+  if (blockMenuOpen.value && blockActiveIndex.value >= 0 && option !== undefined) {
+    event.preventDefault()
+    chooseBlockSuggestion(option)
+    return
+  }
+  event.preventDefault()
+  insertSelected()
+}
+
+function onAnchorEscape(event: KeyboardEvent): void {
+  if (!anchorMenuOpen.value) {
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  closeAnchorMenu()
+}
+
+function onBlockEscape(event: KeyboardEvent): void {
+  if (!blockMenuOpen.value) {
+    return
+  }
+  event.preventDefault()
+  event.stopPropagation()
+  closeBlockMenu()
+}
+
+async function loadCandidateContent(candidate: InsertLinkCandidate, token: number): Promise<void> {
+  if (candidate.kind === 'own') {
+    selectedContent.value = store.byId(candidate.id)?.content_md ?? ''
+    contentLoading.value = false
+    contentError.value = false
+    return
+  }
+  contentLoading.value = true
+  contentError.value = false
+  selectedContent.value = ''
+  try {
+    const detail = await store.loadSharedContent(candidate.id)
+    if (token !== contentToken) {
+      return
+    }
+    selectedContent.value = detail.content_md
+  } catch {
+    if (token !== contentToken) {
+      return
+    }
+    contentError.value = true
+  } finally {
+    if (token === contentToken) {
+      contentLoading.value = false
+    }
+  }
+}
+
+function startCandidateContent(candidate: InsertLinkCandidate): void {
+  contentToken += 1
+  void loadCandidateContent(candidate, contentToken)
+}
+
+function retrySelectedContent(): void {
+  if (selected.value === null) {
+    return
+  }
+  contentToken += 1
+  void loadCandidateContent(selected.value, contentToken)
+}
+
+async function loadSharedAutoPath(candidate: InsertLinkCandidate): Promise<void> {
+  const token = ++pathRequestToken
+  pathAutoLoading.value = true
+  pathAutoFailed.value = false
+  await store.fetchSharedFolders()
+  if (token !== pathRequestToken || selected.value?.key !== candidate.key) {
+    return
+  }
+  pathAutoLoading.value = false
+  if (store.sharedFoldersRequest.status === 'error') {
+    if (!pathTouched.value) {
+      pathAutoFailed.value = true
+    }
+    return
+  }
+  if (!pathTouched.value) {
+    setAutoFolderPath(store.sharedFolderPaths.get(candidate.id) ?? '')
+  }
+}
+
+function autoFillCandidate(candidate: InsertLinkCandidate): void {
+  pathRequestToken += 1
+  pathAutoLoading.value = false
+  pathAutoFailed.value = false
+  pathTouched.value = false
+  setAutoFolderPath('')
+  if (!aliasTouched.value) {
+    setAliasValue(candidate.title, true)
+  }
+  if (candidate.kind === 'own') {
+    const note = store.byId(candidate.id)
+    setAutoFolderPath(folderPathOf(note?.folder_id ?? null, store.folders))
+    return
+  }
+  const knownPath = store.sharedFolderPaths.get(candidate.id)
+  if (knownPath !== undefined) {
+    setAutoFolderPath(knownPath)
+    return
+  }
+  if (store.sharedFoldersRequest.status !== 'success') {
+    void loadSharedAutoPath(candidate)
+  }
+}
+
 function cancelPending(): void {
   if (debounceTimer !== null) {
     clearTimeout(debounceTimer)
@@ -236,12 +645,22 @@ function retryShared(): void {
 
 function resetState(): void {
   cancelPending()
+  closeSuggestionMenus()
+  pathRequestToken += 1
+  contentToken += 1
+  pathAutoLoading.value = false
+  pathAutoFailed.value = false
+  pathTouched.value = false
+  contentLoading.value = false
+  contentError.value = false
+  selectedContent.value = ''
   query.value = ''
   selected.value = null
-  alias.value = ''
+  setAliasValue('', true)
+  aliasTouched.value = false
   anchor.value = ''
   embed.value = false
-  folderPath.value = ''
+  setAutoFolderPath('')
   blockId.value = ''
   sharedNotes.value = []
   sharedLoading.value = false
@@ -250,13 +669,50 @@ function resetState(): void {
   activeIndex.value = -1
 }
 
+watch(
+  alias,
+  () => {
+    if (!autoFillingAlias) {
+      aliasTouched.value = true
+    }
+  },
+  { flush: 'sync' },
+)
+watch(
+  folderPath,
+  () => {
+    if (!autoFillingPath) {
+      pathTouched.value = true
+      pathAutoFailed.value = false
+    }
+  },
+  { flush: 'sync' },
+)
+watch(
+  filteredAnchorSuggestions,
+  (options) => {
+    anchorActiveIndex.value = options.length > 0 ? 0 : -1
+  },
+  { flush: 'sync' },
+)
+watch(
+  filteredBlockSuggestions,
+  (options) => {
+    blockActiveIndex.value = options.length > 0 ? 0 : -1
+  },
+  { flush: 'sync' },
+)
 watch(query, scheduleSharedSearch)
 watch(
   () => props.modelValue,
   (open) => {
     if (open) {
       resetState()
-      alias.value = props.initialAlias.trim()
+      const initialAlias = props.initialAlias.trim()
+      if (initialAlias !== '') {
+        alias.value = initialAlias
+        aliasTouched.value = true
+      }
       scheduleSharedSearch()
       return
     }
@@ -264,7 +720,11 @@ watch(
   },
   { immediate: true },
 )
-onBeforeUnmount(cancelPending)
+onBeforeUnmount(() => {
+  cancelPending()
+  pathRequestToken += 1
+  contentToken += 1
+})
 
 function isSelected(candidate: InsertLinkCandidate): boolean {
   return selected.value?.key === candidate.key
@@ -280,7 +740,15 @@ const embedDisabled = computed(() => {
 })
 
 function selectCandidate(candidate: InsertLinkCandidate, focusSearch = true): void {
+  const changed = selected.value?.key !== candidate.key
   selected.value = candidate
+  if (changed) {
+    closeSuggestionMenus()
+    anchor.value = ''
+    blockId.value = ''
+    autoFillCandidate(candidate)
+    startCandidateContent(candidate)
+  }
   if (isCurrentNote(candidate)) {
     embed.value = false
   }
@@ -290,14 +758,19 @@ function selectCandidate(candidate: InsertLinkCandidate, focusSearch = true): vo
 }
 
 function clearSelection(): void {
+  closeSuggestionMenus()
+  pathRequestToken += 1
+  contentToken += 1
+  pathAutoLoading.value = false
+  pathAutoFailed.value = false
+  contentLoading.value = false
+  contentError.value = false
+  selectedContent.value = ''
   selected.value = null
 }
 
 function chooseAndInsert(candidate: InsertLinkCandidate): void {
-  selected.value = candidate
-  if (isCurrentNote(candidate)) {
-    embed.value = false
-  }
+  selectCandidate(candidate, false)
   insertSelected()
 }
 
@@ -555,18 +1028,118 @@ function clearSearch(): void {
             variant="outlined"
             @keydown.enter.prevent="insertSelected"
           />
-          <v-text-field
-            v-model="anchor"
-            :aria-describedby="selected === null ? 'insert-link-select-first' : undefined"
-            data-test="insert-link-anchor"
-            density="compact"
-            :disabled="selected === null"
-            hide-details
-            :label="t('notes.editor.insertLink.anchorLabel')"
-            :placeholder="t('notes.editor.insertLink.anchorHint')"
-            variant="outlined"
-            @keydown.enter.prevent="insertSelected"
-          />
+          <div ref="anchorFieldRef" class="insert-link-suggest-field">
+            <v-text-field
+              v-model="anchor"
+              :aria-activedescendant="anchorActiveDescendant"
+              aria-autocomplete="list"
+              :aria-controls="anchorMenuOpen ? 'insert-link-anchor-menu' : undefined"
+              :aria-describedby="selected === null ? 'insert-link-select-first' : undefined"
+              :aria-expanded="anchorMenuOpen ? 'true' : 'false'"
+              aria-haspopup="listbox"
+              data-test="insert-link-anchor"
+              density="compact"
+              :disabled="selected === null"
+              hide-details="auto"
+              :hint="anchorAssistText"
+              :label="t('notes.editor.insertLink.anchorLabel')"
+              :persistent-hint="anchorAssistText !== ''"
+              :placeholder="t('notes.editor.insertLink.anchorHint')"
+              role="combobox"
+              variant="outlined"
+              @blur="closeAnchorMenu"
+              @focus="openSuggestionMenu('anchor')"
+              @keydown.down.prevent="moveAnchorCursor(1)"
+              @keydown.enter="onAnchorEnter"
+              @keydown.esc="onAnchorEscape"
+              @keydown.up.prevent="moveAnchorCursor(-1)"
+            >
+              <template v-if="contentLoading" #append-inner>
+                <v-progress-circular
+                  :aria-label="t('notes.editor.insertLink.suggestLoading')"
+                  color="secondary"
+                  indeterminate
+                  size="16"
+                  width="2"
+                />
+              </template>
+            </v-text-field>
+            <v-menu
+              v-model="anchorMenuOpen"
+              :activator="anchorFieldRef ?? undefined"
+              :close-on-content-click="false"
+              location="bottom start"
+              :min-width="anchorMenuWidth"
+              :open-on-click="false"
+              :open-on-focus="false"
+            >
+              <v-list
+                id="insert-link-anchor-menu"
+                class="insert-link-suggest-list"
+                data-test="insert-link-anchor-menu"
+                density="compact"
+                role="listbox"
+                rounded="lg"
+              >
+                <template v-if="filteredAnchorSuggestions.length > 0">
+                  <v-list-item
+                    v-for="(option, index) in filteredAnchorSuggestions"
+                    :key="option.text"
+                    :active="index === anchorActiveIndex"
+                    :class="{ 'insert-link-cursor': index === anchorActiveIndex }"
+                    :data-test="`insert-link-anchor-option-${String(index)}`"
+                    role="option"
+                    rounded="lg"
+                    @click="chooseAnchorSuggestion(option)"
+                    @mousedown.prevent
+                  >
+                    <template #prepend>
+                      <v-chip color="secondary" size="x-small" variant="tonal">
+                        {{
+                          t('notes.editor.insertLink.headingLevelBadge', {
+                            level: option.level,
+                          })
+                        }}
+                      </v-chip>
+                    </template>
+                    <v-list-item-title>{{ option.text }}</v-list-item-title>
+                    <template v-if="option.count > 1" #append>
+                      <v-chip color="warning" size="x-small" variant="tonal">
+                        {{
+                          t('notes.editor.insertLink.suggestDuplicate', {
+                            count: option.count,
+                          })
+                        }}
+                      </v-chip>
+                    </template>
+                  </v-list-item>
+                </template>
+                <div
+                  v-else
+                  class="insert-link-suggest-state"
+                  data-test="insert-link-anchor-suggest-state"
+                  :role="contentError ? 'alert' : 'status'"
+                >
+                  <v-icon
+                    aria-hidden="true"
+                    :icon="contentError ? 'mdi-alert-circle-outline' : 'mdi-information-outline'"
+                    size="16"
+                  />
+                  <span>{{ anchorMenuStatus }}</span>
+                  <v-btn
+                    v-if="contentError"
+                    color="primary"
+                    density="compact"
+                    variant="text"
+                    @click="retrySelectedContent"
+                    @mousedown.prevent
+                  >
+                    {{ t('notes.editor.insertLink.retry') }}
+                  </v-btn>
+                </div>
+              </v-list>
+            </v-menu>
+          </div>
         </div>
         <div class="insert-link-fields">
           <v-text-field
@@ -579,28 +1152,136 @@ function clearSearch(): void {
             :error="pathInvalid"
             :error-messages="pathInvalid ? t('notes.editor.insertLink.pathInvalid') : []"
             hide-details="auto"
+            :hint="pathAssistText"
             :label="t('notes.editor.insertLink.pathLabel')"
+            :persistent-hint="pathAssistText !== ''"
             :placeholder="t('notes.editor.insertLink.pathPlaceholder')"
             spellcheck="false"
             variant="outlined"
             @keydown.enter.prevent="insertSelected"
-          />
-          <v-text-field
-            v-model="blockId"
-            :aria-describedby="selected === null ? 'insert-link-select-first' : undefined"
-            autocapitalize="off"
-            data-test="insert-link-block"
-            density="compact"
-            :disabled="selected === null"
-            :error="blockInvalid"
-            :error-messages="blockInvalid ? t('notes.editor.insertLink.blockInvalid') : []"
-            hide-details="auto"
-            :label="t('notes.editor.insertLink.blockLabel')"
-            :placeholder="t('notes.editor.insertLink.blockPlaceholder')"
-            spellcheck="false"
-            variant="outlined"
-            @keydown.enter.prevent="insertSelected"
-          />
+          >
+            <template v-if="pathAutoLoading" #append-inner>
+              <v-progress-circular
+                :aria-label="t('notes.editor.insertLink.pathLoading')"
+                color="secondary"
+                indeterminate
+                size="16"
+                width="2"
+              />
+            </template>
+          </v-text-field>
+          <div ref="blockFieldRef" class="insert-link-suggest-field">
+            <v-text-field
+              v-model="blockId"
+              :aria-activedescendant="blockActiveDescendant"
+              aria-autocomplete="list"
+              :aria-controls="blockMenuOpen ? 'insert-link-block-menu' : undefined"
+              :aria-describedby="selected === null ? 'insert-link-select-first' : undefined"
+              :aria-expanded="blockMenuOpen ? 'true' : 'false'"
+              aria-haspopup="listbox"
+              autocapitalize="off"
+              data-test="insert-link-block"
+              density="compact"
+              :disabled="selected === null"
+              :error="blockInvalid"
+              :error-messages="blockInvalid ? t('notes.editor.insertLink.blockInvalid') : []"
+              hide-details="auto"
+              :hint="blockAssistText"
+              :label="t('notes.editor.insertLink.blockLabel')"
+              :persistent-hint="blockAssistText !== ''"
+              :placeholder="t('notes.editor.insertLink.blockPlaceholder')"
+              role="combobox"
+              spellcheck="false"
+              variant="outlined"
+              @blur="closeBlockMenu"
+              @focus="openSuggestionMenu('block')"
+              @keydown.down.prevent="moveBlockCursor(1)"
+              @keydown.enter="onBlockEnter"
+              @keydown.esc="onBlockEscape"
+              @keydown.up.prevent="moveBlockCursor(-1)"
+            >
+              <template v-if="contentLoading" #append-inner>
+                <v-progress-circular
+                  :aria-label="t('notes.editor.insertLink.suggestLoading')"
+                  color="secondary"
+                  indeterminate
+                  size="16"
+                  width="2"
+                />
+              </template>
+            </v-text-field>
+            <v-menu
+              v-model="blockMenuOpen"
+              :activator="blockFieldRef ?? undefined"
+              :close-on-content-click="false"
+              location="bottom start"
+              :min-width="blockMenuWidth"
+              :open-on-click="false"
+              :open-on-focus="false"
+            >
+              <v-list
+                id="insert-link-block-menu"
+                class="insert-link-suggest-list"
+                data-test="insert-link-block-menu"
+                density="compact"
+                role="listbox"
+                rounded="lg"
+              >
+                <template v-if="filteredBlockSuggestions.length > 0">
+                  <v-list-item
+                    v-for="(option, index) in filteredBlockSuggestions"
+                    :key="option.id"
+                    :active="index === blockActiveIndex"
+                    :class="{ 'insert-link-cursor': index === blockActiveIndex }"
+                    :data-test="`insert-link-block-option-${String(index)}`"
+                    role="option"
+                    rounded="lg"
+                    @click="chooseBlockSuggestion(option)"
+                    @mousedown.prevent
+                  >
+                    <v-list-item-title>
+                      <code class="insert-link-suggest-code">^{{ option.id }}</code>
+                    </v-list-item-title>
+                    <v-list-item-subtitle v-if="option.text !== ''">
+                      {{ option.text }}
+                    </v-list-item-subtitle>
+                    <template v-if="option.count > 1" #append>
+                      <v-chip color="warning" size="x-small" variant="tonal">
+                        {{
+                          t('notes.editor.insertLink.suggestDuplicate', {
+                            count: option.count,
+                          })
+                        }}
+                      </v-chip>
+                    </template>
+                  </v-list-item>
+                </template>
+                <div
+                  v-else
+                  class="insert-link-suggest-state"
+                  data-test="insert-link-block-suggest-state"
+                  :role="contentError ? 'alert' : 'status'"
+                >
+                  <v-icon
+                    aria-hidden="true"
+                    :icon="contentError ? 'mdi-alert-circle-outline' : 'mdi-information-outline'"
+                    size="16"
+                  />
+                  <span>{{ blockMenuStatus }}</span>
+                  <v-btn
+                    v-if="contentError"
+                    color="primary"
+                    density="compact"
+                    variant="text"
+                    @click="retrySelectedContent"
+                    @mousedown.prevent
+                  >
+                    {{ t('notes.editor.insertLink.retry') }}
+                  </v-btn>
+                </div>
+              </v-list>
+            </v-menu>
+          </div>
         </div>
         <div class="insert-link-advanced">
           <v-switch
@@ -720,6 +1401,32 @@ function clearSearch(): void {
   }
 }
 
+.insert-link-suggest-field {
+  min-width: 0;
+}
+
+.insert-link-suggest-list {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.insert-link-suggest-state {
+  display: flex;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  padding: var(--v-style-spacing-2) var(--v-style-spacing-3);
+  font-size: 12px;
+  color: rgb(var(--v-theme-on-surface-variant));
+
+  span {
+    flex: 1;
+  }
+}
+
+.insert-link-suggest-code {
+  font-family: monospace;
+}
+
 .insert-link-advanced {
   display: flex;
   flex-wrap: wrap;
@@ -758,6 +1465,10 @@ function clearSearch(): void {
   .insert-link-fields {
     flex-direction: column;
     gap: var(--v-style-spacing-2);
+  }
+
+  .insert-link-suggest-list {
+    max-height: 40vh;
   }
 }
 </style>

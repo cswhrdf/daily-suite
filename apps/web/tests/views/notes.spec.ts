@@ -1863,12 +1863,12 @@ describe('NotesView', () => {
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await flushPromises()
     expect(document.querySelector('[data-test="insert-link-preview-text"]')?.textContent).toBe(
-      '[[项目决策记录]]',
+      '[[工作/项目/项目决策记录]]',
     )
     document.querySelector<HTMLButtonElement>('[data-test="insert-link-submit"]')?.click()
     await flushPromises()
 
-    const inserted = '[[项目决策记录]]'
+    const inserted = '[[工作/项目/项目决策记录]]'
     expect(noteSourceEditorApplyEdit).toHaveBeenCalledWith({
       from: 0,
       to: 0,

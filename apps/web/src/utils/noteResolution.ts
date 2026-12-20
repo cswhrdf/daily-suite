@@ -26,7 +26,10 @@ const TITLE_SEPARATOR = '\u0001'
 function pathSegmentsKey(folderPath: readonly string[]): string {
   return folderPath.map((segment) => segment.trim()).join(SEGMENT_SEPARATOR)
 }
-
+export interface MarkdownHeading {
+  level: number
+  text: string
+}
 /** 自己的笔记路径索引键：文件夹路径 + 标题。 */
 export function ownPathIndexKey(folderPath: readonly string[], title: string): string {
   return `${pathSegmentsKey(folderPath)}${TITLE_SEPARATOR}${title.trim()}`
@@ -109,6 +112,29 @@ export function buildSharedFolderPathIndex(
   return index
 }
 
+/** 构建公开笔记主键 → 文件夹路径字符串映射，供插入链接对话框回填路径。 */
+export function buildSharedFolderPathMap(
+  entries: readonly SharedFolderEntry[],
+): ReadonlyMap<number, string> {
+  const paths = new Map<number, string>()
+  for (const entry of entries) {
+    if (entry.folder_path === null || entry.folder_path.length === 0) {
+      continue
+    }
+    paths.set(entry.id, entry.folder_path.map((segment) => segment.trim()).join('/'))
+  }
+  return paths
+}
+
+/** 返回文件夹主键对应的路径字符串；根目录、缺失或异常环返回空字符串。 */
+export function folderPathOf(folderId: number | null, folders: readonly FolderPathNode[]): string {
+  if (folderId === null) {
+    return ''
+  }
+  const chain = folderChain(folderId, new Map(folders.map((folder) => [folder.id, folder])))
+  return chain === null ? '' : chain.join('/')
+}
+
 function resolveWithPath(
   rawTitle: string,
   exactLookup: (title: string) => readonly number[] | undefined,
@@ -174,6 +200,44 @@ export function resolveSharedTarget(
     (folderPath, candidate) =>
       sharedPathIndex.get(sharedPathIndexKey(username, folderPath, candidate)),
   )
+}
+
+/** 提取 Markdown 中的全部 ATX 标题，跳过围栏代码块并忽略空标题。 */
+export function extractMarkdownHeadings(content: string): MarkdownHeading[] {
+  const headings: MarkdownHeading[] = []
+  let fenceChar = ''
+  let fenceLength = 0
+  for (const line of content.split(/\r?\n/)) {
+    if (fenceChar === '') {
+      const fenceMatch = /^\s*(`{3,}|~{3,})/.exec(line)
+      if (fenceMatch !== null) {
+        const fence = fenceMatch[1] ?? ''
+        fenceChar = fence[0] ?? ''
+        fenceLength = fence.length
+        continue
+      }
+      const headingMatch = /^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(line)
+      if (headingMatch === null) {
+        continue
+      }
+      const text = (headingMatch[2] ?? '').trim()
+      if (text !== '') {
+        headings.push({ level: (headingMatch[1] ?? '#').length, text })
+      }
+      continue
+    }
+    const closeMatch = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+    const closeFence = closeMatch?.[1] ?? ''
+    if (
+      closeFence !== '' &&
+      (closeFence[0] ?? '') === fenceChar &&
+      closeFence.length >= fenceLength
+    ) {
+      fenceChar = ''
+      fenceLength = 0
+    }
+  }
+  return headings
 }
 
 /** 提取 Markdown 中指定标题及其下属内容的小节；找不到返回 `null`。 */

@@ -44,7 +44,11 @@ import {
   upsertInto,
 } from '@/utils/normalize'
 import { backlinksOf, buildSharedIndex, buildTitleIndex } from '@/utils/noteGraph'
-import { buildOwnPathIndex, buildSharedFolderPathIndex } from '@/utils/noteResolution'
+import {
+  buildOwnPathIndex,
+  buildSharedFolderPathIndex,
+  buildSharedFolderPathMap,
+} from '@/utils/noteResolution'
 import { buildFolderTree, flattenFolderTree } from '@/utils/notes'
 
 const CREATE_NOTE_KEY = 'note:create'
@@ -89,6 +93,8 @@ export const useNotesStore = defineStore('notes', () => {
   const sharedLoadingMore = ref(false)
   const sharedIndex = ref<ReadonlyMap<string, readonly number[]>>(new Map())
   const sharedPathIndex = ref<ReadonlyMap<string, readonly number[]>>(new Map())
+  const sharedFolderPaths = ref<ReadonlyMap<number, string>>(new Map())
+  const sharedFoldersRequest = ref<RequestState<ApiError>>(createRequestState<ApiError>())
   const sharedContentCache = new Map<number, SharedNoteDetail>()
   const sharedContentPending = new Map<number, Promise<SharedNoteDetail>>()
   let listSequence = 0
@@ -316,10 +322,19 @@ export const useNotesStore = defineStore('notes', () => {
 
   /** 读取公开笔记路径索引；失败时保留已有索引，路径引用按失效样式降级。 */
   async function fetchSharedFolders(): Promise<void> {
+    sharedFoldersRequest.value.status =
+      sharedFoldersRequest.value.lastLoadedAt === null ? 'loading' : 'refreshing'
+    sharedFoldersRequest.value.error = null
     try {
-      sharedPathIndex.value = buildSharedFolderPathIndex(await getSharedFoldersApi())
-    } catch {
+      const entries = await getSharedFoldersApi()
+      sharedPathIndex.value = buildSharedFolderPathIndex(entries)
+      sharedFolderPaths.value = buildSharedFolderPathMap(entries)
+      sharedFoldersRequest.value.status = 'success'
+      sharedFoldersRequest.value.lastLoadedAt = Date.now()
+    } catch (error: unknown) {
       // 跨用户路径索引同样只是增强信息，失败不阻断页面加载。
+      sharedFoldersRequest.value.status = 'error'
+      sharedFoldersRequest.value.error = error as ApiError
     }
   }
 
@@ -505,6 +520,8 @@ export const useNotesStore = defineStore('notes', () => {
     detailRequest,
     activeNoteId,
     activeDetail,
+    sharedFolderPaths,
+    sharedFoldersRequest,
     mutationPendingIds,
     sharedNotes,
     sharedNext,

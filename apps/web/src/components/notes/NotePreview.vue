@@ -19,7 +19,7 @@ import {
   type WikilinkResolvers,
 } from '@/components/notes/extensions'
 import { attributeText, parseNoteIdList } from '@/utils/noteGraph'
-import { countBlockId } from '@/utils/noteBlocks'
+import { countBlockId, extractBlockContent } from '@/utils/noteBlocks'
 import {
   extractMarkdownSection,
   resolveOwnTarget,
@@ -105,6 +105,7 @@ interface EmbedTargetInfo {
   title: string
   label: string
   anchor: string | null
+  blockId: string | null
   username: string | null
   reason: 'missing' | 'ambiguous' | null
 }
@@ -287,6 +288,7 @@ function readEmbedInfo(figure: HTMLElement): EmbedTargetInfo {
     title,
     label: figure.dataset['embedLabel'] ?? title,
     anchor: figure.dataset['embedAnchor'] ?? null,
+    blockId: figure.dataset['embedBlock'] ?? null,
     username: figure.dataset['embedUsername'] ?? null,
     reason,
   }
@@ -295,10 +297,17 @@ function readEmbedInfo(figure: HTMLElement): EmbedTargetInfo {
 function embedTargetHref(info: EmbedTargetInfo): string {
   const idText = String(info.id)
   const base = info.kind === 'shared' ? `/notes/shared/${idText}` : `/notes?note=${idText}`
-  if (info.anchor === null) {
+  const params: string[] = []
+  if (info.anchor !== null) {
+    params.push(`anchor=${encodeURIComponent(info.anchor)}`)
+  }
+  if (info.blockId !== null) {
+    params.push(`block=${encodeURIComponent(info.blockId)}`)
+  }
+  if (params.length === 0) {
     return base
   }
-  return `${base}${info.kind === 'shared' ? '?' : '&'}anchor=${encodeURIComponent(info.anchor)}`
+  return `${base}${info.kind === 'shared' ? '?' : '&'}${params.join('&')}`
 }
 
 function buildEmbedHeader(info: EmbedTargetInfo): HTMLElement {
@@ -330,6 +339,9 @@ function buildEmbedHeader(info: EmbedTargetInfo): HTMLElement {
     }
     if (info.anchor !== null) {
       link.setAttribute('data-note-anchor', info.anchor)
+    }
+    if (info.blockId !== null) {
+      link.setAttribute('data-note-block', info.blockId)
     }
     header.append(link)
   }
@@ -455,11 +467,12 @@ function renderEmbedReady(
   setupEmbedCollapse(figure, body, content, state.depth)
 }
 
-function contentForEmbed(content: string, anchor: string | null): string {
-  if (anchor === null) {
-    return content
+function contentForEmbed(content: string, anchor: string | null, blockId: string | null): string {
+  const scoped = anchor === null ? content : (extractMarkdownSection(content, anchor) ?? content)
+  if (blockId === null) {
+    return scoped
   }
-  return extractMarkdownSection(content, anchor) ?? content
+  return extractBlockContent(scoped, blockId) ?? scoped
 }
 
 function isNotFoundError(error: unknown): boolean {
@@ -525,7 +538,7 @@ function hydrateEmbed(figure: HTMLElement, state: EmbedState, revision: number):
     renderEmbedReady(
       figure,
       info,
-      contentForEmbed(note.content_md, info.anchor),
+      contentForEmbed(note.content_md, info.anchor, info.blockId),
       state.pluginKeys,
       state,
       revision,
@@ -552,7 +565,7 @@ function hydrateEmbed(figure: HTMLElement, state: EmbedState, revision: number):
       renderEmbedReady(
         figure,
         info,
-        contentForEmbed(detail.content_md, info.anchor),
+        contentForEmbed(detail.content_md, info.anchor, info.blockId),
         enabledPluginKeysOf(detail.resolved_plugins),
         state,
         revision,
