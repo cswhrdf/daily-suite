@@ -15,7 +15,6 @@ import { useSnackbarState } from '@/composables/useSnackbar'
 import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
-import { useUiStore } from '@/stores/ui'
 import NotesView from '@/views/NotesView.vue'
 
 import {
@@ -848,9 +847,9 @@ describe('NotesView', () => {
     expect(header.text()).toContain('共 3 篇')
 
     // 搜索框内嵌弱化，右侧补快捷键提示；搜索行只保留搜索框本身。
-    expect(wrapper.get('.notes-browser-search').text()).toContain('Ctrl + K')
+    expect(wrapper.get('.notes-browser-search').text()).toContain('Ctrl + Shift + F')
     expect(field(wrapper, 'notes-search').find('input').attributes('aria-keyshortcuts')).toBe(
-      'Control+K Meta+K',
+      'Control+Shift+F Meta+Shift+F',
     )
     expect(wrapper.find('.notes-browser-search-row [data-test="folder-create"]').exists()).toBe(
       false,
@@ -862,8 +861,8 @@ describe('NotesView', () => {
     expect(create.classes()).toContain('notes-browser-create')
     expect(create.find('.mdi-note-plus-outline').exists()).toBe(true)
     expect(create.text()).toContain('新建笔记')
-    expect(create.text()).toContain('Ctrl + N')
-    expect(create.attributes('aria-keyshortcuts')).toBe('Control+N Meta+N')
+    expect(create.text()).toContain('Ctrl + Alt + N')
+    expect(create.attributes('aria-keyshortcuts')).toBe('Control+Alt+N Meta+Alt+N')
 
     // 新建文件夹与新建笔记并排等宽、同配色，用文件夹图标。
     const folderCreate = wrapper.get('[data-test="folder-create"]')
@@ -872,7 +871,7 @@ describe('NotesView', () => {
     expect(folderCreate.classes()).not.toContain('notes-browser-create-secondary')
     expect(folderCreate.find('.mdi-folder-plus-outline').exists()).toBe(true)
     expect(folderCreate.text()).toContain('新建文件夹')
-    expect(folderCreate.text()).not.toContain('Ctrl + N')
+    expect(folderCreate.text()).not.toContain('Ctrl + Alt + N')
     expect(folderCreate.element.parentElement).toBe(create.element.parentElement)
 
     // 非搜索态：只显示底部拖拽提示，不显示输入框下方的就地提示。
@@ -888,13 +887,25 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('笔记页 Ctrl/Cmd+N 新建草稿，阻塞浮层打开时拦截但不新建', async () => {
+  it('笔记页 Ctrl/Cmd+Alt+N 新建草稿，浏览器保留的 Ctrl/Cmd+N 不响应，阻塞浮层打开时拦截但不新建', async () => {
     const { wrapper } = await mountView()
+    expect(wrapper.find('[data-test="note-draft-title"]').exists()).toBe(false)
+
+    const reserved = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      key: 'n',
+    })
+    window.dispatchEvent(reserved)
+    await flushPromises()
+    expect(reserved.defaultPrevented).toBe(false)
     expect(wrapper.find('[data-test="note-draft-title"]').exists()).toBe(false)
 
     const create = new KeyboardEvent('keydown', {
       bubbles: true,
       cancelable: true,
+      altKey: true,
       ctrlKey: true,
       key: 'n',
     })
@@ -912,6 +923,7 @@ describe('NotesView', () => {
     const blocked = new KeyboardEvent('keydown', {
       bubbles: true,
       cancelable: true,
+      altKey: true,
       ctrlKey: true,
       key: 'n',
     })
@@ -923,7 +935,7 @@ describe('NotesView', () => {
     second.wrapper.unmount()
   })
 
-  it('笔记页搜索聚焦 token 会聚焦并全选搜索框，移动端无浏览面板时安全忽略', async () => {
+  it('笔记页 Ctrl/Cmd+Shift+F 聚焦并全选搜索框，移动端无浏览面板时安全忽略', async () => {
     const { wrapper, store } = await mountView()
     store.filters.search = '会议'
     await flushPromises()
@@ -931,19 +943,153 @@ describe('NotesView', () => {
     if (!(input instanceof HTMLInputElement)) {
       throw new Error('找不到笔记搜索输入框')
     }
-    useUiStore().requestNotesSearchFocus()
+
+    const focusEvent = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      shiftKey: true,
+      key: 'f',
+    })
+    window.dispatchEvent(focusEvent)
     await flushPromises()
+    expect(focusEvent.defaultPrevented).toBe(true)
     expect(document.activeElement).toBe(input)
     expect(input.selectionStart).toBe(0)
     expect(input.selectionEnd).toBe(2)
+
+    input.blur()
+    const overlay = document.createElement('div')
+    overlay.className = 'v-overlay--active'
+    overlay.innerHTML = '<div role="dialog"></div>'
+    document.body.append(overlay)
+    const blocked = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      shiftKey: true,
+      key: 'f',
+    })
+    window.dispatchEvent(blocked)
+    await flushPromises()
+    expect(blocked.defaultPrevented).toBe(true)
+    expect(document.activeElement).not.toBe(input)
+    overlay.remove()
     wrapper.unmount()
 
     display.smAndDown = true
     const mobile = await mountView()
-    useUiStore().requestNotesSearchFocus()
+    const mobileEvent = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      shiftKey: true,
+      key: 'f',
+    })
+    window.dispatchEvent(mobileEvent)
     await flushPromises()
+    expect(mobileEvent.defaultPrevented).toBe(true)
     expect(mobile.wrapper.find('[data-test="notes-search"]').exists()).toBe(false)
     mobile.wrapper.unmount()
+  })
+
+  it('页面 F2 重命名当前打开笔记、焦点所在行与筛选中的文件夹，浮层与行内标题时忽略', async () => {
+    const { wrapper } = await mountView()
+
+    // 焦点在文件夹行的折叠按钮上：解析所属节点并重命名该文件夹。
+    const folderToggle = wrapper.get('[data-test="folder-toggle-1"]')
+    ;(folderToggle.element as HTMLElement).focus()
+    const folderFocusEvent = new KeyboardEvent('keydown', {
+      key: 'F2',
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(folderFocusEvent)
+    await flushPromises()
+    expect(folderFocusEvent.defaultPrevented).toBe(true)
+    expect(wrapper.find('[data-test="folder-name-1"]').exists()).toBe(true)
+
+    // 行内标题输入框聚焦时忽略 F2，不重复触发也不拦截默认行为。
+    const inlineInput = wrapper.get('[data-test="folder-name-1"]')
+    ;(inlineInput.element as HTMLElement).focus()
+    const inlineEvent = new KeyboardEvent('keydown', {
+      key: 'F2',
+      bubbles: true,
+      cancelable: true,
+    })
+    inlineInput.element.dispatchEvent(inlineEvent)
+    await flushPromises()
+    expect(inlineEvent.defaultPrevented).toBe(false)
+    await wrapper.get('[data-test="folder-name-1-cancel"]').trigger('click')
+    await flushPromises()
+
+    // 焦点在页面空白且已打开笔记：回退重命名当前笔记。
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur()
+    }
+    const noteFallback = new KeyboardEvent('keydown', {
+      key: 'F2',
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(noteFallback)
+    await flushPromises()
+    expect(noteFallback.defaultPrevented).toBe(true)
+    expect(wrapper.find('[data-test="note-title-1"]').exists()).toBe(true)
+    await wrapper.get('[data-test="note-title-1-cancel"]').trigger('click')
+    await flushPromises()
+
+    // 阻塞浮层打开时不响应 F2。
+    const overlay = document.createElement('div')
+    overlay.className = 'v-overlay--active'
+    overlay.innerHTML = '<div role="dialog"></div>'
+    document.body.append(overlay)
+    const blocked = new KeyboardEvent('keydown', {
+      key: 'F2',
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(blocked)
+    await flushPromises()
+    expect(blocked.defaultPrevented).toBe(false)
+    expect(wrapper.find('[data-test="note-title-1"]').exists()).toBe(false)
+    overlay.remove()
+    wrapper.unmount()
+
+    // 无打开笔记时回退到筛选中的文件夹；无任何目标时仅拦截。
+    const folderTarget = await mountView()
+    const noTarget = new KeyboardEvent('keydown', {
+      key: 'F2',
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(noTarget)
+    await flushPromises()
+    expect(noTarget.defaultPrevented).toBe(true)
+    expect(folderTarget.wrapper.find('[data-test^="folder-name-"]').exists()).toBe(false)
+
+    const otherKey = new KeyboardEvent('keydown', {
+      key: 'F3',
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(otherKey)
+    expect(otherKey.defaultPrevented).toBe(false)
+
+    folderTarget.store.filters.folder = 1
+    await flushPromises()
+    const folderFallback = new KeyboardEvent('keydown', {
+      key: 'F2',
+      bubbles: true,
+      cancelable: true,
+    })
+    window.dispatchEvent(folderFallback)
+    await flushPromises()
+    expect(folderFallback.defaultPrevented).toBe(true)
+    expect(folderTarget.wrapper.find('[data-test="folder-name-1"]').exists()).toBe(true)
+    folderTarget.wrapper.unmount()
   })
 
   it('首次加载显示骨架，列表与文件夹失败分别展示并支持重试', async () => {

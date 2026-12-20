@@ -6,6 +6,7 @@ import type { Note } from '@/api/notes'
 import NotesTreeNoteRow from '@/components/notes/NotesTreeNoteRow.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
+import { useUiStore } from '@/stores/ui'
 
 import { copyMarkdownNoteFixtures, folderFixtures, toNoteDetail } from '../fixtures/entities'
 import { at, required } from '../utils/data'
@@ -144,6 +145,38 @@ describe('NotesTreeNoteRow', () => {
 
     await wrapper.get(`[data-test="note-select-${String(note.id)}"]`).trigger('keydown.f2')
     expect(wrapper.find(`[data-test="note-title-${String(note.id)}"]`).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('页面级重命名请求与菜单内 F2 都能进入行内编辑，并忽略非本行或空请求', async () => {
+    const { wrapper, note } = await mountRow()
+    const input = `[data-test="note-title-${String(note.id)}"]`
+    const uiStore = useUiStore()
+
+    uiStore.notesRenameRequest = null
+    await flushPromises()
+    uiStore.requestNotesRename('folder', note.id)
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(false)
+    uiStore.requestNotesRename('note', note.id + 1)
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(false)
+
+    uiStore.requestNotesRename('note', note.id)
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(true)
+    await wrapper.get(`[data-test="note-title-${String(note.id)}-cancel"]`).trigger('click')
+    expect(wrapper.find(input).exists()).toBe(false)
+
+    await openMenu(wrapper)
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }),
+    )
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true }),
+    )
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(true)
     wrapper.unmount()
   })
 

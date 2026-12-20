@@ -6,6 +6,7 @@ import {
   hasBlockingOverlay,
   isInlineTitleTarget,
   matchesModShortcut,
+  matchesPlainShortcut,
   modifierLabel,
   SHORTCUTS,
   shouldIgnoreShortcut,
@@ -67,14 +68,21 @@ describe('快捷键文案与 aria 标注', () => {
     stubPlatform(true)
     expect(modifierLabel()).toBe('⌘')
     expect(formatShortcut(SHORTCUTS.globalSearch)).toBe('⌘ + K')
+    expect(formatShortcut(SHORTCUTS.notesNew)).toBe('⌘ + Alt + N')
+    expect(formatShortcut(SHORTCUTS.notesSearch)).toBe('⌘ + Shift + F')
     expect(formatShortcut(SHORTCUTS.noteOpen)).toBe('Enter')
 
     stubPlatform(false)
     expect(modifierLabel()).toBe('Ctrl')
-    expect(formatShortcut(SHORTCUTS.notesNew)).toBe('Ctrl + N')
+    expect(formatShortcut(SHORTCUTS.notesNew)).toBe('Ctrl + Alt + N')
+    expect(formatShortcut(SHORTCUTS.notesSearch)).toBe('Ctrl + Shift + F')
     expect(ariaKeyshortcuts(SHORTCUTS.globalSearch)).toBe('Control+K Meta+K')
+    expect(ariaKeyshortcuts(SHORTCUTS.notesNew)).toBe('Control+Alt+N Meta+Alt+N')
+    expect(ariaKeyshortcuts(SHORTCUTS.notesSearch)).toBe('Control+Shift+F Meta+Shift+F')
     expect(ariaKeyshortcuts(SHORTCUTS.noteOpen, SHORTCUTS.rename)).toBe('Enter F2')
-    expect(ariaKeyshortcuts(SHORTCUTS.stickySubmit)).toBe('Control+Enter Meta+Enter')
+    expect(ariaKeyshortcuts(SHORTCUTS.stickySubmit, SHORTCUTS.tagSubmit)).toBe(
+      'Control+Enter Meta+Enter Control+Enter Meta+Enter',
+    )
   })
 })
 
@@ -131,6 +139,22 @@ describe('快捷键匹配与抑制规则', () => {
       false,
     )
 
+    expect(
+      matchesModShortcut(keyEvent({ key: 'n', ctrlKey: true, altKey: true }), SHORTCUTS.notesNew),
+    ).toBe(true)
+    expect(matchesModShortcut(keyEvent({ key: 'n', ctrlKey: true }), SHORTCUTS.notesNew)).toBe(
+      false,
+    )
+    expect(
+      matchesModShortcut(
+        keyEvent({ key: 'f', ctrlKey: true, shiftKey: true }),
+        SHORTCUTS.notesSearch,
+      ),
+    ).toBe(true)
+    expect(matchesModShortcut(keyEvent({ key: 'f', ctrlKey: true }), SHORTCUTS.notesSearch)).toBe(
+      false,
+    )
+
     stubPlatform(true)
     expect(matchesModShortcut(keyEvent({ key: 'k', metaKey: true }), SHORTCUTS.globalSearch)).toBe(
       true,
@@ -138,6 +162,39 @@ describe('快捷键匹配与抑制规则', () => {
     expect(matchesModShortcut(keyEvent({ key: 'k', ctrlKey: true }), SHORTCUTS.globalSearch)).toBe(
       false,
     )
+    expect(
+      matchesModShortcut(keyEvent({ key: 'n', metaKey: true, altKey: true }), SHORTCUTS.notesNew),
+    ).toBe(true)
+  })
+
+  it('仅匹配无修饰键的单键快捷键，并忽略带修饰键、输入法与长按重复', () => {
+    expect(matchesPlainShortcut(keyEvent({ key: 'F2' }), SHORTCUTS.rename)).toBe(true)
+    expect(matchesPlainShortcut(keyEvent({ key: 'f2' }), SHORTCUTS.rename)).toBe(true)
+    expect(matchesPlainShortcut(keyEvent({ key: 'F2', repeat: true }), SHORTCUTS.rename)).toBe(
+      false,
+    )
+    expect(matchesPlainShortcut(keyEvent({ key: 'F2', isComposing: true }), SHORTCUTS.rename)).toBe(
+      false,
+    )
+    expect(matchesPlainShortcut(keyEvent({ key: 'F2', keyCode: 229 }), SHORTCUTS.rename)).toBe(
+      false,
+    )
+    expect(matchesPlainShortcut(keyEvent({ key: 'F2', ctrlKey: true }), SHORTCUTS.rename)).toBe(
+      false,
+    )
+    expect(matchesPlainShortcut(keyEvent({ key: 'F2', metaKey: true }), SHORTCUTS.rename)).toBe(
+      false,
+    )
+    expect(matchesPlainShortcut(keyEvent({ key: 'F2', altKey: true }), SHORTCUTS.rename)).toBe(
+      false,
+    )
+    expect(matchesPlainShortcut(keyEvent({ key: 'F2', shiftKey: true }), SHORTCUTS.rename)).toBe(
+      false,
+    )
+    expect(matchesPlainShortcut(keyEvent({ key: 'F3' }), SHORTCUTS.rename)).toBe(false)
+    expect(
+      matchesPlainShortcut(keyEvent({ key: 'k', ctrlKey: true }), SHORTCUTS.globalSearch),
+    ).toBe(false)
   })
 
   it('识别行内标题输入框目标与阻塞型浮层，并组合成抑制判断', () => {

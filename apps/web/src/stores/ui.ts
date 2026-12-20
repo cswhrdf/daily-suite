@@ -6,15 +6,32 @@ export interface StickyNoteIntent {
   search?: string
 }
 
+export interface NotesRenameRequest {
+  type: 'note' | 'folder'
+  id: number
+  token: number
+}
+
 /** 全局界面状态；只保存展示开关与一次性打开意图。 */
 export const useUiStore = defineStore('ui', () => {
   const stickyNoteDrawerOpen = ref(false)
   const stickyNoteIntent = ref<StickyNoteIntent | null>(null)
   const tagDrawerOpen = ref(false)
-  const notesSearchFocusToken = ref(0)
+  const notesRenameRequest = ref<NotesRenameRequest | null>(null)
+  let renameToken = 0
 
-  function requestNotesSearchFocus(): void {
-    notesSearchFocusToken.value += 1
+  /** 请求笔记树中的某一行进入行内重命名，每次请求生成新 token 触发对应行。 */
+  function requestNotesRename(type: NotesRenameRequest['type'], id: number): number {
+    renameToken += 1
+    notesRenameRequest.value = { type, id, token: renameToken }
+    return renameToken
+  }
+
+  /** 消费完一次性重命名请求后清空，避免残留到后续挂载的行。 */
+  function clearNotesRenameRequest(token?: number): void {
+    if (token === undefined || notesRenameRequest.value?.token === token) {
+      notesRenameRequest.value = null
+    }
   }
 
   function openStickyNotes(intent?: StickyNoteIntent): void {
@@ -48,8 +65,9 @@ export const useUiStore = defineStore('ui', () => {
     stickyNoteDrawerOpen,
     stickyNoteIntent,
     tagDrawerOpen,
-    notesSearchFocusToken,
-    requestNotesSearchFocus,
+    notesRenameRequest,
+    requestNotesRename,
+    clearNotesRenameRequest,
     openStickyNotes,
     closeStickyNotes,
     clearStickyNoteIntent,

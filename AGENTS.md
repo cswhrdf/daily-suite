@@ -44,7 +44,7 @@
 - **共享接口**：`GET /api/notes/shared/`（分页，`search`/`author`/`title` 筛选）、`GET /api/notes/shared/<id>/`（含 `content_md` 与作者 `resolved_plugins`）、`POST /api/notes/shared/<id>/copy/`（原样复制 `content_md` 并重算 `content_text`/`position`）、`GET /api/notes/shared/index/`（仅 `{id, username, title}` 精简数组，排除自己与私有、不含正文）。全部复用全局 `IsAuthenticated`，匿名 401。
 - **当前用户信息**：`GET /api/auth/me/` 返回 `{id, username}`；前端在 `stores/auth.ts` 的 `me` 缓存，登录/刷新会话后 `fetchMe()` 拉取，失败静默降级不阻断登录。
 - **笔记互链语法**：L1 支持 `[[标题]]`、`[[标题|别名]]`、`[[标题#小节]]`（含别名组合）、`[[@用户名/标题]]`（含别名/锚点组合）。`|` 取最末、`#` 取首个、`@` 仅开头且按首个 `/` 拆用户名与标题；`[[标题]]` 只解析自己的笔记，图谱不纳入公开笔记；跨用户按 `username` 大小写敏感匹配公开笔记，零命中失效、多命中歧义选择器，`[[@当前用户名/标题]]` 按自己的链接解析；共享详情非 owner 的 `[[标题]]` 按失效渲染。前后端解析底座 `notes/services/wikilinks.py` 与 `utils/noteGraph.ts` 必须同步，导出保留原文不展开。
-- **插入笔记链接与快捷键**：编辑器格式工具栏「插入笔记链接」选择器（自己的 + 公开笔记、别名/锚点、公开搜索直连 `listShared`）拼接 L1 语法；嵌入 `!`、路径、块引用仅禁用占位。快捷键由 `utils/shortcuts.ts` 统一定义（全局 `Ctrl/Cmd+K`、笔记页 `Ctrl/Cmd+N`/搜索聚焦等），输入框内不拦截普通字符，控件同步 `aria-keyshortcuts` 与 `{mod}` i18n 文案。
+- **插入笔记链接与快捷键**：编辑器格式工具栏「插入笔记链接」选择器（自己的 + 公开笔记、别名/锚点、公开搜索直连 `listShared`）拼接 L1 语法；嵌入 `!`、路径、块引用仅禁用占位。快捷键由 `utils/shortcuts.ts` 统一定义（全局搜索 `Ctrl/Cmd+K`、笔记页搜索 `Ctrl/Cmd+Shift+F`、新建笔记 `Ctrl/Cmd+Alt+N`、重命名 `F2`、便签与标签提交 `Ctrl/Cmd+Enter` 等），输入框内不拦截普通字符，控件同步 `aria-keyshortcuts` 与 `{mod}` i18n 文案。
 - **HTTPS**：`SECURE_SSL_REDIRECT=true`（当前）；HSTS 默认关子域覆盖/preload（`SECURE_HSTS_INCLUDE_SUBDOMAINS`/`PRELOAD` env 可控）。公网走 Cloudflare Tunnel（cloudflared），内网走 Caddy DNS-01（自建镜像），两层都反代 `nginx:80`。
 - **admin 静态**：DEBUG 下由 Django 托管，不引入 collectstatic/whitenoise（后台后续重写）。
 

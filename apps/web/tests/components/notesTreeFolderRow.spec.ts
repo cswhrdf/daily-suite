@@ -6,6 +6,7 @@ import type { Folder } from '@/api/folders'
 import NotesTreeFolderRow from '@/components/notes/NotesTreeFolderRow.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
+import { useUiStore } from '@/stores/ui'
 
 import { folderFixtures } from '../fixtures/entities'
 import { at } from '../utils/data'
@@ -89,6 +90,38 @@ function menuItemDisabled(testId: string): boolean {
 }
 
 describe('NotesTreeFolderRow', () => {
+  it('页面级重命名请求与菜单内 F2 都能进入行内编辑，并忽略非本行或空请求', async () => {
+    const { wrapper, folder } = await mountRow()
+    const input = `[data-test="folder-name-${String(folder.id)}"]`
+    const uiStore = useUiStore()
+
+    uiStore.notesRenameRequest = null
+    await flushPromises()
+    uiStore.requestNotesRename('note', folder.id)
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(false)
+    uiStore.requestNotesRename('folder', folder.id + 1)
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(false)
+
+    uiStore.requestNotesRename('folder', folder.id)
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(true)
+    await wrapper.get(`[data-test="folder-name-${String(folder.id)}-cancel"]`).trigger('click')
+    expect(wrapper.find(input).exists()).toBe(false)
+
+    await openMenu(wrapper)
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'x', bubbles: true, cancelable: true }),
+    )
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true }),
+    )
+    await flushPromises()
+    expect(wrapper.find(input).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('右键菜单提供九项六组，并按项抛出对应事件', async () => {
     const { wrapper, folder } = await mountRow()
     await openMenu(wrapper)

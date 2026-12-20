@@ -498,7 +498,7 @@ const en = {
       createNote: 'New note',
       createFolder: 'New folder',
       count: '{count} notes',
-      newNoteShortcut: '{mod} + N',
+      newNoteShortcut: '{mod} + Alt + N',
       dragHint: 'Drag notes or folders to change their location and order.',
       searchDragDisabled: 'Clear search to reorder notes and folders.',
     },
@@ -520,7 +520,7 @@ const en = {
     },
     list: {
       search: 'Search title and content',
-      searchShortcut: '{mod} + K',
+      searchShortcut: '{mod} + Shift + F',
       emptyTitle: 'No notes yet',
       emptyDescription: 'Create your first note and capture complete content in Markdown.',
       filteredTitle: 'No matching notes',
@@ -548,7 +548,7 @@ const en = {
       shortcutEnter: 'Enter',
       shortcutF2: 'F2',
       shortcutSpace: 'Space',
-      shortcutCreateNote: '{mod} + N',
+      shortcutCreateNote: '{mod} + Alt + N',
     },
     inlineTitle: {
       noteLabel: 'Rename note: {title}',

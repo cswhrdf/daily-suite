@@ -24,10 +24,6 @@ useShortcut([SHORTCUTS.globalSearch], (event) => {
   if (shouldIgnoreShortcut(event) || searchOpen.value) {
     return
   }
-  if (route.name === 'notes' && document.querySelector('[data-test="notes-search"]') !== null) {
-    uiStore.requestNotesSearchFocus()
-    return
-  }
   searchOpen.value = true
 })
 </script>

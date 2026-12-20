@@ -255,6 +255,45 @@ describe('TagManageDialog', () => {
     wrapper.unmount()
   })
 
+  it('标签名称框普通 Enter 不提交，Ctrl/Cmd+Enter 提交且按钮标注快捷键', async () => {
+    const { wrapper } = await mountDialog()
+    const response: Tag = {
+      id: 3,
+      name: '阅读',
+      color: '#217A46',
+      created_at: '2026-11-28T08:00:00Z',
+      updated_at: '2026-11-28T08:00:00Z',
+    }
+    mocks.create.mockResolvedValue(response)
+    const submit = query('[data-test="tag-submit"]')
+    expect(submit.getAttribute('aria-keyshortcuts')).toBe('Control+Enter Meta+Enter')
+
+    await setTagName('  阅读  ')
+    const input = query('[data-test="tag-name-input"] input')
+    const plainEnter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    })
+    input.dispatchEvent(plainEnter)
+    await flushPromises()
+    expect(plainEnter.defaultPrevented).toBe(true)
+    expect(mocks.create).not.toHaveBeenCalled()
+
+    const ctrlEnter = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+    input.dispatchEvent(ctrlEnter)
+    await flushPromises()
+    expect(ctrlEnter.defaultPrevented).toBe(true)
+    expect(mocks.create).toHaveBeenCalledWith({ name: '阅读', color: '#C2410C' })
+    expect(wrapper.emitted('created')).toEqual([[response]])
+    wrapper.unmount()
+  })
+
   it('新建发出服务端标签载荷，保存中禁用提交并拦截重复提交', async () => {
     const { wrapper } = await mountDialog()
     const request = deferred<Tag>()

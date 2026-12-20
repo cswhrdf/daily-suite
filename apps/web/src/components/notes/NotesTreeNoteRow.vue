@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { ApiError } from '@/api/errors'
@@ -7,8 +7,9 @@ import type { Note } from '@/api/notes'
 import NotesTreeInlineTitle from '@/components/notes/NotesTreeInlineTitle.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
+import { useUiStore } from '@/stores/ui'
 import type { NotesTreeMoveTarget } from '@/utils/notes'
-import { ariaKeyshortcuts, SHORTCUTS } from '@/utils/shortcuts'
+import { ariaKeyshortcuts, matchesPlainShortcut, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = defineProps<{
   active: boolean
@@ -31,6 +32,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const store = useNotesStore()
+const uiStore = useUiStore()
 const snackbar = useSnackbar()
 const editing = ref(false)
 const menuOpen = ref(false)
@@ -146,6 +148,38 @@ async function commitRename(value: string): Promise<void> {
     }
   }
 }
+
+/** 页面级 F2 请求命中当前笔记时进入行内重命名。 */
+watch(
+  () => uiStore.notesRenameRequest,
+  (request) => {
+    if (request?.type !== 'note' || request.id !== props.note.id) {
+      return
+    }
+    startRename()
+  },
+)
+
+/** 菜单打开期间焦点在菜单内容上，单独承接 F2 让菜单里的快捷键提示可兑现。 */
+function handleMenuKeydown(event: KeyboardEvent): void {
+  if (!matchesPlainShortcut(event, SHORTCUTS.rename)) {
+    return
+  }
+  event.preventDefault()
+  startRename()
+}
+
+watch(menuOpen, (open) => {
+  if (open) {
+    window.addEventListener('keydown', handleMenuKeydown)
+  } else {
+    window.removeEventListener('keydown', handleMenuKeydown)
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleMenuKeydown)
+})
 </script>
 
 <template>

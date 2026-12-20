@@ -156,17 +156,17 @@ describe('i18n locale 映射', () => {
     ]
     expect(zhShortcuts).toEqual([
       '{mod} + K',
-      '{mod} + N',
-      '{mod} + K',
-      '{mod} + N',
+      '{mod} + Alt + N',
+      '{mod} + Shift + F',
+      '{mod} + Alt + N',
       '{mod} + S',
       '{mod} + Enter 保存',
     ])
     expect(enShortcuts).toEqual([
       '{mod} + K',
-      '{mod} + N',
-      '{mod} + K',
-      '{mod} + N',
+      '{mod} + Alt + N',
+      '{mod} + Shift + F',
+      '{mod} + Alt + N',
       '{mod} + S',
       '{mod} + Enter to save',
     ])

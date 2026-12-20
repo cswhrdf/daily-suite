@@ -321,10 +321,9 @@ describe('AppHeader', () => {
     wrapper.unmount()
   })
 
-  it('笔记页 Ctrl/Cmd+K 聚焦笔记搜索，无搜索框时打开全局搜索，浮层与行内标题时抑制动作', async () => {
+  it('笔记页 Ctrl/Cmd+K 仍打开全局搜索，阻塞浮层与行内标题时抑制动作', async () => {
     display.smAndDown = false
     display.mdAndUp = true
-    const uiStore = useUiStore()
     const notesRouter = await testRouter('/notes')
     const notesHeader = mount(VApp, {
       slots: { default: () => h(AppHeader) },
@@ -344,14 +343,8 @@ describe('AppHeader', () => {
     window.dispatchEvent(focusEvent)
     await nextTick()
     expect(focusEvent.defaultPrevented).toBe(true)
-    expect(uiStore.notesSearchFocusToken).toBe(1)
-    expect(notesHeader.findComponent(GlobalSearchDialog).props('modelValue')).toBe(false)
-    searchInput.remove()
-    window.dispatchEvent(
-      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, key: 'k' }),
-    )
-    await nextTick()
     expect(notesHeader.findComponent(GlobalSearchDialog).props('modelValue')).toBe(true)
+    searchInput.remove()
     notesHeader.unmount()
 
     const homeRouter = await testRouter('/')

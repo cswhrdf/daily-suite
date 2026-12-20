@@ -42,13 +42,23 @@ describe('UI Store', () => {
     expect(store.stickyNoteIntent).toBeNull()
   })
 
-  it('每次请求笔记搜索聚焦都会推进一次性 token', () => {
+  it('每次请求行内重命名都会推进 token，清空请求只移除匹配 token 或无条件清空', () => {
     const store = useUiStore()
-    expect(store.notesSearchFocusToken).toBe(0)
+    expect(store.notesRenameRequest).toBeNull()
 
-    store.requestNotesSearchFocus()
-    expect(store.notesSearchFocusToken).toBe(1)
-    store.requestNotesSearchFocus()
-    expect(store.notesSearchFocusToken).toBe(2)
+    const first = store.requestNotesRename('note', 1)
+    expect(store.notesRenameRequest).toEqual({ type: 'note', id: 1, token: first })
+
+    const second = store.requestNotesRename('folder', 2)
+    expect(second).toBeGreaterThan(first)
+    store.clearNotesRenameRequest(first)
+    expect(store.notesRenameRequest).toMatchObject({ type: 'folder', id: 2, token: second })
+
+    store.clearNotesRenameRequest(second)
+    expect(store.notesRenameRequest).toBeNull()
+
+    store.requestNotesRename('note', 3)
+    store.clearNotesRenameRequest()
+    expect(store.notesRenameRequest).toBeNull()
   })
 })

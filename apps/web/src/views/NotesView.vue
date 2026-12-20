@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
@@ -29,7 +29,13 @@ import { useSnackbar } from '@/composables/useSnackbar'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 import { useUiStore } from '@/stores/ui'
-import { ariaKeyshortcuts, modifierLabel, SHORTCUTS, shouldIgnoreShortcut } from '@/utils/shortcuts'
+import {
+  ariaKeyshortcuts,
+  matchesPlainShortcut,
+  modifierLabel,
+  SHORTCUTS,
+  shouldIgnoreShortcut,
+} from '@/utils/shortcuts'
 
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
@@ -236,12 +242,67 @@ function startCreate(folderId: number | null = store.filters.folder): void {
   resetBaseline()
 }
 
-useShortcut([SHORTCUTS.notesNew], (event) => {
+useShortcut([SHORTCUTS.notesSearch, SHORTCUTS.notesNew], (event, spec) => {
   if (shouldIgnoreShortcut(event)) {
+    return
+  }
+  if (spec.id === SHORTCUTS.notesSearch.id) {
+    browserRef.value?.focusSearch()
     return
   }
   startCreate()
 })
+
+/** 从焦点所在元素向上解析笔记树节点，供 F2 定位要重命名的行。 */
+function renameTargetFromFocus(): { type: 'note' | 'folder'; id: number } | null {
+  const active = document.activeElement
+  if (!(active instanceof Element)) {
+    return null
+  }
+  const node = active.closest<HTMLElement>('.notes-tree-node')
+  const type = node?.dataset['nodeType']
+  const id = Number(node?.dataset['nodeId'])
+  if ((type !== 'note' && type !== 'folder') || !Number.isInteger(id) || id <= 0) {
+    return null
+  }
+  return { type, id }
+}
+
+/** 通过一次性请求让对应行进入行内重命名，并在渲染完成后清空请求。 */
+function requestRename(type: 'note' | 'folder', id: number): void {
+  const token = uiStore.requestNotesRename(type, id)
+  void nextTick(() => {
+    uiStore.clearNotesRenameRequest(token)
+  })
+}
+
+/**
+ * 页面级 F2：优先重命名焦点所在行，否则重命名当前打开笔记或筛选中的文件夹。
+ *
+ * 光标在正文编辑器、页面空白或行内其他按钮时都可用，避免只在名称按钮聚焦时生效。
+ */
+function handleRenameShortcut(event: KeyboardEvent): void {
+  if (
+    event.defaultPrevented ||
+    !matchesPlainShortcut(event, SHORTCUTS.rename) ||
+    shouldIgnoreShortcut(event)
+  ) {
+    return
+  }
+  event.preventDefault()
+  const focused = renameTargetFromFocus()
+  if (focused !== null) {
+    requestRename(focused.type, focused.id)
+    return
+  }
+  if (!isCreating.value && store.activeNoteId !== null) {
+    requestRename('note', store.activeNoteId)
+    return
+  }
+  if (store.filters.folder !== null) {
+    requestRename('folder', store.filters.folder)
+  }
+}
 
 function routeAnchor(): string {
   const raw = route.query['anchor']
@@ -550,17 +611,15 @@ watch(
     }
   },
 )
-watch(
-  () => uiStore.notesSearchFocusToken,
-  () => {
-    browserRef.value?.focusSearch()
-  },
-)
 onMounted(() => {
+  window.addEventListener('keydown', handleRenameShortcut)
   // 列表就绪后再定位深链，保证 store.byId 能命中刚加载的笔记。
   void loadInitial().then(() => {
     openFromQuery()
   })
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleRenameShortcut)
 })
 </script>
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { ApiError } from '@/api/errors'
@@ -7,8 +7,9 @@ import type { Folder } from '@/api/folders'
 import NotesTreeInlineTitle from '@/components/notes/NotesTreeInlineTitle.vue'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
+import { useUiStore } from '@/stores/ui'
 import { isFolderParentInvalid, type NotesTreeMoveTarget } from '@/utils/notes'
-import { ariaKeyshortcuts, modifierLabel, SHORTCUTS } from '@/utils/shortcuts'
+import { ariaKeyshortcuts, matchesPlainShortcut, modifierLabel, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = defineProps<{
   collapsed: boolean
@@ -29,6 +30,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const store = useNotesStore()
+const uiStore = useUiStore()
 const snackbar = useSnackbar()
 const editing = ref(false)
 const menuOpen = ref(false)
@@ -163,6 +165,38 @@ async function commitRename(value: string): Promise<void> {
     }
   }
 }
+
+/** 页面级 F2 请求命中当前文件夹时进入行内重命名。 */
+watch(
+  () => uiStore.notesRenameRequest,
+  (request) => {
+    if (request?.type !== 'folder' || request.id !== props.folder.id) {
+      return
+    }
+    startRename()
+  },
+)
+
+/** 菜单打开期间焦点在菜单内容上，单独承接 F2 让菜单里的快捷键提示可兑现。 */
+function handleMenuKeydown(event: KeyboardEvent): void {
+  if (!matchesPlainShortcut(event, SHORTCUTS.rename)) {
+    return
+  }
+  event.preventDefault()
+  startRename()
+}
+
+watch(menuOpen, (open) => {
+  if (open) {
+    window.addEventListener('keydown', handleMenuKeydown)
+  } else {
+    window.removeEventListener('keydown', handleMenuKeydown)
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleMenuKeydown)
+})
 </script>
 
 <template>
@@ -452,9 +486,10 @@ async function commitRename(value: string): Promise<void> {
     white-space: nowrap;
   }
 
+  /* 文件夹行用 Space 展开/折叠时浏览器会按键盘激活加 focus-visible 边框，
+     与整行选中高亮叠加显得突兀，这里去掉；选中态由行高亮体现。 */
   &:focus-visible {
-    outline: 2px solid rgb(var(--v-theme-primary));
-    outline-offset: -2px;
+    outline: none;
   }
 }
 

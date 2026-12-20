@@ -17,6 +17,7 @@ import {
   type TagColor,
 } from '@/constants/tagColors'
 import { useTagsStore } from '@/stores/tags'
+import { ariaKeyshortcuts, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = defineProps<{
   /** 宿主界面（对话框或全局抽屉）是否处于打开态；打开时重置表单并按需拉取列表。 */
@@ -235,6 +236,9 @@ defineExpose({ isBusy, submit, confirmDelete })
         :label="t('tags.form.name')"
         :placeholder="t('tags.form.namePlaceholder')"
         variant="outlined"
+        @keydown.ctrl.enter.prevent="submit"
+        @keydown.enter.prevent
+        @keydown.meta.enter.prevent="submit"
         @update:model-value="showValidation = false"
       />
       <fieldset class="tag-manage-panel-colors" :disabled="saving">
@@ -266,6 +270,7 @@ defineExpose({ isBusy, submit, confirmDelete })
           {{ t('tags.form.cancelEdit') }}
         </v-btn>
         <v-btn
+          :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.tagSubmit)"
           color="primary"
           data-test="tag-submit"
           :disabled="saving"
