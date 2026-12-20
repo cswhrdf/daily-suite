@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
+import type { ShortcutId, ShortcutScope } from '@/utils/shortcuts'
+
 export interface StickyNoteIntent {
   focusQuickAdd?: boolean
   search?: string
@@ -12,13 +14,42 @@ export interface NotesRenameRequest {
   token: number
 }
 
-/** 全局界面状态；只保存展示开关与一次性打开意图。 */
+/** 已登记的业务快捷键及其作用域，供快捷键面板实时读取当前页面能力。 */
+export interface RegisteredShortcut {
+  readonly id: ShortcutId
+  readonly scope: ShortcutScope
+}
+
+/** 全局界面状态；只保存展示开关、一次性打开意图与快捷键登记表。 */
 export const useUiStore = defineStore('ui', () => {
   const stickyNoteDrawerOpen = ref(false)
   const stickyNoteIntent = ref<StickyNoteIntent | null>(null)
   const tagDrawerOpen = ref(false)
   const notesRenameRequest = ref<NotesRenameRequest | null>(null)
+  const registeredShortcuts = ref<RegisteredShortcut[]>([])
   let renameToken = 0
+
+  /** 按 id + scope 幂等登记快捷键，重复登记不会产生重复条目。 */
+  function registerShortcuts(ids: readonly ShortcutId[], scope: ShortcutScope): void {
+    const existing = new Set(registeredShortcuts.value.map((item) => `${item.scope}:${item.id}`))
+    const additions = ids
+      .filter((id) => !existing.has(`${scope}:${id}`))
+      .map((id) => ({ id, scope }))
+    if (additions.length > 0) {
+      registeredShortcuts.value = [...registeredShortcuts.value, ...additions]
+    }
+  }
+
+  /** 只移除指定 scope 下已登记的条目，其余 scope 的登记保持不变。 */
+  function unregisterShortcuts(ids: readonly ShortcutId[], scope: ShortcutScope): void {
+    const removing = new Set(ids.map((id) => `${scope}:${id}`))
+    const next = registeredShortcuts.value.filter(
+      (item) => !removing.has(`${item.scope}:${item.id}`),
+    )
+    if (next.length !== registeredShortcuts.value.length) {
+      registeredShortcuts.value = next
+    }
+  }
 
   /** 请求笔记树中的某一行进入行内重命名，每次请求生成新 token 触发对应行。 */
   function requestNotesRename(type: NotesRenameRequest['type'], id: number): number {
@@ -68,6 +99,9 @@ export const useUiStore = defineStore('ui', () => {
     notesRenameRequest,
     requestNotesRename,
     clearNotesRenameRequest,
+    registeredShortcuts,
+    registerShortcuts,
+    unregisterShortcuts,
     openStickyNotes,
     closeStickyNotes,
     clearStickyNoteIntent,

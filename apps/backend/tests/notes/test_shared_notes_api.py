@@ -103,18 +103,21 @@ def test_shared_list_returns_visible_public_notes_with_lightweight_fields(
     child = create_folder(owner, name="子目录", parent=public_folder)
     inherited = create_note(owner, title="继承公开", folder=child)
     create_note(owner, title="私有笔记")
-    create_note(auth_user, title="自己的公开", is_public=True)
+    own_public = create_note(auth_user, title="自己的公开", is_public=True)
+    create_note(auth_user, title="自己的私有")
 
     response = auth_client.get(reverse("shared-note-list"))
 
     assert response.status_code == 200
-    assert response.data["count"] == 2
-    assert ids_of(response) == sorted([direct.pk, inherited.pk])
+    assert response.data["count"] == 3
+    assert ids_of(response) == sorted([direct.pk, inherited.pk, own_public.pk])
     first = response.data["results"][0]
     assert set(first) == SHARED_LIST_FIELDS
     assert first["author"] == {"id": owner.pk, "username": "alice"}
     assert first["is_public"] is True
     assert first["content_text"] == "检索内容"
+    own_row = next(item for item in response.data["results"] if item["id"] == own_public.pk)
+    assert own_row["author"] == {"id": auth_user.pk, "username": auth_user.username}
 
 
 @pytest.mark.django_db

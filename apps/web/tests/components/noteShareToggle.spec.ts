@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { VSwitch } from 'vuetify/components'
+import { VSwitch, VTooltip } from 'vuetify/components'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
@@ -17,6 +17,12 @@ beforeEach(() => {
   void allure.feature('components/NoteShareToggle')
   void allure.layer('unit')
   void allure.severity('normal')
+})
+
+const display = vi.hoisted(() => ({ smAndDown: false }))
+vi.mock('vuetify', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vuetify')>()
+  return { ...actual, useDisplay: () => ({ smAndDown: display.smAndDown }) }
 })
 
 const mocks = vi.hoisted(() => ({
@@ -63,7 +69,14 @@ function apiError(message: string): ApiError {
   return new ApiError('network', 'apiErrors.network', message, null)
 }
 
-async function mountToggle(props: Partial<{ disabled: boolean; isPublic: boolean }> = {}): Promise<{
+async function mountToggle(
+  props: Partial<{
+    disabled: boolean
+    inheritedFolderName: string | null
+    inheritedPublic: boolean
+    isPublic: boolean
+  }> = {},
+): Promise<{
   wrapper: ReturnType<typeof mount<typeof NoteShareToggle>>
   note: Note
 }> {
@@ -86,6 +99,7 @@ async function mountToggle(props: Partial<{ disabled: boolean; isPublic: boolean
 }
 
 beforeEach(() => {
+  display.smAndDown = false
   Object.values(mocks).forEach((mock) => mock.mockReset())
   useSnackbarState().dismiss()
 })
@@ -112,6 +126,8 @@ describe('NoteShareToggle', () => {
   it('公开态渲染徽标与标签，重复切换在请求完成前被忽略', async () => {
     const { wrapper, note } = await mountToggle({ isPublic: true })
     expect(wrapper.get('[data-test="note-share-badge"]').text()).toContain('已公开')
+    await wrapper.get('[data-test="note-share-badge"]').trigger('click')
+    expect(useSnackbarState().state.visible).toBe(false)
     const switchWrapper = wrapper.findComponent(VSwitch)
 
     const request = deferred<NoteDetail>()
@@ -128,9 +144,56 @@ describe('NoteShareToggle', () => {
     wrapper.unmount()
   })
 
+  it('继承公开态显示继承徽标并禁用开关，不触发 PATCH', async () => {
+    const { wrapper } = await mountToggle({
+      inheritedFolderName: '工作',
+      inheritedPublic: true,
+      isPublic: true,
+    })
+    expect(wrapper.get('[data-test="note-share-badge"]').text()).toContain('已公开（继承）')
+    expect(wrapper.get('[data-test="note-share-toggle"]').attributes('tabindex')).toBe('0')
+    const switchWrapper = wrapper.findComponent(VSwitch)
+    expect(switchWrapper.props('disabled')).toBe(true)
+    expect(switchWrapper.props('modelValue')).toBe(true)
+    expect(wrapper.findComponent(VTooltip).props('text')).toContain(
+      '由文件夹“工作”公开。如需取消，请在笔记列表右键该文件夹并选择“设为仅自己”。',
+    )
+    switchWrapper.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(mocks.update).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('移动端继承态只保留可点击徽标，点击或键盘激活弹出继承说明', async () => {
+    display.smAndDown = true
+    const { wrapper } = await mountToggle({
+      inheritedFolderName: null,
+      inheritedPublic: true,
+      isPublic: true,
+    })
+    expect(wrapper.findComponent(VSwitch).exists()).toBe(false)
+    expect(wrapper.findComponent(VTooltip).props('text')).toBe(
+      '由所在文件夹公开。如需取消，请在文件夹上取消公开。',
+    )
+    const chip = wrapper.get('[data-test="note-share-badge"]')
+    expect(chip.attributes('role')).toBe('button')
+    expect(chip.attributes('tabindex')).toBe('0')
+    await chip.trigger('click')
+    expect(useSnackbarState().state.message).toBe(
+      '由所在文件夹公开。如需取消，请在文件夹上取消公开。',
+    )
+    await chip.trigger('keydown', { key: 'Enter' })
+    await chip.trigger('keydown', { key: ' ' })
+    expect(useSnackbarState().state.visible).toBe(true)
+    wrapper.unmount()
+  })
+
   it('禁用态不接受切换，失败时回滚提示且恢复可操作', async () => {
     const disabled = await mountToggle({ disabled: true })
     expect(disabled.wrapper.findComponent(VSwitch).props('disabled')).toBe(true)
+    disabled.wrapper.findComponent(VSwitch).vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(mocks.update).not.toHaveBeenCalled()
     disabled.wrapper.unmount()
 
     const { wrapper } = await mountToggle()

@@ -9,6 +9,7 @@ import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppInlineError from '@/components/shared/AppInlineError.vue'
+import ShortcutKeys from '@/components/shared/ShortcutKeys.vue'
 import { useInitialStates, useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
@@ -20,7 +21,7 @@ import {
   type NotesTreeMoveTarget,
 } from '@/utils/notes'
 import { exportFolderZip, exportNoteMarkdown } from '@/utils/notesExport'
-import { ariaKeyshortcuts, modifierLabel, SHORTCUTS } from '@/utils/shortcuts'
+import { ariaKeyshortcuts, formatShortcut, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = defineProps<{
   creating: boolean
@@ -415,6 +416,11 @@ function handleCreateFolder(parentId: number | null): void {
   folderDraftParentId.value = parentId
 }
 
+/** 供页面级新建文件夹快捷键复用按钮入口，落在当前选中文件夹。 */
+function createFolder(): void {
+  handleCreateFolder(createTargetFolderId.value)
+}
+
 function cancelFolderDraft(): void {
   if (folderDraftSaving.value) {
     return
@@ -450,7 +456,7 @@ async function commitFolderDraft(parentId: number | null, name: string): Promise
   }
 }
 
-defineExpose({ focusSearch })
+defineExpose({ createFolder, focusSearch })
 </script>
 
 <template>
@@ -486,7 +492,7 @@ defineExpose({ focusSearch })
           >
             <template #append-inner>
               <span class="notes-browser-shortcut">
-                {{ t('notes.list.searchShortcut', { mod: modifierLabel() }) }}
+                {{ formatShortcut(SHORTCUTS.notesSearch) }}
               </span>
             </template>
           </v-text-field>
@@ -497,31 +503,44 @@ defineExpose({ focusSearch })
       </p>
       <!-- 两个新建入口并排等宽、同高同圆角同配色，目标都落在当前选中的文件夹。 -->
       <div class="notes-browser-create-row">
-        <button
-          :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.notesNew)"
-          class="notes-browser-create"
-          data-test="note-create-browser"
-          :title="t('notes.browser.createNote')"
-          type="button"
-          @click="emit('create-note', createTargetFolderId)"
-        >
-          <v-icon aria-hidden="true" icon="mdi-note-plus-outline" size="18" />
-          <span class="notes-browser-create-label">{{ t('notes.browser.createNote') }}</span>
-          <span class="notes-browser-shortcut">
-            {{ t('notes.browser.newNoteShortcut', { mod: modifierLabel() }) }}
+        <v-tooltip location="top" open-on-focus>
+          <template #activator="{ props: tooltipProps }">
+            <button
+              v-bind="tooltipProps"
+              :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.notesNew)"
+              class="notes-browser-create"
+              data-test="note-create-browser"
+              type="button"
+              @click="emit('create-note', createTargetFolderId)"
+            >
+              <v-icon aria-hidden="true" icon="mdi-note-plus-outline" size="18" />
+              <span class="notes-browser-create-label">{{ t('notes.browser.createNote') }}</span>
+            </button>
+          </template>
+          <span class="notes-browser-tooltip">
+            <span>{{ t('notes.browser.createNote') }}</span>
+            <shortcut-keys compact :specs="[SHORTCUTS.notesNew]" />
           </span>
-        </button>
-        <button
-          :aria-label="t('notes.browser.createFolder')"
-          class="notes-browser-create"
-          data-test="folder-create"
-          :title="t('notes.browser.createFolder')"
-          type="button"
-          @click="handleCreateFolder(createTargetFolderId)"
-        >
-          <v-icon aria-hidden="true" icon="mdi-folder-plus-outline" size="18" />
-          <span class="notes-browser-create-label">{{ t('notes.browser.createFolder') }}</span>
-        </button>
+        </v-tooltip>
+        <v-tooltip location="top" open-on-focus>
+          <template #activator="{ props: tooltipProps }">
+            <button
+              v-bind="tooltipProps"
+              :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.notesNewFolder)"
+              class="notes-browser-create"
+              data-test="folder-create"
+              type="button"
+              @click="handleCreateFolder(createTargetFolderId)"
+            >
+              <v-icon aria-hidden="true" icon="mdi-folder-plus-outline" size="18" />
+              <span class="notes-browser-create-label">{{ t('notes.browser.createFolder') }}</span>
+            </button>
+          </template>
+          <span class="notes-browser-tooltip">
+            <span>{{ t('notes.browser.createFolder') }}</span>
+            <shortcut-keys compact :specs="[SHORTCUTS.notesNewFolder]" />
+          </span>
+        </v-tooltip>
       </div>
     </div>
     <v-progress-linear
@@ -758,9 +777,16 @@ defineExpose({ focusSearch })
 
 .notes-browser-create-label {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.notes-browser-tooltip {
+  display: inline-flex;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
 }
 
 .notes-tree-content {

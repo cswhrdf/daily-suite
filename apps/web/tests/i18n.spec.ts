@@ -137,46 +137,36 @@ describe('i18n locale 映射', () => {
     expect(zhCN.notes.folders.cycleWarning).toContain('子文件夹')
   })
 
-  it('快捷键文案统一使用平台占位符且中英文键名一致', () => {
-    const zhShortcuts = [
-      zhCN.globalSearch.shortcut,
-      zhCN.notes.browser.newNoteShortcut,
-      zhCN.notes.list.searchShortcut,
-      zhCN.notes.contextMenu.shortcutCreateNote,
-      zhCN.notes.editor.shortcutSave,
-      zhCN.stickyNotes.quickAdd.shortcut,
-    ]
-    const enShortcuts = [
-      en.globalSearch.shortcut,
-      en.notes.browser.newNoteShortcut,
-      en.notes.list.searchShortcut,
-      en.notes.contextMenu.shortcutCreateNote,
-      en.notes.editor.shortcutSave,
-      en.stickyNotes.quickAdd.shortcut,
-    ]
-    expect(zhShortcuts).toEqual([
-      '{mod} + K',
-      '{mod} + Alt + N',
-      '{mod} + Shift + F',
-      '{mod} + Alt + N',
-      '{mod} + S',
-      '{mod} + Enter 保存',
-    ])
-    expect(enShortcuts).toEqual([
-      '{mod} + K',
-      '{mod} + Alt + N',
-      '{mod} + Shift + F',
-      '{mod} + Alt + N',
-      '{mod} + S',
-      '{mod} + Enter to save',
-    ])
-    for (const value of [...zhShortcuts, ...enShortcuts]) {
-      expect(value).toContain('{mod}')
-      expect(value).not.toMatch(/Ctrl|⌘/)
+  it('快捷键面板文案中英文键名一致，可见键位统一由规格派生', () => {
+    expect(Object.keys(en.shortcuts)).toEqual(Object.keys(zhCN.shortcuts))
+    expect(Object.keys(en.shortcuts.groups)).toEqual(Object.keys(zhCN.shortcuts.groups))
+    expect(Object.keys(en.shortcuts.actions)).toEqual(Object.keys(zhCN.shortcuts.actions))
+    expect(Object.keys(en.shortcuts.scope)).toEqual(Object.keys(zhCN.shortcuts.scope))
+    expect(Object.keys(en.shortcuts.platform)).toEqual(Object.keys(zhCN.shortcuts.platform))
+    expect(Object.keys(en.shortcuts.empty)).toEqual(Object.keys(zhCN.shortcuts.empty))
+    expect(zhCN.shortcuts.subtitle).toBe('当前页面 · {page}')
+    expect(en.shortcuts.subtitle).toBe('This page · {page}')
+    expect(zhCN.shortcuts.groups.page).toBe('当前页面快捷键')
+    expect(en.shortcuts.groups.page).toBe('Shortcuts on this page')
+    expect(zhCN.shortcuts.empty.pageTitle).toBe('当前页面没有专属快捷键')
+    expect(en.shortcuts.empty.pageTitle).toBe('No shortcuts on this page')
+
+    const quickAddShortcuts = [zhCN.stickyNotes.quickAdd.shortcut, en.stickyNotes.quickAdd.shortcut]
+    expect(quickAddShortcuts).toEqual(['{shortcut} 保存', '{shortcut} to save'])
+    for (const value of quickAddShortcuts) {
+      expect(value).toContain('{shortcut}')
+      expect(value).not.toMatch(/Ctrl|⌘|Enter/)
     }
-    expect(zhCN.notes.contextMenu.shortcutEnter).toBe('Enter')
-    expect(zhCN.notes.contextMenu.shortcutSpace).toBe('Space')
-    expect(zhCN.notes.contextMenu.shortcutF2).toBe('F2')
+
+    // 纯键位模板 key 已移除，键位文本只由 SHORTCUTS 规格派生。
+    expect('shortcut' in zhCN.globalSearch).toBe(false)
+    expect('newNoteShortcut' in zhCN.notes.browser).toBe(false)
+    expect('searchShortcut' in zhCN.notes.list).toBe(false)
+    expect('shortcutEnter' in zhCN.notes.contextMenu).toBe(false)
+    expect('shortcutF2' in zhCN.notes.contextMenu).toBe(false)
+    expect('shortcutSpace' in zhCN.notes.contextMenu).toBe(false)
+    expect('shortcutCreateNote' in zhCN.notes.contextMenu).toBe(false)
+    expect('shortcutSave' in zhCN.notes.editor).toBe(false)
   })
 
   it('全局搜索分组文案在中英文中保持键名与语义一致', () => {

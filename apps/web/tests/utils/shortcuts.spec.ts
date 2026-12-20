@@ -3,12 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   ariaKeyshortcuts,
   formatShortcut,
+  formatShortcutCompact,
   hasBlockingOverlay,
   isInlineTitleTarget,
   matchesModShortcut,
   matchesPlainShortcut,
   modifierLabel,
+  orderedShortcutGroups,
+  SHORTCUT_CATALOG,
   SHORTCUTS,
+  shortcutCatalogEntries,
   shouldIgnoreShortcut,
 } from '@/utils/shortcuts'
 
@@ -64,25 +68,68 @@ function inlineTitleInput(): HTMLInputElement {
 }
 
 describe('快捷键文案与 aria 标注', () => {
-  it('按平台格式化可见文案，并生成平台无关的 aria-keyshortcuts', () => {
+  it('按平台格式化可见文案与紧凑文案，并生成平台无关的 aria-keyshortcuts', () => {
     stubPlatform(true)
     expect(modifierLabel()).toBe('⌘')
     expect(formatShortcut(SHORTCUTS.globalSearch)).toBe('⌘ + K')
-    expect(formatShortcut(SHORTCUTS.notesNew)).toBe('⌘ + Alt + N')
-    expect(formatShortcut(SHORTCUTS.notesSearch)).toBe('⌘ + Shift + F')
+    expect(formatShortcut(SHORTCUTS.shortcutsPanel)).toBe('⌘ + /')
+    expect(formatShortcut(SHORTCUTS.notesNew)).toBe('⌘ + ⌥ + N')
+    expect(formatShortcut(SHORTCUTS.notesNewFolder)).toBe('⌘ + ⌥ + F')
+    expect(formatShortcut(SHORTCUTS.notesSearch)).toBe('⌘ + ⇧ + F')
     expect(formatShortcut(SHORTCUTS.noteOpen)).toBe('Enter')
+    expect(formatShortcutCompact(SHORTCUTS.notesNew)).toBe('⌘⌥N')
+    expect(formatShortcutCompact(SHORTCUTS.notesSearch)).toBe('⌘⇧F')
+    expect(formatShortcutCompact(SHORTCUTS.shortcutsPanel)).toBe('⌘/')
+    expect(formatShortcutCompact(SHORTCUTS.noteOpen)).toBe('Enter')
 
     stubPlatform(false)
     expect(modifierLabel()).toBe('Ctrl')
+    expect(formatShortcut(SHORTCUTS.shortcutsPanel)).toBe('Ctrl + /')
     expect(formatShortcut(SHORTCUTS.notesNew)).toBe('Ctrl + Alt + N')
+    expect(formatShortcut(SHORTCUTS.notesNewFolder)).toBe('Ctrl + Alt + F')
     expect(formatShortcut(SHORTCUTS.notesSearch)).toBe('Ctrl + Shift + F')
+    expect(formatShortcutCompact(SHORTCUTS.notesNew)).toBe('Ctrl+Alt+N')
+    expect(formatShortcutCompact(SHORTCUTS.notesSearch)).toBe('Ctrl+Shift+F')
+    expect(formatShortcutCompact(SHORTCUTS.shortcutsPanel)).toBe('Ctrl+/')
+    expect(formatShortcutCompact(SHORTCUTS.folderToggle)).toBe('Space')
     expect(ariaKeyshortcuts(SHORTCUTS.globalSearch)).toBe('Control+K Meta+K')
+    expect(ariaKeyshortcuts(SHORTCUTS.shortcutsPanel)).toBe('Control+/ Meta+/')
     expect(ariaKeyshortcuts(SHORTCUTS.notesNew)).toBe('Control+Alt+N Meta+Alt+N')
+    expect(ariaKeyshortcuts(SHORTCUTS.notesNewFolder)).toBe('Control+Alt+F Meta+Alt+F')
     expect(ariaKeyshortcuts(SHORTCUTS.notesSearch)).toBe('Control+Shift+F Meta+Shift+F')
     expect(ariaKeyshortcuts(SHORTCUTS.noteOpen, SHORTCUTS.rename)).toBe('Enter F2')
     expect(ariaKeyshortcuts(SHORTCUTS.stickySubmit, SHORTCUTS.tagSubmit)).toBe(
       'Control+Enter Meta+Enter Control+Enter Meta+Enter',
     )
+  })
+
+  it('面板目录覆盖全部业务快捷键并按固定分组顺序声明', () => {
+    expect(orderedShortcutGroups()).toEqual(['global', 'page', 'overlay', 'common'])
+    const catalogIds = Object.keys(SHORTCUT_CATALOG)
+    expect(catalogIds).toEqual([
+      'globalSearch',
+      'shortcutsPanel',
+      'notesSearch',
+      'notesNew',
+      'notesNewFolder',
+      'saveNote',
+      'rename',
+      'noteOpen',
+      'folderToggle',
+      'stickySubmit',
+      'tagSubmit',
+      'esc',
+      'tab',
+    ])
+    for (const id of Object.keys(SHORTCUTS)) {
+      expect(catalogIds).toContain(id)
+    }
+    for (const [id, entry] of shortcutCatalogEntries()) {
+      expect(entry).toBe(SHORTCUT_CATALOG[id])
+      expect(entry.specs.length).toBeGreaterThan(0)
+    }
+    expect(SHORTCUT_CATALOG.tab.specs.map((spec) => spec.key)).toEqual(['Tab', 'Tab'])
+    expect(SHORTCUT_CATALOG.saveNote.scopeKey).toBe('shortcuts.scope.editor')
   })
 })
 
@@ -147,6 +194,12 @@ describe('快捷键匹配与抑制规则', () => {
     )
     expect(
       matchesModShortcut(
+        keyEvent({ key: 'f', ctrlKey: true, altKey: true }),
+        SHORTCUTS.notesNewFolder,
+      ),
+    ).toBe(true)
+    expect(
+      matchesModShortcut(
         keyEvent({ key: 'f', ctrlKey: true, shiftKey: true }),
         SHORTCUTS.notesSearch,
       ),
@@ -154,6 +207,12 @@ describe('快捷键匹配与抑制规则', () => {
     expect(matchesModShortcut(keyEvent({ key: 'f', ctrlKey: true }), SHORTCUTS.notesSearch)).toBe(
       false,
     )
+    expect(
+      matchesModShortcut(keyEvent({ key: '/', ctrlKey: true }), SHORTCUTS.shortcutsPanel),
+    ).toBe(true)
+    expect(
+      matchesModShortcut(keyEvent({ key: '/', ctrlKey: false }), SHORTCUTS.shortcutsPanel),
+    ).toBe(false)
 
     stubPlatform(true)
     expect(matchesModShortcut(keyEvent({ key: 'k', metaKey: true }), SHORTCUTS.globalSearch)).toBe(

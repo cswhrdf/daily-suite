@@ -5,27 +5,59 @@ import { useRoute } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import GlobalSearchDialog from '@/components/global/GlobalSearchDialog.vue'
+import GlobalShortcutsDialog from '@/components/global/GlobalShortcutsDialog.vue'
 import { useShortcut } from '@/composables/useShortcut'
 import { useUiStore } from '@/stores/ui'
-import { ariaKeyshortcuts, modifierLabel, SHORTCUTS, shouldIgnoreShortcut } from '@/utils/shortcuts'
+import {
+  ariaKeyshortcuts,
+  formatShortcut,
+  formatShortcutCompact,
+  hasBlockingOverlay,
+  SHORTCUTS,
+  shouldIgnoreShortcut,
+} from '@/utils/shortcuts'
 
 const route = useRoute()
 const uiStore = useUiStore()
 const { mdAndUp } = useDisplay()
 const { t } = useI18n()
 const searchOpen = ref(false)
+const shortcutsOpen = ref(false)
 // 路由 meta 的标题是 i18n key；只有显式声明为字符串时才展示当前页面名。
 const pageTitle = computed(() => {
   const title = route.meta.title
   return typeof title === 'string' ? t(title) : ''
 })
+const shortcutsTooltip = computed(
+  () => `${t('shortcuts.open')} · ${formatShortcutCompact(SHORTCUTS.shortcutsPanel)}`,
+)
 
-useShortcut([SHORTCUTS.globalSearch], (event) => {
-  if (shouldIgnoreShortcut(event) || searchOpen.value) {
-    return
-  }
-  searchOpen.value = true
-})
+useShortcut(
+  [SHORTCUTS.globalSearch],
+  (event) => {
+    if (shouldIgnoreShortcut(event) || searchOpen.value) {
+      return
+    }
+    searchOpen.value = true
+  },
+  { register: 'global' },
+)
+
+useShortcut(
+  [SHORTCUTS.shortcutsPanel],
+  () => {
+    if (shortcutsOpen.value) {
+      shortcutsOpen.value = false
+      return
+    }
+    // 其它阻塞浮层已打开时不叠放面板；便签 / 标签抽屉不是对话框，允许叠放。
+    if (hasBlockingOverlay()) {
+      return
+    }
+    shortcutsOpen.value = true
+  },
+  { register: 'global' },
+)
 </script>
 
 <template>
@@ -47,7 +79,7 @@ useShortcut([SHORTCUTS.globalSearch], (event) => {
     >
       <span v-if="mdAndUp">{{ t('globalSearch.open') }}</span>
       <span v-if="mdAndUp" aria-hidden="true" class="app-header-search-shortcut">
-        {{ t('globalSearch.shortcut', { mod: modifierLabel() }) }}
+        {{ formatShortcut(SHORTCUTS.globalSearch) }}
       </span>
     </v-btn>
     <v-btn
@@ -73,9 +105,25 @@ useShortcut([SHORTCUTS.globalSearch], (event) => {
       :to="{ name: 'plugin-settings' }"
       variant="text"
     />
+    <v-tooltip location="bottom" :text="shortcutsTooltip">
+      <template #activator="{ props: tooltipProps }">
+        <v-btn
+          v-bind="tooltipProps"
+          :aria-expanded="shortcutsOpen"
+          :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.shortcutsPanel)"
+          :aria-label="t('shortcuts.openAria')"
+          :color="shortcutsOpen ? 'primary' : 'on-surface-variant'"
+          data-test="app-header-shortcuts"
+          icon="mdi-keyboard-outline"
+          :variant="shortcutsOpen ? 'tonal' : 'text'"
+          @click="shortcutsOpen = true"
+        />
+      </template>
+    </v-tooltip>
     <!-- 纯占位头像：不承载交互与菜单，对读屏隐藏，后续接入账号体系再替换。 -->
     <v-avatar aria-hidden="true" class="app-header-avatar" size="30">Y</v-avatar>
     <global-search-dialog v-model="searchOpen" />
+    <global-shortcuts-dialog v-model="shortcutsOpen" />
   </v-app-bar>
 </template>
 

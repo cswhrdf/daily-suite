@@ -9,12 +9,14 @@ import type { Folder } from '@/api/folders'
 import type { Note, NoteQuery } from '@/api/notes'
 import InsertNoteLinkDialog from '@/components/notes/InsertNoteLinkDialog.vue'
 import NotePreview from '@/components/notes/NotePreview.vue'
+import NoteShareToggle from '@/components/notes/NoteShareToggle.vue'
 import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import router from '@/router'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
+import { useUiStore } from '@/stores/ui'
 import NotesView from '@/views/NotesView.vue'
 
 import {
@@ -421,6 +423,33 @@ describe('NotesView', () => {
     expect(mocks.update).toHaveBeenCalledWith(1, { is_public: false })
     expect(wrapper.find('[data-test="note-share-badge"]').exists()).toBe(false)
     expect(saveStatus(wrapper)).toContain('已保存')
+    wrapper.unmount()
+  })
+
+  it('文件夹公开时其下笔记抬头显示继承公开并禁用开关，取消文件夹公开后实时回落', async () => {
+    const folders = foldersCopy().map((folder) =>
+      folder.id === 1 ? { ...folder, is_public: true } : folder,
+    )
+    mocks.listFolders.mockResolvedValueOnce(folders)
+    mocks.updateFolder.mockResolvedValueOnce({ ...at(folders, 0), is_public: false })
+    const { wrapper, store } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="note-share-badge"]').text()).toContain('已公开（继承）')
+    const toggle = wrapper.findComponent(NoteShareToggle)
+    expect(toggle.props('inheritedPublic')).toBe(true)
+    expect(toggle.props('inheritedFolderName')).toBe('工作')
+    const switchWrapper = wrapper.findComponent(VSwitch)
+    expect(switchWrapper.props('disabled')).toBe(true)
+    expect(switchWrapper.props('modelValue')).toBe(true)
+    expect(saveStatus(wrapper)).toContain('已保存')
+
+    await store.updateFolder(1, { is_public: false })
+    await flushPromises()
+    expect(wrapper.find('[data-test="note-share-badge"]').exists()).toBe(false)
+    expect(wrapper.findComponent(VSwitch).props('disabled')).toBe(false)
+    expect(wrapper.findComponent(VSwitch).props('modelValue')).toBe(false)
     wrapper.unmount()
   })
 
@@ -855,23 +884,26 @@ describe('NotesView', () => {
       false,
     )
 
-    // 新建笔记是主操作：左侧笔记图标 + 文案 + 右侧快捷键提示。
+    // 新建笔记是主操作：按钮内不再渲染快捷键徽标，键位改由 tooltip、面板与 aria 承载。
     const create = wrapper.get('[data-test="note-create-browser"]')
     expect(create.element.tagName).toBe('BUTTON')
     expect(create.classes()).toContain('notes-browser-create')
     expect(create.find('.mdi-note-plus-outline').exists()).toBe(true)
-    expect(create.text()).toContain('新建笔记')
-    expect(create.text()).toContain('Ctrl + Alt + N')
+    expect(create.text()).toBe('新建笔记')
+    expect(create.find('.notes-browser-shortcut').exists()).toBe(false)
+    expect(create.attributes('title')).toBeUndefined()
     expect(create.attributes('aria-keyshortcuts')).toBe('Control+Alt+N Meta+Alt+N')
 
-    // 新建文件夹与新建笔记并排等宽、同配色，用文件夹图标。
+    // 新建文件夹与新建笔记并排等宽、同配色，用文件夹图标并补齐快捷键标注。
     const folderCreate = wrapper.get('[data-test="folder-create"]')
     expect(folderCreate.element.tagName).toBe('BUTTON')
     expect(folderCreate.classes()).toContain('notes-browser-create')
     expect(folderCreate.classes()).not.toContain('notes-browser-create-secondary')
     expect(folderCreate.find('.mdi-folder-plus-outline').exists()).toBe(true)
-    expect(folderCreate.text()).toContain('新建文件夹')
-    expect(folderCreate.text()).not.toContain('Ctrl + Alt + N')
+    expect(folderCreate.text()).toBe('新建文件夹')
+    expect(folderCreate.find('.notes-browser-shortcut').exists()).toBe(false)
+    expect(folderCreate.attributes('title')).toBeUndefined()
+    expect(folderCreate.attributes('aria-keyshortcuts')).toBe('Control+Alt+F Meta+Alt+F')
     expect(folderCreate.element.parentElement).toBe(create.element.parentElement)
 
     // 非搜索态：只显示底部拖拽提示，不显示输入框下方的就地提示。
@@ -933,6 +965,39 @@ describe('NotesView', () => {
     expect(second.wrapper.find('[data-test="note-draft-title"]').exists()).toBe(false)
     overlay.remove()
     second.wrapper.unmount()
+  })
+
+  it('笔记页 Ctrl/Cmd+Alt+F 在当前选中文件夹新建文件夹草稿，并登记页面快捷键', async () => {
+    const { wrapper, store } = await mountView()
+    const uiStore = useUiStore()
+    expect(uiStore.registeredShortcuts).toEqual(
+      expect.arrayContaining([
+        { id: 'notesSearch', scope: 'page' },
+        { id: 'notesNew', scope: 'page' },
+        { id: 'notesNewFolder', scope: 'page' },
+        { id: 'saveNote', scope: 'page' },
+        { id: 'rename', scope: 'page' },
+        { id: 'noteOpen', scope: 'page' },
+        { id: 'folderToggle', scope: 'page' },
+      ]),
+    )
+    store.filters.folder = 1
+    await flushPromises()
+
+    const createFolder = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      altKey: true,
+      ctrlKey: true,
+      key: 'f',
+    })
+    window.dispatchEvent(createFolder)
+    await flushPromises()
+    expect(createFolder.defaultPrevented).toBe(true)
+    expect(wrapper.find('[data-test="folder-draft-row"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="folder-draft-title"]').exists()).toBe(true)
+    wrapper.unmount()
+    expect(uiStore.registeredShortcuts).toEqual([])
   })
 
   it('笔记页 Ctrl/Cmd+Shift+F 聚焦并全选搜索框，移动端无浏览面板时安全忽略', async () => {

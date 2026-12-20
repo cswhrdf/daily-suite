@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { nextTick } from 'vue'
 import { VAutocomplete, VTextField } from 'vuetify/components'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import StickyNoteQuickAdd from '@/components/sticky-notes/StickyNoteQuickAdd.vue'
 import StickyNoteToolbar from '@/components/sticky-notes/StickyNoteToolbar.vue'
 import TagFilterMenu from '@/components/tags/TagFilterMenu.vue'
+import { useUiStore } from '@/stores/ui'
 
 import { tagFixtures } from '../fixtures/entities'
 beforeEach(() => {
@@ -36,6 +38,7 @@ function setInput(wrapper: ReturnType<typeof mount>, selector: string, value: st
 beforeEach(() => {
   mocks.isMacPlatform = false
   mocks.smAndDown = false
+  setActivePinia(createPinia())
 })
 
 describe('StickyNoteQuickAdd', () => {
@@ -160,6 +163,15 @@ describe('StickyNoteQuickAdd', () => {
     expect(wrapper.find('[data-test="sticky-note-color-#FFF0D9"]').attributes('aria-pressed')).toBe(
       'true',
     )
+  })
+
+  it('挂载时登记浮层级提交快捷键，卸载时自动注销', () => {
+    const uiStore = useUiStore()
+    const wrapper = mount(StickyNoteQuickAdd, { props: { tags: [] } })
+    expect(uiStore.registeredShortcuts).toEqual([{ id: 'stickySubmit', scope: 'overlay' }])
+
+    wrapper.unmount()
+    expect(uiStore.registeredShortcuts).toEqual([])
   })
 
   it('暴露标题聚焦入口，并在紧凑模式下应用窄容器布局', async () => {

@@ -9,7 +9,12 @@ import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
 import { useUiStore } from '@/stores/ui'
 import { isFolderParentInvalid, type NotesTreeMoveTarget } from '@/utils/notes'
-import { ariaKeyshortcuts, matchesPlainShortcut, modifierLabel, SHORTCUTS } from '@/utils/shortcuts'
+import {
+  ariaKeyshortcuts,
+  formatShortcutCompact,
+  matchesPlainShortcut,
+  SHORTCUTS,
+} from '@/utils/shortcuts'
 
 const props = defineProps<{
   collapsed: boolean
@@ -307,7 +312,9 @@ onBeforeUnmount(() => {
         @click="toggleFolder"
       >
         <template #append>
-          <span class="notes-tree-menu-shortcut">{{ t('notes.contextMenu.shortcutSpace') }}</span>
+          <span class="notes-tree-menu-shortcut">
+            {{ formatShortcutCompact(SHORTCUTS.folderToggle) }}
+          </span>
         </template>
       </v-list-item>
       <v-list-item
@@ -318,7 +325,9 @@ onBeforeUnmount(() => {
         @click="startRename"
       >
         <template #append>
-          <span class="notes-tree-menu-shortcut">{{ t('notes.contextMenu.shortcutF2') }}</span>
+          <span class="notes-tree-menu-shortcut">
+            {{ formatShortcutCompact(SHORTCUTS.rename) }}
+          </span>
         </template>
       </v-list-item>
       <v-divider />
@@ -338,7 +347,7 @@ onBeforeUnmount(() => {
       >
         <template #append>
           <span class="notes-tree-menu-shortcut">
-            {{ t('notes.contextMenu.shortcutCreateNote', { mod: modifierLabel() }) }}
+            {{ formatShortcutCompact(SHORTCUTS.notesNew) }}
           </span>
         </template>
       </v-list-item>

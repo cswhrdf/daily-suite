@@ -114,7 +114,6 @@ const en = {
   },
   globalSearch: {
     open: 'Global search',
-    shortcut: '{mod} + K',
     title: 'Search your workspace',
     close: 'Close global search',
     label: 'Search notes, to-dos and events',
@@ -139,6 +138,51 @@ const en = {
     todo: 'New to-do',
     event: 'New event',
   },
+  shortcuts: {
+    open: 'Shortcuts',
+    openAria: 'Open keyboard shortcuts panel',
+    title: 'Keyboard shortcuts',
+    subtitle: 'This page · {page}',
+    close: 'Close keyboard shortcuts panel',
+    closeAction: 'Close',
+    hintClose: 'Press Esc to close',
+    platform: {
+      mac: 'macOS',
+      other: 'Windows / Linux',
+    },
+    groups: {
+      global: 'Global shortcuts',
+      page: 'Shortcuts on this page',
+      overlay: 'Overlays and forms',
+      common: 'Common interactions',
+    },
+    empty: {
+      pageTitle: 'No shortcuts on this page',
+      pageDescription: 'Global shortcuts work on every page.',
+    },
+    actions: {
+      globalSearch: 'Global search',
+      shortcutsPanel: 'Open keyboard shortcuts panel',
+      notesSearch: 'Search note titles and content',
+      notesNew: 'New note',
+      notesNewFolder: 'New folder',
+      noteOpen: 'Open note',
+      folderToggle: 'Expand or collapse folder',
+      rename: 'Rename',
+      saveNote: 'Save note',
+      stickySubmit: 'Submit sticky note',
+      tagSubmit: 'Submit tag',
+      esc: 'Close overlay',
+      tab: 'Move focus between controls',
+    },
+    scope: {
+      global: 'Any page',
+      editor: 'When the editor is focused',
+      row: 'When a row is focused',
+      sticky: 'In the sticky notes panel',
+      tags: 'In the tags panel',
+    },
+  },
   stickyNotes: {
     drawer: {
       title: 'Notes',
@@ -160,7 +204,7 @@ const en = {
       title: 'What would you like to capture?',
       subtitle: 'Plain text first, with fewer steps from idea to note',
       contentPlaceholder: 'Write an idea, checklist, or temporary detail…',
-      shortcut: '{mod} + Enter to save',
+      shortcut: '{shortcut} to save',
       save: 'Save note',
     },
     form: {
@@ -498,7 +542,7 @@ const en = {
       createNote: 'New note',
       createFolder: 'New folder',
       count: '{count} notes',
-      newNoteShortcut: '{mod} + Alt + N',
+
       dragHint: 'Drag notes or folders to change their location and order.',
       searchDragDisabled: 'Clear search to reorder notes and folders.',
     },
@@ -520,7 +564,7 @@ const en = {
     },
     list: {
       search: 'Search title and content',
-      searchShortcut: '{mod} + Shift + F',
+
       emptyTitle: 'No notes yet',
       emptyDescription: 'Create your first note and capture complete content in Markdown.',
       filteredTitle: 'No matching notes',
@@ -545,10 +589,6 @@ const en = {
       collapse: 'Collapse',
       createFolder: 'New subfolder',
       createNote: 'New note',
-      shortcutEnter: 'Enter',
-      shortcutF2: 'F2',
-      shortcutSpace: 'Space',
-      shortcutCreateNote: '{mod} + Alt + N',
     },
     inlineTitle: {
       noteLabel: 'Rename note: {title}',
@@ -641,7 +681,6 @@ const en = {
         language: 'Markdown',
         position: '{line}:{col}',
       },
-      shortcutSave: '{mod} + S',
       meta: 'Markdown · {lines} lines · {chars} chars',
       save: 'Save note',
       deleteTitle: 'Delete this note?',
@@ -702,6 +741,15 @@ const en = {
         folderPublicTitle: 'Folder "{name}" is public',
         makePublic: 'Make public',
         makePrivate: 'Make private',
+        inheritedPublic: 'Public (inherited)',
+        inheritedNoteAria:
+          'Note "{title}" is public because folder "{name}" is public and cannot be toggled here',
+        inheritedNoteAriaGeneric:
+          'Note "{title}" is public because its folder is public and cannot be toggled here',
+        inheritedHint:
+          'Public via folder "{name}". To make it private, right-click that folder in the note list and choose "Only me".',
+        inheritedHintGeneric:
+          'Public via its folder. To make it private, turn off sharing on that folder.',
       },
       feedback: {
         copied: 'Copied to your notes as "{title}".',

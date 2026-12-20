@@ -11,10 +11,13 @@ export interface ShortcutSpec {
 
 export const SHORTCUTS = {
   globalSearch: { id: 'globalSearch', key: 'K', mod: true },
+  shortcutsPanel: { id: 'shortcutsPanel', key: '/', mod: true },
   // 笔记页搜索避开全局搜索的 Ctrl/Cmd+K，改用 VS Code 风格的「查找」组合。
   notesSearch: { id: 'notesSearch', key: 'F', mod: true, shift: true },
   // 浏览器保留 Ctrl/Cmd+N（新建窗口/标签页），加 Alt 避免被浏览器抢走。
   notesNew: { id: 'notesNew', key: 'N', mod: true, alt: true },
+  // 与新建笔记保持 Alt 修饰，避免被浏览器或系统菜单占用。
+  notesNewFolder: { id: 'notesNewFolder', key: 'F', mod: true, alt: true },
   noteOpen: { id: 'noteOpen', key: 'Enter', mod: false },
   folderToggle: { id: 'folderToggle', key: 'Space', mod: false },
   rename: { id: 'rename', key: 'F2', mod: false },
@@ -23,25 +26,154 @@ export const SHORTCUTS = {
   tagSubmit: { id: 'tagSubmit', key: 'Enter', mod: true },
 } as const satisfies Record<string, ShortcutSpec>
 
+/** 业务快捷键 id；当前页快捷键注册表、面板目录都以它为准。 */
+export type ShortcutId = keyof typeof SHORTCUTS
+
+/** 快捷键面板分组；业务快捷键的 scope 与所属分组一致。 */
+export type ShortcutGroupId = 'global' | 'page' | 'overlay' | 'common'
+
+/** 可注册作用域；通用交互只在面板展示，不参与注册。 */
+export type ShortcutScope = Exclude<ShortcutGroupId, 'common'>
+
+/** 仅用于面板说明的通用交互键位，不绑定任何业务监听。 */
+export const COMMON_SHORTCUTS = {
+  esc: { id: 'esc', key: 'Esc', mod: false },
+  tab: { id: 'tab', key: 'Tab', mod: false },
+  tabShift: { id: 'tabShift', key: 'Tab', mod: false, shift: true },
+} as const satisfies Record<string, ShortcutSpec>
+
+/** 面板展示元数据；键位仍以 `SHORTCUTS` 为事实来源。 */
+export interface ShortcutCatalogEntry {
+  readonly specs: readonly ShortcutSpec[]
+  readonly labelKey: string
+  readonly scopeKey?: string
+  readonly group: ShortcutGroupId
+}
+
+/** 面板目录 id（含仅展示的通用交互）。 */
+export type ShortcutCatalogId = ShortcutId | 'esc' | 'tab'
+
+/** 面板目录：按面板展示顺序声明，登记 id 通过它补全动作名、分组与作用域说明。 */
+export const SHORTCUT_CATALOG: Record<ShortcutCatalogId, ShortcutCatalogEntry> = {
+  globalSearch: {
+    specs: [SHORTCUTS.globalSearch],
+    labelKey: 'shortcuts.actions.globalSearch',
+    group: 'global',
+  },
+  shortcutsPanel: {
+    specs: [SHORTCUTS.shortcutsPanel],
+    labelKey: 'shortcuts.actions.shortcutsPanel',
+    group: 'global',
+  },
+  notesSearch: {
+    specs: [SHORTCUTS.notesSearch],
+    labelKey: 'shortcuts.actions.notesSearch',
+    group: 'page',
+  },
+  notesNew: {
+    specs: [SHORTCUTS.notesNew],
+    labelKey: 'shortcuts.actions.notesNew',
+    group: 'page',
+  },
+  notesNewFolder: {
+    specs: [SHORTCUTS.notesNewFolder],
+    labelKey: 'shortcuts.actions.notesNewFolder',
+    group: 'page',
+  },
+  saveNote: {
+    specs: [SHORTCUTS.saveNote],
+    labelKey: 'shortcuts.actions.saveNote',
+    scopeKey: 'shortcuts.scope.editor',
+    group: 'page',
+  },
+  rename: {
+    specs: [SHORTCUTS.rename],
+    labelKey: 'shortcuts.actions.rename',
+    group: 'page',
+  },
+  noteOpen: {
+    specs: [SHORTCUTS.noteOpen],
+    labelKey: 'shortcuts.actions.noteOpen',
+    scopeKey: 'shortcuts.scope.row',
+    group: 'page',
+  },
+  folderToggle: {
+    specs: [SHORTCUTS.folderToggle],
+    labelKey: 'shortcuts.actions.folderToggle',
+    scopeKey: 'shortcuts.scope.row',
+    group: 'page',
+  },
+  stickySubmit: {
+    specs: [SHORTCUTS.stickySubmit],
+    labelKey: 'shortcuts.actions.stickySubmit',
+    scopeKey: 'shortcuts.scope.sticky',
+    group: 'overlay',
+  },
+  tagSubmit: {
+    specs: [SHORTCUTS.tagSubmit],
+    labelKey: 'shortcuts.actions.tagSubmit',
+    scopeKey: 'shortcuts.scope.tags',
+    group: 'overlay',
+  },
+  esc: {
+    specs: [COMMON_SHORTCUTS.esc],
+    labelKey: 'shortcuts.actions.esc',
+    group: 'common',
+  },
+  tab: {
+    specs: [COMMON_SHORTCUTS.tab, COMMON_SHORTCUTS.tabShift],
+    labelKey: 'shortcuts.actions.tab',
+    group: 'common',
+  },
+}
+
+/** 按声明顺序返回面板目录条目，供面板稳定排序。 */
+export function shortcutCatalogEntries(): readonly (readonly [
+  ShortcutCatalogId,
+  ShortcutCatalogEntry,
+])[] {
+  return (Object.keys(SHORTCUT_CATALOG) as ShortcutCatalogId[]).map(
+    (id) => [id, SHORTCUT_CATALOG[id]] as const,
+  )
+}
+
+const SHORTCUT_GROUP_ORDER: readonly ShortcutGroupId[] = ['global', 'page', 'overlay', 'common']
+
+/** 面板分组固定顺序：全局 → 当前页面 → 浮层与表单 → 通用交互。 */
+export function orderedShortcutGroups(): readonly ShortcutGroupId[] {
+  return SHORTCUT_GROUP_ORDER
+}
+
 /** 当前平台的修饰键展示文本，沿用既有 `isMacPlatform` 探测口径。 */
 export function modifierLabel(): string {
   return isMacPlatform() ? '⌘' : 'Ctrl'
 }
 
-/** 可见快捷键文案：macOS 使用 ⌘，其余平台使用 Ctrl；Alt 与 Shift 保持通用写法。 */
-export function formatShortcut(spec: ShortcutSpec): string {
-  const parts: string[] = []
+/** 按当前平台返回全部修饰键展示文本；macOS 使用 ⌘ / ⌥ / ⇧，其余平台使用 Ctrl / Alt / Shift。 */
+export function shortcutModifierLabels(spec: ShortcutSpec): string[] {
+  const mac = isMacPlatform()
+  const labels: string[] = []
   if (spec.mod) {
-    parts.push(modifierLabel())
+    labels.push(mac ? '⌘' : 'Ctrl')
   }
   if (spec.alt === true) {
-    parts.push('Alt')
+    labels.push(mac ? '⌥' : 'Alt')
   }
   if (spec.shift === true) {
-    parts.push('Shift')
+    labels.push(mac ? '⇧' : 'Shift')
   }
-  parts.push(spec.key)
-  return parts.join(' + ')
+  return labels
+}
+
+/** 可见快捷键文案：修饰键与主键之间以 + 分隔；macOS 修饰键使用符号。 */
+export function formatShortcut(spec: ShortcutSpec): string {
+  return [...shortcutModifierLabels(spec), spec.key].join(' + ')
+}
+
+/** 紧凑快捷键文案：无空格连接，供 tooltip、菜单与面板紧凑展示复用。 */
+export function formatShortcutCompact(spec: ShortcutSpec): string {
+  const separator = isMacPlatform() ? '' : '+'
+  return [...shortcutModifierLabels(spec), spec.key].join(separator)
 }
 
 /** 生成单个平台修饰键组合的 WAI-ARIA 写法。 */

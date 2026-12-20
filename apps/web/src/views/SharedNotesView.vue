@@ -349,9 +349,12 @@ onBeforeUnmount(() => {
   display: flex;
   gap: var(--v-style-spacing-2);
   align-items: center;
+  justify-content: space-between;
 }
 
 .shared-note-card-title {
+  flex: 1;
+  min-width: 0;
   margin: 0;
   overflow: hidden;
   color: rgb(var(--v-theme-on-surface));

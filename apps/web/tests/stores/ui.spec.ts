@@ -61,4 +61,33 @@ describe('UI Store', () => {
     store.clearNotesRenameRequest()
     expect(store.notesRenameRequest).toBeNull()
   })
+
+  it('快捷键登记按 id 与 scope 幂等去重，且注销只影响指定作用域', () => {
+    const store = useUiStore()
+    expect(store.registeredShortcuts).toEqual([])
+
+    store.registerShortcuts(['globalSearch', 'shortcutsPanel'], 'global')
+    store.registerShortcuts(['globalSearch'], 'global')
+    store.registerShortcuts(['globalSearch'], 'page')
+    expect(store.registeredShortcuts).toEqual([
+      { id: 'globalSearch', scope: 'global' },
+      { id: 'shortcutsPanel', scope: 'global' },
+      { id: 'globalSearch', scope: 'page' },
+    ])
+
+    store.unregisterShortcuts(['globalSearch'], 'global')
+    expect(store.registeredShortcuts).toEqual([
+      { id: 'shortcutsPanel', scope: 'global' },
+      { id: 'globalSearch', scope: 'page' },
+    ])
+
+    // 注销未登记的条目保持原数组不变。
+    const before = store.registeredShortcuts
+    store.unregisterShortcuts(['rename'], 'page')
+    expect(store.registeredShortcuts).toBe(before)
+
+    store.unregisterShortcuts(['globalSearch', 'shortcutsPanel'], 'global')
+    store.unregisterShortcuts(['globalSearch'], 'page')
+    expect(store.registeredShortcuts).toEqual([])
+  })
 })

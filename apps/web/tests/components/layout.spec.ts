@@ -7,6 +7,7 @@ import { VApp, VBottomNavigation, VNavigationDrawer, VTooltip } from 'vuetify/co
 
 import GlobalQuickAdd from '@/components/global/GlobalQuickAdd.vue'
 import GlobalSearchDialog from '@/components/global/GlobalSearchDialog.vue'
+import GlobalShortcutsDialog from '@/components/global/GlobalShortcutsDialog.vue'
 import GlobalTagDrawer from '@/components/global/GlobalTagDrawer.vue'
 import AppBottomNavigation from '@/components/layout/AppBottomNavigation.vue'
 import AppHeader from '@/components/layout/AppHeader.vue'
@@ -204,10 +205,11 @@ describe('AppHeader', () => {
     expect(wrapper.findComponent(GlobalQuickAdd).exists()).toBe(false)
     expect(
       wrapper.findAll('.v-app-bar .v-btn').map((button) => button.attributes('aria-label')),
-    ).toEqual(['全局搜索', '便签', '标签', '插件设置'])
+    ).toEqual(['全局搜索', '便签', '标签', '插件设置', '打开快捷键面板'])
     expect(wrapper.find('[data-test="app-header-sticky-notes"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="app-header-tags"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="app-header-plugin-settings"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="app-header-shortcuts"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -392,6 +394,82 @@ describe('AppHeader', () => {
     const search = wrapper.find('[aria-label="全局搜索"]')
     expect(search.text()).toBe('')
     expect(wrapper.findComponent(GlobalQuickAdd).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('快捷键入口登记全局快捷键，按钮与 Ctrl/Cmd+/ 均可切换面板，其它阻塞浮层时不打开', async () => {
+    display.smAndDown = false
+    display.mdAndUp = true
+    const router = await testRouter('/notes', 'nav.notes')
+    const wrapper = mount(VApp, {
+      slots: { default: () => h(AppHeader) },
+      global: { plugins: [router] },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const uiStore = useUiStore()
+    expect(uiStore.registeredShortcuts).toEqual(
+      expect.arrayContaining([
+        { id: 'globalSearch', scope: 'global' },
+        { id: 'shortcutsPanel', scope: 'global' },
+      ]),
+    )
+    const button = wrapper.get('[data-test="app-header-shortcuts"]')
+    expect(button.attributes('aria-label')).toBe('打开快捷键面板')
+    expect(button.attributes('aria-keyshortcuts')).toBe('Control+/ Meta+/')
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(button.classes()).toContain('v-btn--variant-text')
+    expect(button.classes()).toContain('text-on-surface-variant')
+
+    await button.trigger('click')
+    await nextTick()
+    expect(wrapper.findComponent(GlobalShortcutsDialog).props('modelValue')).toBe(true)
+    expect(wrapper.get('[data-test="app-header-shortcuts"]').attributes('aria-expanded')).toBe(
+      'true',
+    )
+    expect(wrapper.get('[data-test="app-header-shortcuts"]').classes()).toContain(
+      'v-btn--variant-tonal',
+    )
+
+    const closeEvent = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      key: '/',
+    })
+    window.dispatchEvent(closeEvent)
+    await nextTick()
+    expect(closeEvent.defaultPrevented).toBe(true)
+    expect(wrapper.findComponent(GlobalShortcutsDialog).props('modelValue')).toBe(false)
+
+    const openEvent = new KeyboardEvent('keydown', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      key: '/',
+    })
+    window.dispatchEvent(openEvent)
+    await nextTick()
+    expect(openEvent.defaultPrevented).toBe(true)
+    expect(wrapper.findComponent(GlobalShortcutsDialog).props('modelValue')).toBe(true)
+    wrapper.findComponent(GlobalShortcutsDialog).vm.$emit('update:modelValue', false)
+    await nextTick()
+
+    const overlay = document.createElement('div')
+    overlay.className = 'v-overlay--active'
+    overlay.innerHTML = '<div role="dialog"></div>'
+    document.body.append(overlay)
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        ctrlKey: true,
+        key: '/',
+      }),
+    )
+    await nextTick()
+    expect(wrapper.findComponent(GlobalShortcutsDialog).props('modelValue')).toBe(false)
+    overlay.remove()
     wrapper.unmount()
   })
 })

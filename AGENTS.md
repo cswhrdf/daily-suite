@@ -40,11 +40,11 @@
 - **跨域**：生产 nginx 同源（`/` 出 dist、`/api/` 反代 backend），不引入 `django-cors-headers`；开发用 Vite proxy。
 - **数据库**：开发与生产统一 PostgreSQL（`postgres:19-alpine` + `pg_trgm`），SQLite 仅临时脚本。
 - **富文本图片**：本地 `MEDIA_ROOT` 卷 + nginx `X-Accel-Redirect`（`/protected-media/` 内联 alias）。
-- **笔记公开分享**：笔记/文件夹 `is_public` 仅 owner 可 PATCH；文件夹公开递归生效，可见性读取时实时判定、不落快照。共享范围仅同一实例内已登录用户，匿名不可见；公开笔记只读且可复制为我的笔记，不暴露作者 `folder_id`/`position`。共享列表/索引排除自己的笔记；owner 仍可读取共享详情。
-- **共享接口**：`GET /api/notes/shared/`（分页，`search`/`author`/`title` 筛选）、`GET /api/notes/shared/<id>/`（含 `content_md` 与作者 `resolved_plugins`）、`POST /api/notes/shared/<id>/copy/`（原样复制 `content_md` 并重算 `content_text`/`position`）、`GET /api/notes/shared/index/`（仅 `{id, username, title}` 精简数组，排除自己与私有、不含正文）。全部复用全局 `IsAuthenticated`，匿名 401。
+- **笔记公开分享**：笔记/文件夹 `is_public` 仅 owner 可 PATCH；文件夹公开递归生效，可见性读取时实时判定、不落快照。共享范围仅同一实例内已登录用户，匿名不可见；公开笔记只读且可复制为我的笔记，不暴露作者 `folder_id`/`position`。共享列表包含自己公开的笔记（用于展示「我的」标记），共享索引排除自己的笔记；owner 仍可读取共享详情。公开文件夹下笔记的抬头按有效可见性显示为「已公开（继承）」且禁用单独切换，不提供笔记级私有覆盖，需取消应修改文件夹公开状态或移出该文件夹。
+- **共享接口**：`GET /api/notes/shared/`（分页，`search`/`author`/`title` 筛选，含自己公开的笔记）、`GET /api/notes/shared/<id>/`（含 `content_md` 与作者 `resolved_plugins`）、`POST /api/notes/shared/<id>/copy/`（原样复制 `content_md` 并重算 `content_text`/`position`）、`GET /api/notes/shared/index/`（仅 `{id, username, title}` 精简数组，排除自己与私有、不含正文）。全部复用全局 `IsAuthenticated`，匿名 401。
 - **当前用户信息**：`GET /api/auth/me/` 返回 `{id, username}`；前端在 `stores/auth.ts` 的 `me` 缓存，登录/刷新会话后 `fetchMe()` 拉取，失败静默降级不阻断登录。
 - **笔记互链语法**：L1 支持 `[[标题]]`、`[[标题|别名]]`、`[[标题#小节]]`（含别名组合）、`[[@用户名/标题]]`（含别名/锚点组合）。`|` 取最末、`#` 取首个、`@` 仅开头且按首个 `/` 拆用户名与标题；`[[标题]]` 只解析自己的笔记，图谱不纳入公开笔记；跨用户按 `username` 大小写敏感匹配公开笔记，零命中失效、多命中歧义选择器，`[[@当前用户名/标题]]` 按自己的链接解析；共享详情非 owner 的 `[[标题]]` 按失效渲染。前后端解析底座 `notes/services/wikilinks.py` 与 `utils/noteGraph.ts` 必须同步，导出保留原文不展开。
-- **插入笔记链接与快捷键**：编辑器格式工具栏「插入笔记链接」选择器（自己的 + 公开笔记、别名/锚点、公开搜索直连 `listShared`）拼接 L1 语法；嵌入 `!`、路径、块引用仅禁用占位。快捷键由 `utils/shortcuts.ts` 统一定义（全局搜索 `Ctrl/Cmd+K`、笔记页搜索 `Ctrl/Cmd+Shift+F`、新建笔记 `Ctrl/Cmd+Alt+N`、重命名 `F2`、便签与标签提交 `Ctrl/Cmd+Enter` 等），输入框内不拦截普通字符，控件同步 `aria-keyshortcuts` 与 `{mod}` i18n 文案。
+- **插入笔记链接与快捷键**：编辑器格式工具栏「插入笔记链接」选择器（自己的 + 公开笔记、别名/锚点、公开搜索直连 `listShared`）拼接 L1 语法；嵌入 `!`、路径、块引用仅禁用占位。快捷键由 `utils/shortcuts.ts` 统一定义（全局搜索 `Ctrl/Cmd+K`、快捷键面板 `Ctrl/Cmd+/`、笔记页搜索 `Ctrl/Cmd+Shift+F`、新建笔记 `Ctrl/Cmd+Alt+N`、新建文件夹 `Ctrl/Cmd+Alt+F`、重命名 `F2`、便签与标签提交 `Ctrl/Cmd+Enter` 等），输入框内不拦截普通字符，控件同步 `aria-keyshortcuts`，可见键位文案统一由 `SHORTCUTS` 规格派生（i18n 只提供动作名）。快捷键面板由顶栏 `mdi-keyboard-outline` 入口打开，数据来自 `stores/ui.ts` 的 `registeredShortcuts`：组件通过 `useShortcut(..., { register: 'global' | 'page' | 'overlay' })` 或显式 `registerShortcuts` 在挂载期登记、卸载时自动注销，面板按 `SHORTCUT_CATALOG` 补全元数据，不要在路由 `meta` 写静态快捷键清单。
 - **HTTPS**：`SECURE_SSL_REDIRECT=true`（当前）；HSTS 默认关子域覆盖/preload（`SECURE_HSTS_INCLUDE_SUBDOMAINS`/`PRELOAD` env 可控）。公网走 Cloudflare Tunnel（cloudflared），内网走 Caddy DNS-01（自建镜像），两层都反代 `nginx:80`。
 - **admin 静态**：DEBUG 下由 Django 托管，不引入 collectstatic/whitenoise（后台后续重写）。
 

@@ -450,7 +450,8 @@ class NoteViewSet(OwnerScopedModelViewSet[Note]):
 SHARED_LIST_DESCRIPTION = (
     "共享笔记只读列表。\n"
     "\n"
-    "只返回「非当前用户所有且对当前用户可见」的公开笔记，按主键升序分页；\n"
+    "返回对当前用户可见的公开笔记，按主键升序分页；包含当前用户自己公开的笔记\n"
+    "（含所属文件夹公开而继承可见的笔记），不包含任何人的私有笔记。\n"
     "公开可见包括笔记自身公开，或所属文件夹及其任意祖先文件夹公开。\n"
     "支持按 ``author``（用户名精确）、``title``（标题模糊）与 ``search``\n"
     "（标题与搜索索引文本模糊）过滤；列表项不含正文源、作者的文件夹与排序位置。"
@@ -499,8 +500,9 @@ SHARED_INDEX_DESCRIPTION = (
 class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
     """共享笔记只读视图集，附带复制为我的笔记动作。
 
-    列表只返回其他用户公开且对当前用户可见的笔记；详情额外允许作者读取自己的
-    笔记；复制仅允许公开可见的笔记，复制结果归属当前用户并落到其文件夹。
+    列表与复制使用全部公开笔记（含自己公开的笔记，供前端渲染「我的」标记）；
+    索引只返回其他用户公开可见的笔记；详情额外允许作者读取自己的笔记；复制结果
+    归属当前用户并落到其文件夹。
     """
 
     queryset = Note.objects.all()
@@ -510,12 +512,12 @@ class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
     http_method_names = ("get", "post", "head", "options")
 
     def get_queryset(self) -> QuerySet[Note]:
-        """按动作区分可见范围：列表与索引不含自己，详情含自己，复制只允许公开笔记。"""
+        """按动作区分可见范围：列表与复制取公开笔记，索引不含自己，详情含自己。"""
         user = cast("User", self.request.user)
-        if self.action in {"list", "index"}:
-            return visible_shared_queryset(user)
-        if self.action == "copy":
+        if self.action in {"list", "copy"}:
             return public_note_queryset()
+        if self.action == "index":
+            return visible_shared_queryset(user)
         visible_ids = visible_shared_queryset(user).values("pk")
         return Note.objects.filter(Q(owner=user) | Q(pk__in=visible_ids))
 

@@ -31,11 +31,13 @@ import { useNotesStore } from '@/stores/notes'
 import { useUiStore } from '@/stores/ui'
 import {
   ariaKeyshortcuts,
+  formatShortcut,
   matchesPlainShortcut,
-  modifierLabel,
   SHORTCUTS,
   shouldIgnoreShortcut,
 } from '@/utils/shortcuts'
+
+const NOTES_PAGE_EXTRA_SHORTCUTS = ['saveNote', 'rename', 'noteOpen', 'folderToggle'] as const
 
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
@@ -81,8 +83,40 @@ const enabledPluginKeys = computed(() =>
     .map(([key]) => key)
     .sort(),
 )
+/** 沿文件夹父链找出最近的公开祖先文件夹，用于推导笔记的有效公开状态。 */
+function findPublicAncestorFolder(folderId: number | null): {
+  inherited: boolean
+  folderName: string | null
+} {
+  if (folderId === null) {
+    return { inherited: false, folderName: null }
+  }
+  const foldersById = new Map(store.folders.map((folder) => [folder.id, folder]))
+  const seen = new Set<number>()
+  let currentId: number | null = folderId
+  while (currentId !== null && !seen.has(currentId)) {
+    seen.add(currentId)
+    const folder = foldersById.get(currentId)
+    if (folder === undefined) {
+      return { inherited: false, folderName: null }
+    }
+    if (folder.is_public) {
+      return { inherited: true, folderName: folder.name }
+    }
+    currentId = folder.parent_id
+  }
+  return { inherited: false, folderName: null }
+}
+
+const activeNoteInheritance = computed(() =>
+  findPublicAncestorFolder(store.activeDetail?.folder_id ?? null),
+)
+const activeNoteInheritedPublic = computed(() => activeNoteInheritance.value.inherited)
+const activeNoteInheritedFolderName = computed(() => activeNoteInheritance.value.folderName)
 const activeNoteIsPublic = computed(
-  () => store.activeDetail !== null && store.activeDetail.is_public === true,
+  () =>
+    store.activeDetail !== null &&
+    (store.activeDetail.is_public === true || activeNoteInheritedPublic.value),
 )
 const editorKey = computed(() =>
   isCreating.value ? `new-${String(createRevision.value)}` : `note-${String(store.activeNoteId)}`,
@@ -242,16 +276,24 @@ function startCreate(folderId: number | null = store.filters.folder): void {
   resetBaseline()
 }
 
-useShortcut([SHORTCUTS.notesSearch, SHORTCUTS.notesNew], (event, spec) => {
-  if (shouldIgnoreShortcut(event)) {
-    return
-  }
-  if (spec.id === SHORTCUTS.notesSearch.id) {
-    browserRef.value?.focusSearch()
-    return
-  }
-  startCreate()
-})
+useShortcut(
+  [SHORTCUTS.notesSearch, SHORTCUTS.notesNew, SHORTCUTS.notesNewFolder],
+  (event, spec) => {
+    if (shouldIgnoreShortcut(event)) {
+      return
+    }
+    if (spec.id === SHORTCUTS.notesSearch.id) {
+      browserRef.value?.focusSearch()
+      return
+    }
+    if (spec.id === SHORTCUTS.notesNew.id) {
+      startCreate()
+      return
+    }
+    browserRef.value?.createFolder()
+  },
+  { register: 'page' },
+)
 
 /** 从焦点所在元素向上解析笔记树节点，供 F2 定位要重命名的行。 */
 function renameTargetFromFocus(): { type: 'note' | 'folder'; id: number } | null {
@@ -613,6 +655,8 @@ watch(
 )
 onMounted(() => {
   window.addEventListener('keydown', handleRenameShortcut)
+  // 非 useShortcut 绑定的键（编辑器保存、页面 F2、原生 Enter/Space）显式登记到页面分组。
+  uiStore.registerShortcuts(NOTES_PAGE_EXTRA_SHORTCUTS, 'page')
   // 列表就绪后再定位深链，保证 store.byId 能命中刚加载的笔记。
   void loadInitial().then(() => {
     openFromQuery()
@@ -620,6 +664,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleRenameShortcut)
+  uiStore.unregisterShortcuts(NOTES_PAGE_EXTRA_SHORTCUTS, 'page')
 })
 </script>
 
@@ -695,6 +740,8 @@ onBeforeUnmount(() => {
             <note-share-toggle
               v-if="!isCreating && store.activeNoteId !== null && store.activeDetail !== null"
               :disabled="saving || deleting"
+              :inherited-folder-name="activeNoteInheritedFolderName"
+              :inherited-public="activeNoteInheritedPublic"
               :is-public="activeNoteIsPublic"
               :note-id="store.activeNoteId"
               :note-title="draftTitle"
@@ -742,7 +789,7 @@ onBeforeUnmount(() => {
             >
               <span class="notes-editor-save-label">{{ t('notes.editor.save') }}</span>
               <span aria-hidden="true" class="notes-editor-save-shortcut">
-                {{ t('notes.editor.shortcutSave', { mod: modifierLabel() }) }}
+                {{ formatShortcut(SHORTCUTS.saveNote) }}
               </span>
             </v-btn>
           </template>

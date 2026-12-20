@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, type CSSProperties } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch, type CSSProperties } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { ApiError } from '@/api/errors'
@@ -17,6 +17,7 @@ import {
   type TagColor,
 } from '@/constants/tagColors'
 import { useTagsStore } from '@/stores/tags'
+import { useUiStore } from '@/stores/ui'
 import { ariaKeyshortcuts, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = defineProps<{
@@ -32,7 +33,15 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const tagsStore = useTagsStore()
+const uiStore = useUiStore()
 const snackbar = useSnackbar()
+
+onMounted(() => {
+  uiStore.registerShortcuts([SHORTCUTS.tagSubmit.id], 'overlay')
+})
+onBeforeUnmount(() => {
+  uiStore.unregisterShortcuts([SHORTCUTS.tagSubmit.id], 'overlay')
+})
 const name = ref('')
 const color = ref<TagColor>(DEFAULT_TAG_COLOR)
 const editingId = ref<Tag['id'] | null>(null)

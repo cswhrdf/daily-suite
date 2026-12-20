@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, type CSSProperties } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, type CSSProperties } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import type { Tag } from '@/api/tags'
@@ -10,8 +10,8 @@ import {
   STICKY_NOTE_COLORS,
   type StickyNoteColor,
 } from '@/constants/stickyNoteColors'
-import { isMacPlatform } from '@/utils/platform'
-import { ariaKeyshortcuts, SHORTCUTS } from '@/utils/shortcuts'
+import { useUiStore } from '@/stores/ui'
+import { ariaKeyshortcuts, formatShortcut, SHORTCUTS } from '@/utils/shortcuts'
 
 const props = withDefaults(
   defineProps<{
@@ -27,6 +27,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const uiStore = useUiStore()
 const titleInput = ref<{ focus: () => void } | null>(null)
 const title = ref('')
 const content = ref('')
@@ -36,8 +37,15 @@ const attempted = ref(false)
 const tagOptions = computed(() => props.tags.map((tag) => ({ title: tag.name, value: tag.id })))
 const invalid = computed(() => title.value.trim() === '' && content.value.trim() === '')
 const shortcut = computed(() =>
-  t('stickyNotes.quickAdd.shortcut', { mod: isMacPlatform() ? '⌘' : 'Ctrl' }),
+  t('stickyNotes.quickAdd.shortcut', { shortcut: formatShortcut(SHORTCUTS.stickySubmit) }),
 )
+
+onMounted(() => {
+  uiStore.registerShortcuts([SHORTCUTS.stickySubmit.id], 'overlay')
+})
+onBeforeUnmount(() => {
+  uiStore.unregisterShortcuts([SHORTCUTS.stickySubmit.id], 'overlay')
+})
 
 function colorStyle(noteColor: StickyNoteColor): CSSProperties {
   return { '--sticky-note-color': noteColor }

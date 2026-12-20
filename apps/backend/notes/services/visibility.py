@@ -85,8 +85,8 @@ def public_note_queryset() -> QuerySet[Note]:
 def visible_shared_queryset(user: User) -> QuerySet[Note]:
     """返回「非 ``user`` 所有且对 ``user`` 可见」的公开笔记查询集。
 
-    查询集按主键升序返回，便于共享列表与索引接口稳定排序；``user`` 自己的
-    笔记即使公开也不会出现在共享列表中。
+    查询集按主键升序返回，供共享标题索引接口稳定排序；``user`` 自己的笔记
+    即使公开也不会出现在共享索引中，自己的标题由前端 `titleIndex` 提供。
     """
     return public_note_queryset().exclude(owner=user)
 

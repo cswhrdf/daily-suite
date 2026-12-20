@@ -9,7 +9,12 @@ import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
 import { useUiStore } from '@/stores/ui'
 import type { NotesTreeMoveTarget } from '@/utils/notes'
-import { ariaKeyshortcuts, matchesPlainShortcut, SHORTCUTS } from '@/utils/shortcuts'
+import {
+  ariaKeyshortcuts,
+  formatShortcutCompact,
+  matchesPlainShortcut,
+  SHORTCUTS,
+} from '@/utils/shortcuts'
 
 const props = defineProps<{
   active: boolean
@@ -267,7 +272,9 @@ onBeforeUnmount(() => {
         @click="openNote"
       >
         <template #append>
-          <span class="notes-tree-menu-shortcut">{{ t('notes.contextMenu.shortcutEnter') }}</span>
+          <span class="notes-tree-menu-shortcut">
+            {{ formatShortcutCompact(SHORTCUTS.noteOpen) }}
+          </span>
         </template>
       </v-list-item>
       <v-list-item
@@ -278,7 +285,9 @@ onBeforeUnmount(() => {
         @click="startRename"
       >
         <template #append>
-          <span class="notes-tree-menu-shortcut">{{ t('notes.contextMenu.shortcutF2') }}</span>
+          <span class="notes-tree-menu-shortcut">
+            {{ formatShortcutCompact(SHORTCUTS.rename) }}
+          </span>
         </template>
       </v-list-item>
       <v-divider />

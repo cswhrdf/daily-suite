@@ -1,8 +1,10 @@
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 
-import { useShortcut } from '@/composables/useShortcut'
+import { useShortcut, type UseShortcutOptions } from '@/composables/useShortcut'
+import { useUiStore } from '@/stores/ui'
 import { SHORTCUTS, type ShortcutSpec } from '@/utils/shortcuts'
 
 beforeEach(() => {
@@ -14,7 +16,7 @@ beforeEach(() => {
 
 function mountShortcut(
   handler: (event: KeyboardEvent, spec: ShortcutSpec) => void,
-  options?: { enabled?: () => boolean },
+  options?: UseShortcutOptions,
 ): ReturnType<typeof mount> {
   const component = defineComponent({
     setup() {
@@ -69,5 +71,15 @@ describe('useShortcut', () => {
     expect(enabledEvent.defaultPrevented).toBe(true)
     expect(handler).toHaveBeenCalledWith(enabledEvent, SHORTCUTS.globalSearch)
     wrapper.unmount()
+  })
+
+  it('传入 register 时挂载即登记、卸载自动注销', () => {
+    setActivePinia(createPinia())
+    const uiStore = useUiStore()
+    const wrapper = mountShortcut(vi.fn(), { register: 'page' })
+
+    expect(uiStore.registeredShortcuts).toEqual([{ id: 'globalSearch', scope: 'page' }])
+    wrapper.unmount()
+    expect(uiStore.registeredShortcuts).toEqual([])
   })
 })

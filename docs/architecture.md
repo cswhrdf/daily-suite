@@ -64,9 +64,9 @@ daily-suite/
 ### 笔记公开分享与共享引用
 
 - **可见性模型**：笔记默认仅自己可见；`Note.is_public` 与 `Folder.is_public` 可通过各自 PATCH 接口切换（仅 owner 可写）。文件夹公开为递归语义：某笔记对他人可见 ⇔ 自身 `is_public` 为真，或其所属文件夹、任意祖先文件夹 `is_public` 为真；可见性在每次读取时实时判定，不落快照，取消公开、移动、删除立即生效（父链异常环按未公开处理）。
-- **共享范围与权限**：仅同一实例内已登录用户可只读查看他人的公开笔记，匿名/未登录不可见；公开笔记只允许只读与「复制为我的笔记」，不可直接编辑。共享列表/索引排除当前用户自己的笔记；owner 仍可走共享详情路径读取自己的笔记。
+- **共享范围与权限**：仅同一实例内已登录用户可只读查看公开笔记，匿名/未登录不可见；公开笔记只允许只读与「复制为我的笔记」，不可直接编辑。共享列表包含自己公开的笔记（用于展示「我的」标记），共享索引排除当前用户自己的笔记；owner 仍可走共享详情路径读取自己的笔记。公开文件夹下笔记的抬头按有效可见性显示为「已公开（继承）」且禁用单独切换，不提供笔记级私有覆盖。
 - **共享接口**：
-  - `GET /api/notes/shared/`：分页列出「非自己且对当前用户可见」的公开笔记，支持 `search`（标题/`content_text`）、`author`（`username`）、`title` 筛选；列表不返回 `content_md`/`folder_id`/`position`。
+  - `GET /api/notes/shared/`：分页列出对当前用户可见的公开笔记（含自己公开的笔记，不含任何人的私有笔记），支持 `search`（标题/`content_text`）、`author`（`username`）、`title` 筛选；列表不返回 `content_md`/`folder_id`/`position`。
   - `GET /api/notes/shared/<id>/`：共享只读详情，额外返回 `content_md` 与按作者配置解析的 `resolved_plugins`，不暴露作者 `folder_id`/`position`。
   - `POST /api/notes/shared/<id>/copy/`：复制公开笔记为当前用户笔记，`content_md` 原文逐字复制并重算 `content_text`/`position`，可校验可选 `folder_id` 仅属于自己的文件夹。
   - `GET /api/notes/shared/index/`：返回对当前用户可见的公开笔记精简数组 `{id, username, title}`，不含正文、不含自己与私有笔记；前端 `sharedIndex` 用它解析跨用户引用，自己的标题索引由 `notesStore.titleIndex` 提供。
