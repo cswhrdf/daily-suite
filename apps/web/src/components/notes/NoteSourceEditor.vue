@@ -16,9 +16,10 @@ const props = withDefaults(
   defineProps<{
     content: string
     disabled?: boolean
+    meta?: string
     noteTitles?: readonly string[]
   }>(),
-  { disabled: false, noteTitles: () => [] },
+  { disabled: false, meta: '', noteTitles: () => [] },
 )
 
 const emit = defineEmits<{
@@ -55,6 +56,10 @@ function setContent(markdown: string): void {
 
 function focus(): void {
   editor.value?.focus()
+}
+
+function scrollToLine(line: number): void {
+  editor.value?.scrollToLine(line)
 }
 
 function requestSave(): void {
@@ -127,7 +132,16 @@ function applyEdit(edit: MarkdownEdit): void {
   editor.value?.applyEdit(edit)
 }
 
-defineExpose({ focus, getMarkdown, getSelection, applyEdit, isReady, runCommand, setContent })
+defineExpose({
+  focus,
+  getMarkdown,
+  getSelection,
+  applyEdit,
+  isReady,
+  runCommand,
+  scrollToLine,
+  setContent,
+})
 </script>
 
 <template>
@@ -139,6 +153,7 @@ defineExpose({ focus, getMarkdown, getSelection, applyEdit, isReady, runCommand,
       <span data-test="note-editor-position">{{ positionLabel }}</span>
       <span aria-hidden="true" class="note-source-editor-status-sep">·</span>
       <span>{{ formatShortcut(SHORTCUTS.saveNote) }}</span>
+      <span class="note-source-editor-meta" data-test="note-editor-status-meta">{{ meta }}</span>
     </div>
   </div>
 </template>
@@ -149,7 +164,9 @@ defineExpose({ focus, getMarkdown, getSelection, applyEdit, isReady, runCommand,
   display: flex;
   flex-direction: column;
   min-width: 0;
-  overflow: hidden;
+
+  /* clip 而非 hidden：保持卡片圆角裁剪，同时不作为滚动容器，让状态条可 sticky 到滚动视口底。 */
+  overflow: clip;
   background: rgb(var(--v-theme-surface-variant));
   border: var(--v-style-border-subtle);
   border-radius: var(--v-style-radius-lg);
@@ -170,7 +187,11 @@ defineExpose({ focus, getMarkdown, getSelection, applyEdit, isReady, runCommand,
   min-width: 0;
 }
 
+/* 状态条钉在滚动视口底部：正文超长时仍可见，不随内容滚走。 */
 .note-source-editor-status {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: flex;
   flex-shrink: 0;
   gap: var(--v-style-spacing-2);
@@ -179,7 +200,14 @@ defineExpose({ focus, getMarkdown, getSelection, applyEdit, isReady, runCommand,
   padding-inline: var(--v-style-spacing-3);
   font-size: 11px;
   color: rgb(var(--v-theme-on-surface-variant));
+  background: rgb(var(--v-theme-surface-variant));
   border-top: var(--v-style-border-divider);
+}
+
+.note-source-editor-meta {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  white-space: nowrap;
 }
 
 .note-source-editor-status-sep {

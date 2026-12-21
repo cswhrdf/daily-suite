@@ -3,6 +3,7 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { VDialog, VSelect, VSwitch, VTextField } from 'vuetify/components'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 
 import { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
@@ -36,6 +37,7 @@ import {
   noteSourceEditorFocus,
   noteSourceEditorGetSelection,
   noteSourceEditorRunCommand,
+  noteSourceEditorScrollToLine,
 } from '../fixtures/noteEditorStub'
 import { NotePreviewStub } from '../fixtures/notePreviewStub'
 import { at, required } from '../utils/data'
@@ -372,6 +374,7 @@ beforeEach(() => {
   noteSourceEditorRunCommand.mockReset()
   noteSourceEditorApplyEdit.mockReset()
   noteSourceEditorFocus.mockReset()
+  noteSourceEditorScrollToLine.mockReset()
   noteSourceEditorGetSelection.mockReset().mockReturnValue({ from: 0, to: 0 })
   mocks.listPage.mockImplementation((query?: NoteQuery) => {
     const search = query?.search?.toLocaleLowerCase() ?? ''
@@ -463,10 +466,21 @@ describe('NotesView', () => {
       ['note-toolbar-insert-note-link'],
     ])
 
-    // 右侧低对比元信息跟随当前草稿。
+    // 工具栏原元信息位改为目录按钮：edit 模式禁用并给出外层提示。
+    expect(formatBar.find('.notes-editor-meta').exists()).toBe(false)
+    const tocToggle = wrapper.get('[data-test="note-toc-toggle"]')
+    expect(tocToggle.attributes('disabled')).toBeDefined()
+    expect(tocToggle.attributes('aria-label')).toBe('目录')
+    expect(tocToggle.attributes('aria-pressed')).toBe('false')
+    expect(tocToggle.attributes('aria-keyshortcuts')).toBe('Control+Alt+O Meta+Alt+O')
+    expect(wrapper.get('.notes-editor-toc-toggle-wrap').attributes('title')).toBe(
+      '编辑模式下不可用，请切换到预览或分屏',
+    )
+
+    // 字数统计复用编辑器状态条，跟随当前草稿。
     const content = '尚未保存的正文'
-    expect(formatBar.get('.notes-editor-meta').text()).toBe(
-      `Markdown · ${String(content.split('\n').length)} 行 · ${String(content.length)} 字`,
+    expect(wrapper.findComponent(NoteSourceEditor).props('meta')).toBe(
+      `${String(content.split('\n').length)} 行 · ${String(content.length)} 字`,
     )
 
     // 所有图标按钮都有悬浮提示，且与无障碍名称一致。
@@ -477,6 +491,7 @@ describe('NotesView', () => {
       'note-toolbar-undo',
       'note-toolbar-redo',
       'note-toolbar-insert-note-link',
+      'note-toc-toggle',
       'note-view-edit',
       'note-view-preview',
       'note-view-split',
@@ -3457,5 +3472,181 @@ describe('NotesView', () => {
     manualPending.resolve({ ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)), version: 1 })
     await flushPromises()
     manual.wrapper.unmount()
+  })
+
+  it('目录在预览与分屏可用：筛选跳转、快捷键开关、外部点击与切回编辑关闭', async () => {
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    wrapper.findComponent(NoteSourceEditor).vm.$emit('update:content', '# 总览\n\n## 小节\n## 小节')
+    await flushPromises()
+
+    // edit 模式：按钮禁用、快捷键不动作。
+    const editToggle = wrapper.get('[data-test="note-toc-toggle"]')
+    expect(editToggle.attributes('disabled')).toBeDefined()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, altKey: true }))
+    await flushPromises()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).toBeNull()
+
+    // 预览模式：按钮可用，展开目录并点击标题按同名序号滚动。
+    await wrapper.get('[data-test="note-view-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="note-toc-toggle"]').attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-test="note-toc-toggle"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).not.toBeNull()
+    const items = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[data-test="note-toc-item"]'),
+    )
+    expect(items.map((item) => item.textContent.trim())).toEqual(['总览', '小节', '小节'])
+    // 尚无预览容器时点击目录项安全跳过滚动。
+    items[0]?.click()
+    await nextTick()
+
+    const previewElement = document.createElement('div')
+    previewElement.dataset['test'] = 'note-preview'
+    const firstHeading = document.createElement('h2')
+    firstHeading.textContent = '小节'
+    const secondHeading = document.createElement('h2')
+    secondHeading.textContent = '小节'
+    previewElement.append(firstHeading, secondHeading)
+    document.body.append(previewElement)
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(firstHeading, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    Object.defineProperty(secondHeading, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    items[1]?.click()
+    await nextTick()
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(items[1]?.getAttribute('aria-current')).toBe('true')
+    items[2]?.click()
+    await nextTick()
+    expect(scrollIntoView).toHaveBeenCalledTimes(2)
+    await flushPromises()
+
+    // 再点按钮收起后，快捷键打开并聚焦筛选框。
+    await wrapper.get('[data-test="note-toc-toggle"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).toBeNull()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, altKey: true }))
+    await flushPromises()
+    await nextTick()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).not.toBeNull()
+    expect(document.activeElement?.id).toBe('notes-toc-filter')
+
+    // ESC 关闭并把焦点还给目录按钮。
+    document
+      .querySelector<HTMLElement>('[data-test="note-toc-item"]')
+      ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flushPromises()
+    await nextTick()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).toBeNull()
+    expect(document.activeElement).toBe(wrapper.get('[data-test="note-toc-toggle"]').element)
+
+    // 快捷键再次切换关闭。
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, altKey: true }))
+    await flushPromises()
+    await nextTick()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).not.toBeNull()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, altKey: true }))
+    await flushPromises()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).toBeNull()
+
+    // 外部 pointerdown 关闭。
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'o', ctrlKey: true, altKey: true }))
+    await flushPromises()
+    await nextTick()
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await flushPromises()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).toBeNull()
+
+    // 分屏模式：目录跳转同时滚动编辑区行与预览锚点；切回 edit 自动收起并聚焦编辑器。
+    await wrapper.get('[data-test="note-view-split"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findComponent(NoteSourceEditor).props('meta')).toContain('字')
+    await wrapper.get('[data-test="note-toc-toggle"]').trigger('click')
+    await flushPromises()
+    const splitItems = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[data-test="note-toc-item"]'),
+    )
+    splitItems[1]?.click()
+    await flushPromises()
+    expect(noteSourceEditorScrollToLine).toHaveBeenCalledWith(3)
+    expect(scrollIntoView).toHaveBeenCalled()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).not.toBeNull()
+
+    await wrapper.get('[data-test="note-view-edit"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).toBeNull()
+    expect(noteSourceEditorFocus).toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('移动端 xs 页脚仅显示字数，目录以全屏对话框展开并在跳转后关闭', async () => {
+    display.smAndDown = true
+    display.xs = true
+    const { wrapper } = await mountView()
+    await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
+    await flushPromises()
+    await expandAllFolders()
+    await clickDocument('note-select-1')
+    await flushPromises()
+    const content = '# 总览\n\n## 小节'
+    wrapper.findComponent(NoteSourceEditor).vm.$emit('update:content', content)
+    await flushPromises()
+    expect(wrapper.findComponent(NoteSourceEditor).props('meta')).toBe(
+      `${String(content.length)} 字`,
+    )
+
+    await wrapper.get('[data-test="note-view-split"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="note-toc-toggle"]').trigger('click')
+    await flushPromises()
+    const panel = document.querySelector('[data-test="note-toc-panel"]')
+    expect(panel).not.toBeNull()
+    expect(panel?.classList.contains('notes-editor-toc-dialog')).toBe(true)
+
+    // 对话框 model true 更新不关闭；false 关闭。
+    const dialog = wrapper
+      .findAllComponents(VDialog)
+      .find((component) => component.props('modelValue'))
+    expect(dialog).toBeDefined()
+    dialog?.vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).not.toBeNull()
+    dialog?.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(document.querySelector('[data-test="note-toc-panel"]')).toBeNull()
+
+    // 重新打开并点击标题：分屏滚动编辑区行、预览锚点并自动关闭。
+    await wrapper.get('[data-test="note-toc-toggle"]').trigger('click')
+    await flushPromises()
+    const previewElement = document.createElement('div')
+    previewElement.dataset['test'] = 'note-preview'
+    const heading = document.createElement('h1')
+    heading.textContent = '总览'
+    previewElement.append(heading)
+    document.body.append(previewElement)
+    const scrollSpy = vi.fn()
+    Object.defineProperty(heading, 'scrollIntoView', { configurable: true, value: scrollSpy })
+    const items = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[data-test="note-toc-item"]'),
+    )
+    items[0]?.click()
+    await flushPromises()
+    await nextTick()
+    expect(noteSourceEditorScrollToLine).toHaveBeenCalledWith(1)
+    expect(scrollSpy).toHaveBeenCalledWith({ block: 'start' })
+    await vi.waitFor(() => {
+      expect(document.querySelector('[data-test="note-toc-panel"]')).toBeNull()
+    })
+    expect(noteSourceEditorFocus).toHaveBeenCalled()
+    wrapper.unmount()
   })
 })

@@ -31,6 +31,7 @@ export function createMockNoteCodeMirror(options: NoteCodeMirrorOptions): NoteCo
     getContent: vi.fn(() => content),
     getSelection: vi.fn(() => ({ ...noteCodeMirrorMockState.selection })),
     runHistory: vi.fn(),
+    scrollToLine: vi.fn(),
     setContent: vi.fn((nextContent: string) => {
       content = nextContent
       options.onChange(content)

@@ -204,6 +204,7 @@ export function resolveSharedTarget(
 
 interface HeadingLine extends MarkdownHeading {
   index: number
+  line: number
 }
 
 function scanHeadingLines(content: string): HeadingLine[] {
@@ -235,7 +236,7 @@ function scanHeadingLines(content: string): HeadingLine[] {
         .replace(/[ \t]*#*[ \t]*$/, '')
         .trim()
       if (text !== '') {
-        headings.push({ level, text, index })
+        headings.push({ level, text, index, line: index + 1 })
       }
       continue
     }
@@ -249,9 +250,23 @@ function scanHeadingLines(content: string): HeadingLine[] {
   return headings
 }
 
+/** 带 1 起行号的 Markdown 标题，供目录跳转定位源码行。 */
+export interface MarkdownHeadingLine extends MarkdownHeading {
+  line: number
+}
+
+/** 提取 Markdown 中的全部 ATX 标题及行号，跳过围栏代码块并忽略空标题。 */
+export function extractMarkdownHeadingLines(content: string): MarkdownHeadingLine[] {
+  return scanHeadingLines(content).map((heading) => ({
+    level: heading.level,
+    text: heading.text,
+    line: heading.line,
+  }))
+}
+
 /** 提取 Markdown 中的全部 ATX 标题，跳过围栏代码块并忽略空标题。 */
 export function extractMarkdownHeadings(content: string): MarkdownHeading[] {
-  return scanHeadingLines(content).map((heading) => ({
+  return extractMarkdownHeadingLines(content).map((heading) => ({
     level: heading.level,
     text: heading.text,
   }))

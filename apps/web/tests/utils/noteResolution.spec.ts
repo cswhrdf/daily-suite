@@ -5,6 +5,7 @@ import {
   buildSharedFolderPathIndex,
   buildSharedFolderPathMap,
   extractMarkdownHeadings,
+  extractMarkdownHeadingLines,
   extractMarkdownSection,
   extractMarkdownSections,
   folderPathOf,
@@ -151,6 +152,12 @@ describe('Markdown 标题提取', () => {
       { level: 3, text: '子节' },
     ])
     expect(extractMarkdownHeadings('')).toEqual([])
+    expect(extractMarkdownHeadingLines(content)).toEqual([
+      { level: 1, text: '总览', line: 1 },
+      { level: 2, text: '小节', line: 7 },
+      { level: 3, text: '子节', line: 9 },
+    ])
+    expect(extractMarkdownHeadingLines('')).toEqual([])
   })
 })
 

@@ -167,6 +167,7 @@ const zhCN = {
       notesNewFolder: '新建文件夹',
       noteOpen: '打开笔记',
       folderToggle: '展开或折叠文件夹',
+      tocToggle: '切换目录',
       rename: '重命名',
       saveNote: '保存笔记',
       stickySubmit: '提交便签',
@@ -704,7 +705,20 @@ const zhCN = {
         position: '{line}:{col}',
         reopenConflict: '查看版本冲突',
       },
-      meta: 'Markdown · {lines} 行 · {chars} 字',
+      footer: {
+        meta: '{lines} 行 · {chars} 字',
+        metaShort: '{chars} 字',
+      },
+      toc: {
+        toggle: '目录',
+        title: '目录',
+        close: '关闭目录',
+        filterPlaceholder: '筛选标题…',
+        emptyTitle: '还没有标题',
+        emptyHint: '用 # 添加标题后，这里会列出目录。',
+        noMatch: '没有匹配的标题',
+        disabledHint: '编辑模式下不可用，请切换到预览或分屏',
+      },
       save: '保存笔记',
       autosave: {
         conflict: {

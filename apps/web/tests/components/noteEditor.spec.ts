@@ -24,6 +24,7 @@ interface EditorVm {
   getSelection: () => MarkdownSelection
   isReady: boolean
   runCommand: (command: ToolbarCommand) => void
+  scrollToLine: (line: number) => void
   setContent: (markdown: string) => void
 }
 
@@ -89,6 +90,8 @@ describe('NoteSourceEditor', () => {
 
     vm.focus()
     expect(view?.focus).toHaveBeenCalledOnce()
+    vm.scrollToLine(5)
+    expect(view?.scrollToLine).toHaveBeenCalledWith(5)
     wrapper.unmount()
     expect(view?.destroy).toHaveBeenCalledOnce()
   })
@@ -150,6 +153,8 @@ describe('NoteSourceEditor', () => {
     noteCodeMirrorMockState.options?.onCursor?.(3, 7)
     await nextTick()
     expect(wrapper.get('[data-test="note-editor-position"]').text()).toBe('3:7')
+    await wrapper.setProps({ meta: '3 行 · 12 字' })
+    expect(wrapper.get('[data-test="note-editor-status-meta"]').text()).toBe('3 行 · 12 字')
     wrapper.unmount()
   })
 

@@ -10,6 +10,7 @@ import { updateKeepalive, type Note, type NoteDetail, type NotePatch } from '@/a
 import InsertNoteLinkDialog from '@/components/notes/InsertNoteLinkDialog.vue'
 import NoteConflictDialog from '@/components/notes/NoteConflictDialog.vue'
 import NoteDraftRecoveryBanner from '@/components/notes/NoteDraftRecoveryBanner.vue'
+import NoteEditorToc from '@/components/notes/NoteEditorToc.vue'
 import NoteLeaveDialog from '@/components/notes/NoteLeaveDialog.vue'
 import NotePreview from '@/components/notes/NotePreview.vue'
 import NoteShareToggle from '@/components/notes/NoteShareToggle.vue'
@@ -42,6 +43,7 @@ import {
   writeNoteDraftSync,
   type NoteDraft,
 } from '@/utils/noteDraftStore'
+import { buildTocHeadings, type TocHeading } from '@/utils/noteToc'
 import {
   ariaKeyshortcuts,
   formatShortcut,
@@ -101,6 +103,9 @@ const viewModes = [
 ] as const
 type ViewMode = (typeof viewModes)[number]['value']
 const viewMode = ref<ViewMode>('edit')
+const tocOpen = ref(false)
+const activeTocKey = ref<string | null>(null)
+const tocRef = ref<InstanceType<typeof NoteEditorToc> | null>(null)
 
 const enabledPluginKeys = computed(() =>
   Object.entries(store.activeDetail?.resolved_plugins ?? {})
@@ -207,6 +212,13 @@ const saveStatusLabel = computed(() =>
 const justSaved = autosave.justSaved
 const draftLines = computed(() => draftContent.value.split('\n').length)
 const draftChars = computed(() => draftContent.value.length)
+const tocHeadings = computed(() => buildTocHeadings(draftContent.value))
+const tocDisabled = computed(() => viewMode.value === 'edit')
+const editorMeta = computed(() =>
+  toValue(xs)
+    ? t('notes.editor.footer.metaShort', { chars: draftChars.value })
+    : t('notes.editor.footer.meta', { lines: draftLines.value, chars: draftChars.value }),
+)
 const backlinksNoteId = ref<number | null>(null)
 const backlinks = computed(() => {
   const id = backlinksNoteId.value ?? store.activeNoteId
@@ -376,6 +388,68 @@ useShortcut(
     browserRef.value?.createFolder()
   },
   { register: 'page' },
+)
+
+function focusTocToggle(): void {
+  document.querySelector<HTMLElement>('[data-test="note-toc-toggle"]')?.focus()
+}
+
+function closeToc(): void {
+  tocOpen.value = false
+  activeTocKey.value = null
+  void nextTick(() => {
+    focusTocToggle()
+  })
+}
+
+function toggleToc(): void {
+  if (tocOpen.value) {
+    closeToc()
+    return
+  }
+  tocOpen.value = true
+}
+
+function handleTocDialogUpdate(open: boolean): void {
+  if (!open) {
+    closeToc()
+  }
+}
+
+function navigateToTocHeading(heading: TocHeading): void {
+  activeTocKey.value = heading.key
+  if (viewMode.value === 'split') {
+    editorRef.value?.scrollToLine(heading.line)
+  }
+  const preview = document.querySelector('[data-test="note-preview"]')
+  if (preview instanceof HTMLElement) {
+    scrollToAnchor(preview, heading.anchor)
+  }
+  if (toValue(smAndDown)) {
+    tocOpen.value = false
+    activeTocKey.value = null
+    void nextTick(() => {
+      editorRef.value?.focus()
+    })
+  }
+}
+
+useShortcut(
+  [SHORTCUTS.tocToggle],
+  () => {
+    if (tocOpen.value) {
+      closeToc()
+      return
+    }
+    tocOpen.value = true
+    void nextTick(() => {
+      tocRef.value?.focusFilter()
+    })
+  },
+  {
+    register: 'page',
+    enabled: () => hasDraft.value && viewMode.value !== 'edit',
+  },
 )
 
 /** 从焦点所在元素向上解析笔记树节点，供 F2 定位要重命名的行。 */
@@ -1085,8 +1159,21 @@ watch([draftContent, draftTitle, draftFolderId], () => {
   autosave.markChanged()
   persistLocalDraft()
 })
-watch(viewMode, () => {
+watch(viewMode, (mode) => {
   void autosave.flush()
+  if (mode === 'edit' && tocOpen.value) {
+    tocOpen.value = false
+    activeTocKey.value = null
+    void nextTick(() => {
+      editorRef.value?.focus()
+    })
+  }
+})
+watch(hasDraft, (draft) => {
+  if (!draft) {
+    tocOpen.value = false
+    activeTocKey.value = null
+  }
 })
 watch(
   () => autosave.status.value,
@@ -1334,9 +1421,25 @@ onBeforeUnmount(() => {
             />
           </v-btn-group>
           <v-spacer />
-          <span class="notes-editor-meta">{{
-            t('notes.editor.meta', { lines: draftLines, chars: draftChars })
-          }}</span>
+          <span
+            class="notes-editor-toc-toggle-wrap"
+            :title="tocDisabled ? t('notes.editor.toc.disabledHint') : undefined"
+          >
+            <v-btn
+              aria-controls="notes-toc-panel"
+              :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.tocToggle)"
+              :aria-label="t('notes.editor.toc.toggle')"
+              :aria-pressed="tocOpen"
+              :color="tocOpen ? 'primary' : undefined"
+              data-test="note-toc-toggle"
+              :disabled="tocDisabled"
+              icon="mdi-table-of-contents"
+              size="small"
+              :title="t('notes.editor.toc.toggle')"
+              :variant="tocOpen ? 'tonal' : 'text'"
+              @click="toggleToc"
+            />
+          </span>
         </div>
         <div v-if="!hasDraft && recoveryDraft !== null" class="notes-document-recovery">
           <note-draft-recovery-banner
@@ -1347,63 +1450,76 @@ onBeforeUnmount(() => {
           />
         </div>
         <template v-if="hasDraft">
-          <div class="notes-editor-scroll">
-            <div v-if="recoveryDraft !== null" class="notes-document-recovery">
-              <note-draft-recovery-banner
-                :saved-at="recoveryDraft.updatedAt"
-                :stale="recoveryConflictVersion !== null"
-                @discard="dismissRecoveryDraft"
-                @restore="restoreRecoveryDraft"
+          <div class="notes-editor-main">
+            <div class="notes-editor-stage">
+              <div class="notes-editor-scroll">
+                <div v-if="recoveryDraft !== null" class="notes-document-recovery">
+                  <note-draft-recovery-banner
+                    :saved-at="recoveryDraft.updatedAt"
+                    :stale="recoveryConflictVersion !== null"
+                    @discard="dismissRecoveryDraft"
+                    @restore="restoreRecoveryDraft"
+                  />
+                </div>
+                <app-inline-error
+                  v-if="store.detailRequest.error !== null"
+                  class="notes-document-error"
+                  density="compact"
+                  :message="store.detailRequest.error.message"
+                  @retry="retryDetail"
+                />
+                <article class="notes-document" :class="`notes-document-${viewMode}`">
+                  <div
+                    class="notes-editor-body"
+                    :class="{
+                      'notes-editor-body-split': viewMode === 'split',
+                      'notes-editor-body-split-mobile': viewMode === 'split' && smAndDown,
+                    }"
+                    @focusout="handleEditorFocusOut"
+                  >
+                    <note-source-editor
+                      v-if="viewMode !== 'preview'"
+                      :key="editorKey"
+                      ref="editorRef"
+                      v-model:content="draftContent"
+                      class="notes-editor-pane"
+                      :disabled="saving || deleting"
+                      :meta="editorMeta"
+                      :note-titles="noteTitles"
+                      @save="saveNote"
+                    />
+                    <note-preview
+                      v-if="viewMode !== 'edit'"
+                      class="notes-preview-pane"
+                      :content="draftContent"
+                      :current-username="auth.me?.username ?? ''"
+                      :load-shared-content="store.loadSharedContent"
+                      :note-index="store.titleIndex"
+                      :own-notes="store.ordered"
+                      :own-path-index="store.ownPathIndex"
+                      :plugin-keys="enabledPluginKeys"
+                      :self-index="store.titleIndex"
+                      :shared-block-count="store.cachedSharedBlockCount"
+                      :shared-index="store.sharedIndex"
+                      :shared-path-index="store.sharedPathIndex"
+                      :source-key="activeSourceKey"
+                      @ambiguous-title="showAmbiguousCandidates"
+                      @open-note="openNote"
+                      @open-shared-note="openSharedNote"
+                      @open-shared-search="openSharedSearch"
+                    />
+                  </div>
+                </article>
+              </div>
+              <note-editor-toc
+                v-if="!smAndDown && tocOpen"
+                ref="tocRef"
+                :active-key="activeTocKey"
+                :headings="tocHeadings"
+                @close="closeToc"
+                @select="navigateToTocHeading"
               />
             </div>
-            <app-inline-error
-              v-if="store.detailRequest.error !== null"
-              class="notes-document-error"
-              density="compact"
-              :message="store.detailRequest.error.message"
-              @retry="retryDetail"
-            />
-            <article class="notes-document" :class="`notes-document-${viewMode}`">
-              <div
-                class="notes-editor-body"
-                :class="{
-                  'notes-editor-body-split': viewMode === 'split',
-                  'notes-editor-body-split-mobile': viewMode === 'split' && smAndDown,
-                }"
-                @focusout="handleEditorFocusOut"
-              >
-                <note-source-editor
-                  v-if="viewMode !== 'preview'"
-                  :key="editorKey"
-                  ref="editorRef"
-                  v-model:content="draftContent"
-                  class="notes-editor-pane"
-                  :disabled="saving || deleting"
-                  :note-titles="noteTitles"
-                  @save="saveNote"
-                />
-                <note-preview
-                  v-if="viewMode !== 'edit'"
-                  class="notes-preview-pane"
-                  :content="draftContent"
-                  :current-username="auth.me?.username ?? ''"
-                  :load-shared-content="store.loadSharedContent"
-                  :note-index="store.titleIndex"
-                  :own-notes="store.ordered"
-                  :own-path-index="store.ownPathIndex"
-                  :plugin-keys="enabledPluginKeys"
-                  :self-index="store.titleIndex"
-                  :shared-block-count="store.cachedSharedBlockCount"
-                  :shared-index="store.sharedIndex"
-                  :shared-path-index="store.sharedPathIndex"
-                  :source-key="activeSourceKey"
-                  @ambiguous-title="showAmbiguousCandidates"
-                  @open-note="openNote"
-                  @open-shared-note="openSharedNote"
-                  @open-shared-search="openSharedSearch"
-                />
-              </div>
-            </article>
           </div>
         </template>
         <div v-else-if="store.detailRequest.status === 'loading'" class="notes-editor-state">
@@ -1476,6 +1592,25 @@ onBeforeUnmount(() => {
           @plugins-note="notePluginTarget = $event"
           @select-note="selectNote"
           @update:draft-title="draftTitle = $event"
+        />
+      </v-card>
+    </v-dialog>
+
+    <v-dialog
+      v-if="smAndDown"
+      fullscreen
+      :model-value="tocOpen"
+      @update:model-value="handleTocDialogUpdate"
+    >
+      <v-card class="notes-editor-toc-dialog-card" rounded="0">
+        <note-editor-toc
+          v-if="tocOpen"
+          ref="tocRef"
+          :active-key="activeTocKey"
+          dialog
+          :headings="tocHeadings"
+          @close="closeToc"
+          @select="navigateToTocHeading"
         />
       </v-card>
     </v-dialog>
@@ -1648,7 +1783,9 @@ onBeforeUnmount(() => {
   grid-template-columns: clamp(320px, 22vw, 400px) minmax(0, 1fr);
   height: calc(100dvh - 96px);
   min-height: 580px;
-  overflow: hidden;
+
+  /* clip 而非 hidden：保持裁剪同时不作为滚动容器，避免 scrollIntoView 拉动整个工作区。 */
+  overflow: clip;
   background: rgb(var(--v-theme-surface));
   border: var(--v-style-border-subtle);
   border-radius: var(--v-style-radius-lg);
@@ -1811,11 +1948,26 @@ onBeforeUnmount(() => {
   background: rgb(var(--v-theme-surface-variant));
 }
 
-.notes-editor-meta {
+.notes-editor-toc-toggle-wrap {
+  display: inline-flex;
   flex-shrink: 0;
-  font-size: 11px;
-  color: rgb(var(--v-theme-on-surface-variant));
-  white-space: nowrap;
+  align-items: center;
+}
+
+.notes-editor-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.notes-editor-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
 .notes-editor-scroll {
@@ -1823,6 +1975,7 @@ onBeforeUnmount(() => {
   --notes-preview-width: clamp(1024px, 56vw, 1280px);
 
   flex: 1;
+  min-width: 0;
   min-height: 0;
   overflow-y: auto;
 }
@@ -1924,6 +2077,12 @@ onBeforeUnmount(() => {
   }
 }
 
+.notes-editor-toc-dialog-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
 @media (width <= 1100px) {
   .notes-workspace {
     grid-template-columns: minmax(0, 1fr);
@@ -1945,7 +2104,7 @@ onBeforeUnmount(() => {
   .notes-workspace {
     height: calc(100dvh - 136px);
     min-height: 520px;
-    overflow: hidden;
+    overflow: clip;
     border-inline: 0;
     border-radius: var(--v-style-radius-none);
   }

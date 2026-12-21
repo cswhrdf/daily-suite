@@ -28,6 +28,7 @@ export interface NoteCodeMirrorView {
   getContent: () => string
   getSelection: () => MarkdownSelection
   runHistory: (command: 'undo' | 'redo') => void
+  scrollToLine: (line: number) => void
   setContent: (content: string) => void
   setDisabled: (disabled: boolean) => void
 }
@@ -319,6 +320,15 @@ export function createNoteCodeMirror(options: NoteCodeMirrorOptions): NoteCodeMi
       } else {
         redo(view)
       }
+    },
+    scrollToLine(line) {
+      const lines = view.state.doc.toString().split('\n')
+      const clamped = Math.min(Math.max(line, 1), lines.length)
+      const offset = lines.slice(0, clamped - 1).reduce((total, text) => total + text.length + 1, 0)
+      view.dispatch({
+        selection: { anchor: offset },
+        effects: EditorView.scrollIntoView(offset, { y: 'start' }),
+      })
     },
     setContent(content) {
       view.dispatch({

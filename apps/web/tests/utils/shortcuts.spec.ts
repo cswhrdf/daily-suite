@@ -96,6 +96,7 @@ describe('快捷键文案与 aria 标注', () => {
     expect(ariaKeyshortcuts(SHORTCUTS.shortcutsPanel)).toBe('Control+/ Meta+/')
     expect(ariaKeyshortcuts(SHORTCUTS.notesNew)).toBe('Control+Alt+N Meta+Alt+N')
     expect(ariaKeyshortcuts(SHORTCUTS.notesNewFolder)).toBe('Control+Alt+F Meta+Alt+F')
+    expect(ariaKeyshortcuts(SHORTCUTS.tocToggle)).toBe('Control+Alt+O Meta+Alt+O')
     expect(ariaKeyshortcuts(SHORTCUTS.notesSearch)).toBe('Control+Shift+F Meta+Shift+F')
     expect(ariaKeyshortcuts(SHORTCUTS.noteOpen, SHORTCUTS.rename)).toBe('Enter F2')
     expect(ariaKeyshortcuts(SHORTCUTS.stickySubmit, SHORTCUTS.tagSubmit)).toBe(
@@ -116,6 +117,7 @@ describe('快捷键文案与 aria 标注', () => {
       'rename',
       'noteOpen',
       'folderToggle',
+      'tocToggle',
       'stickySubmit',
       'tagSubmit',
       'esc',

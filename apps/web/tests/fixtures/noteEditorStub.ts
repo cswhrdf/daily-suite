@@ -5,12 +5,14 @@ export const noteSourceEditorRunCommand = vi.fn()
 export const noteSourceEditorGetSelection = vi.fn(() => ({ from: 0, to: 0 }))
 export const noteSourceEditorApplyEdit = vi.fn()
 export const noteSourceEditorFocus = vi.fn()
+export const noteSourceEditorScrollToLine = vi.fn()
 
 export const NoteSourceEditorStub = defineComponent({
   name: 'NoteSourceEditor',
   props: {
     content: { type: String, required: true },
     disabled: { type: Boolean, default: false },
+    meta: { type: String, default: '' },
     noteTitles: { type: Array, default: () => [] },
   },
   emits: ['save', 'update:content'],
@@ -22,6 +24,7 @@ export const NoteSourceEditorStub = defineComponent({
       getSelection: noteSourceEditorGetSelection,
       isReady: computed(() => !props.disabled),
       runCommand: noteSourceEditorRunCommand,
+      scrollToLine: noteSourceEditorScrollToLine,
       setContent: vi.fn(),
     })
   },

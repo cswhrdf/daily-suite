@@ -415,4 +415,22 @@ describe('CodeMirror 适配层', () => {
     view.destroy()
     expect(mockView.destroyed).toBe(true)
   })
+
+  it('按行号滚动到对应行并把光标移到行首，超出范围时夹紧到首尾行', () => {
+    const { view } = mountAdapter()
+    const mockView = codeMirrorMockState.view
+    if (mockView === null) {
+      throw new Error('编辑器实例未创建')
+    }
+    view.setContent('第一行\n第二行\n第三行')
+    view.scrollToLine(2)
+    expect(view.getSelection()).toEqual({ from: 4, to: 4 })
+    expect(mockView.transactions.at(-1)?.effects).toEqual({
+      scrollIntoView: { pos: 4, options: { y: 'start' } },
+    })
+    view.scrollToLine(99)
+    expect(view.getSelection()).toEqual({ from: 8, to: 8 })
+    view.scrollToLine(0)
+    expect(view.getSelection()).toEqual({ from: 0, to: 0 })
+  })
 })

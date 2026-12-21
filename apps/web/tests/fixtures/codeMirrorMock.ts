@@ -70,6 +70,13 @@ export class MockEditorView {
     of: (editable: boolean) => ({ editable }),
   }
 
+  static scrollIntoView = (
+    pos: number,
+    options?: unknown,
+  ): { scrollIntoView: { pos: number; options: unknown } } => ({
+    scrollIntoView: { pos, options },
+  })
+
   static theme(spec: unknown): unknown {
     codeMirrorMockState.themeSpec = spec
     return { theme: spec }

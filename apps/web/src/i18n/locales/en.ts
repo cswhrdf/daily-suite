@@ -168,6 +168,7 @@ const en = {
       notesNewFolder: 'New folder',
       noteOpen: 'Open note',
       folderToggle: 'Expand or collapse folder',
+      tocToggle: 'Toggle table of contents',
       rename: 'Rename',
       saveNote: 'Save note',
       stickySubmit: 'Submit sticky note',
@@ -706,7 +707,20 @@ const en = {
         position: '{line}:{col}',
         reopenConflict: 'View version conflict',
       },
-      meta: 'Markdown · {lines} lines · {chars} chars',
+      footer: {
+        meta: '{lines} lines · {chars} chars',
+        metaShort: '{chars} chars',
+      },
+      toc: {
+        toggle: 'Table of contents',
+        title: 'Table of contents',
+        close: 'Close table of contents',
+        filterPlaceholder: 'Filter headings…',
+        emptyTitle: 'No headings yet',
+        emptyHint: 'Add headings with # and they will appear here.',
+        noMatch: 'No matching headings',
+        disabledHint: 'Not available in edit mode. Switch to preview or split view.',
+      },
       save: 'Save note',
       autosave: {
         conflict: {

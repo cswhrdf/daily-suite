@@ -20,6 +20,7 @@ export const SHORTCUTS = {
   notesNewFolder: { id: 'notesNewFolder', key: 'F', mod: true, alt: true },
   noteOpen: { id: 'noteOpen', key: 'Enter', mod: false },
   folderToggle: { id: 'folderToggle', key: 'Space', mod: false },
+  tocToggle: { id: 'tocToggle', key: 'O', mod: true, alt: true },
   rename: { id: 'rename', key: 'F2', mod: false },
   saveNote: { id: 'saveNote', key: 'S', mod: true },
   stickySubmit: { id: 'stickySubmit', key: 'Enter', mod: true },
@@ -101,6 +102,11 @@ export const SHORTCUT_CATALOG: Record<ShortcutCatalogId, ShortcutCatalogEntry> =
     specs: [SHORTCUTS.folderToggle],
     labelKey: 'shortcuts.actions.folderToggle',
     scopeKey: 'shortcuts.scope.row',
+    group: 'page',
+  },
+  tocToggle: {
+    specs: [SHORTCUTS.tocToggle],
+    labelKey: 'shortcuts.actions.tocToggle',
     group: 'page',
   },
   stickySubmit: {
