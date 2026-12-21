@@ -377,6 +377,10 @@ export interface paths {
          *     局部更新只写 ``title``、``content_md``、``folder_id`` 与 ``is_public``，
          *     ``content_text`` 由服务端按新的 Markdown 源重新提取，客户端传入一律忽略；
          *     ``is_public`` 在线切换笔记的公开状态，未传时保持原值。
+         *     ``version`` 是响应中的只读版本号，新建时为 0；可选传 ``expected_version``
+         *     做乐观锁校验，与当前版本一致时更新并把 ``version`` 递增，不一致时返回 409
+         *     并在响应体附带服务端当前 ``current_version``；省略 ``expected_version``
+         *     保持旧调用语义，不校验也不改变版本号。
          */
         patch: operations["notes_partial_update"];
         trace?: never;
@@ -1060,6 +1064,9 @@ export interface components {
          *     ``content_text`` 由服务端在保存时用 markdown-it-py 从源文本提取并作为搜索索引，
          *     客户端只读；``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
          *     组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
+         *     ``version`` 是响应中的只读版本号；局部更新可传 ``expected_version`` 做乐观锁
+         *     校验，提供且与当前版本一致时更新并把 ``version`` 递增，不一致时返回 409；
+         *     省略时保持旧调用语义，不校验也不递增版本号。
          *     列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
          */
         Note: {
@@ -1075,6 +1082,9 @@ export interface components {
             readonly position: number;
             /** 公开 */
             is_public?: boolean;
+            /** 版本号 */
+            readonly version: number;
+            expected_version?: number;
             /**
              * 创建时间
              * Format: date-time
@@ -1085,6 +1095,11 @@ export interface components {
              * Format: date-time
              */
             readonly updated_at: string;
+        };
+        /** @description 笔记版本冲突响应体：错误说明与服务端当前版本号。 */
+        NoteConflict: {
+            readonly detail: string;
+            readonly current_version: number;
         };
         /**
          * @description 笔记详情序列化器：在列表字段之外附带插件开关的解析结果。
@@ -1106,6 +1121,9 @@ export interface components {
             readonly position: number;
             /** 公开 */
             is_public?: boolean;
+            /** 版本号 */
+            readonly version: number;
+            expected_version?: number;
             /**
              * 创建时间
              * Format: date-time
@@ -1309,6 +1327,9 @@ export interface components {
          *     ``content_text`` 由服务端在保存时用 markdown-it-py 从源文本提取并作为搜索索引，
          *     客户端只读；``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
          *     组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
+         *     ``version`` 是响应中的只读版本号；局部更新可传 ``expected_version`` 做乐观锁
+         *     校验，提供且与当前版本一致时更新并把 ``version`` 递增，不一致时返回 409；
+         *     省略时保持旧调用语义，不校验也不递增版本号。
          *     列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
          */
         PatchedNote: {
@@ -1324,6 +1345,9 @@ export interface components {
             readonly position?: number;
             /** 公开 */
             is_public?: boolean;
+            /** 版本号 */
+            readonly version?: number;
+            expected_version?: number;
             /**
              * 创建时间
              * Format: date-time
@@ -2347,6 +2371,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NoteDetail"];
+                };
+            };
+            /** @description 笔记版本冲突，返回服务端当前版本号。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteConflict"];
                 };
             };
         };

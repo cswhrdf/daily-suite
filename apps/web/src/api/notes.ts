@@ -3,6 +3,7 @@ import http from '@/api/http'
 import { fetchAllPages } from '@/api/pagination'
 import { compactParams } from '@/api/params'
 import type { components, operations } from '@/api/schema'
+import { getAccessToken } from '@/api/token'
 
 // 类型直接取自 OpenAPI 生成结果，避免手写 DTO 与后端契约漂移。
 type NoteSchema = components['schemas']['Note']
@@ -51,7 +52,8 @@ export type NoteDetail = Omit<NoteDetailSchema, NoteReadFields | 'resolved_plugi
 export type NoteInput = Required<Pick<NoteSchema, 'title'>> &
   Partial<Pick<NoteSchema, 'content_md' | 'folder_id' | 'is_public'>>
 
-export type NotePatch = Partial<NoteInput>
+// 局部更新额外支持 expected_version 乐观锁前置条件；省略时保持旧调用语义。
+export type NotePatch = Partial<NoteInput> & Pick<NoteSchema, 'expected_version'>
 
 export type NoteMoveInput = components['schemas']['NoteMove']
 
@@ -155,6 +157,27 @@ export async function update(id: Note['id'], input: NotePatch): Promise<NoteDeta
   } catch (error: unknown) {
     throw toApiError(error)
   }
+}
+
+/**
+ * 页面隐藏/卸载时的尽力保存请求。
+ *
+ * 使用 `fetch(..., { keepalive: true })` 让浏览器在卸载后继续发送 PATCH，
+ * 不返回结果也不抛异常；调用方仍需同步写 localStorage 作为最终兜底。
+ */
+export function updateKeepalive(id: Note['id'], input: NotePatch): void {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const token = getAccessToken()
+  if (token !== null) {
+    headers['Authorization'] = `Bearer ${token}`
+  }
+  void fetch(`/api/notes/${String(id)}/`, {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify(input),
+    credentials: 'include',
+    keepalive: true,
+  }).catch(() => undefined)
 }
 
 /** 移动笔记并提交目标文件夹的完整顺序，返回服务端重排后的目标组。 */

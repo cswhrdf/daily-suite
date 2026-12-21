@@ -9,10 +9,10 @@ beforeEach(() => {
   void allure.severity('normal')
 })
 
-function axiosStatusError(status: number): AxiosError {
+function axiosStatusError(status: number, data: unknown = null): AxiosError {
   const config: InternalAxiosRequestConfig = { headers: new AxiosHeaders() }
   return new AxiosError('request failed', 'ERR_BAD_RESPONSE', config, undefined, {
-    data: null,
+    data,
     status,
     statusText: 'Error',
     headers: {},
@@ -27,6 +27,7 @@ function expectApiError(
     i18nKey: string
     message: string
     status: number | null
+    currentVersion?: number | null
   },
 ): void {
   expect(actual).toBeInstanceOf(ApiError)
@@ -34,6 +35,7 @@ function expectApiError(
   expect(actual.i18nKey).toBe(expected.i18nKey)
   expect(actual.message).toBe(expected.message)
   expect(actual.status).toBe(expected.status)
+  expect(actual.currentVersion).toBe(expected.currentVersion ?? null)
 }
 
 describe('toApiError', () => {
@@ -62,6 +64,23 @@ describe('toApiError', () => {
       i18nKey,
       message,
       status,
+    })
+  })
+
+  it('409 冲突从响应体提取服务端当前版本号，格式不符时保持为空', () => {
+    expectApiError(toApiError(axiosStatusError(409, { detail: '冲突', current_version: 4 })), {
+      kind: 'conflict',
+      i18nKey: 'apiErrors.conflict',
+      message: '数据已发生变化，请刷新后重试。',
+      status: 409,
+      currentVersion: 4,
+    })
+    expectApiError(toApiError(axiosStatusError(409, { current_version: '4' })), {
+      kind: 'conflict',
+      i18nKey: 'apiErrors.conflict',
+      message: '数据已发生变化，请刷新后重试。',
+      status: 409,
+      currentVersion: null,
     })
   })
 

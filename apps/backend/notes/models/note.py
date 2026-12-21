@@ -23,6 +23,8 @@ class Note(OwnedModel):
     ``SET_NULL`` 把笔记移回根目录，笔记内容不随文件夹一起删除。
     ``position`` 表示「同一用户 + 同一文件夹」组内手工拖拽后的排序位置，
     新建时追加到目标文件夹末尾，移动时由接口按 ``ordered_ids`` 整体重排。
+    ``version`` 是供乐观锁判定的版本号，新建为 0，仅在携带 ``expected_version``
+    的局部更新成功后递增。
     """
 
     owner = owner_field(related_name="notes")
@@ -39,6 +41,7 @@ class Note(OwnedModel):
     content_text = models.TextField(blank=True, default="", verbose_name="纯文本")
     position = models.PositiveIntegerField(verbose_name="排序位置")
     is_public = models.BooleanField(default=False, verbose_name="公开")
+    version = models.PositiveIntegerField(default=0, verbose_name="版本号")
 
     class Meta:
         """模型元信息：列表按手工位置升序，并按用户 + 文件夹 + 位置聚合查询。"""

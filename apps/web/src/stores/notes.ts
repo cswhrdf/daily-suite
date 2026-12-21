@@ -65,6 +65,12 @@ export interface SharedNoteFilters {
   title: string
 }
 
+/** 最近一次笔记保存冲突：记录冲突笔记与服务端当前版本，供视图恢复/覆盖使用。 */
+export interface NoteSaveConflict {
+  noteId: number
+  currentVersion: number | null
+}
+
 function entityKey(id: number): string {
   return String(id)
 }
@@ -84,6 +90,8 @@ export const useNotesStore = defineStore('notes', () => {
   const detailRequest = ref<RequestState<ApiError>>(createRequestState<ApiError>())
   const activeNoteId = ref<number | null>(null)
   const activeDetail = ref<NoteDetail | null>(null)
+  const lastSaveError = ref<ApiError | null>(null)
+  const saveConflict = ref<NoteSaveConflict | null>(null)
   const mutationPendingIds = ref(createMutationPendingIds())
   const sharedNotes = ref<SharedNote[]>([])
   const sharedNext = ref<string | null>(null)
@@ -388,6 +396,8 @@ export const useNotesStore = defineStore('notes', () => {
     mutationPendingIds.value.add(key)
     try {
       const detail = await updateNote(id, input)
+      lastSaveError.value = null
+      saveConflict.value = null
       upsertMany([detail])
       if (activeNoteId.value === id) {
         activeDetail.value = detail
@@ -396,6 +406,14 @@ export const useNotesStore = defineStore('notes', () => {
         detailRequest.value.lastLoadedAt = Date.now()
       }
       return detail
+    } catch (error: unknown) {
+      const apiError = error as ApiError
+      lastSaveError.value = apiError
+      saveConflict.value =
+        apiError.kind === 'conflict'
+          ? { noteId: id, currentVersion: apiError.currentVersion }
+          : null
+      throw apiError
     } finally {
       mutationPendingIds.value.delete(key)
     }
@@ -520,6 +538,8 @@ export const useNotesStore = defineStore('notes', () => {
     detailRequest,
     activeNoteId,
     activeDetail,
+    lastSaveError,
+    saveConflict,
     sharedFolderPaths,
     sharedFoldersRequest,
     mutationPendingIds,

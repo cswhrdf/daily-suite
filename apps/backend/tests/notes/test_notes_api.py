@@ -42,6 +42,7 @@ NOTE_FIELDS = {
     "content_text",
     "position",
     "is_public",
+    "version",
     "created_at",
     "updated_at",
 }
@@ -308,6 +309,101 @@ def test_retrieve_resolves_plugins_across_four_scopes(
 
 
 @pytest.mark.django_db
+def test_create_note_starts_at_version_zero_and_ignores_expected_version(
+    auth_client: APIClient,
+) -> None:
+    response = auth_client.post(
+        reverse("note-list"),
+        {"title": "版本起点", "content_md": "# 正文", "expected_version": 5},
+        format="json",
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["version"] == 0
+    assert "expected_version" not in body
+    note = Note.objects.get(pk=body["id"])
+    assert note.version == 0
+
+
+@pytest.mark.django_db
+def test_patch_with_expected_version_increments_version(auth_client: APIClient) -> None:
+    note = auth_client.post(
+        reverse("note-list"),
+        {"title": "乐观锁", "content_md": "初稿"},
+        format="json",
+    ).json()
+
+    first = auth_client.patch(
+        reverse("note-detail", args=[note["id"]]),
+        {"content_md": "第二稿", "expected_version": 0},
+        format="json",
+    )
+    second = auth_client.patch(
+        reverse("note-detail", args=[note["id"]]),
+        {"content_md": "第三稿", "expected_version": 1},
+        format="json",
+    )
+
+    assert first.status_code == 200
+    assert first.json()["version"] == 1
+    assert "expected_version" not in first.json()
+    assert second.status_code == 200
+    assert second.json()["version"] == 2
+    assert second.json()["content_md"] == "第三稿"
+    note_obj = Note.objects.get(pk=note["id"])
+    assert note_obj.version == 2
+    assert note_obj.content_md == "第三稿"
+
+
+@pytest.mark.django_db
+def test_patch_with_stale_expected_version_returns_409(auth_client: APIClient) -> None:
+    created = auth_client.post(
+        reverse("note-list"),
+        {"title": "冲突", "content_md": "初稿"},
+        format="json",
+    ).json()
+    auth_client.patch(
+        reverse("note-detail", args=[created["id"]]),
+        {"content_md": "新窗口保存", "expected_version": 0},
+        format="json",
+    )
+
+    response = auth_client.patch(
+        reverse("note-detail", args=[created["id"]]),
+        {"content_md": "旧窗口覆盖", "expected_version": 0},
+        format="json",
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "笔记已在其他会话中被修改，请处理版本冲突。",
+        "current_version": 1,
+    }
+    note_obj = Note.objects.get(pk=created["id"])
+    assert note_obj.content_md == "新窗口保存"
+    assert note_obj.version == 1
+
+
+@pytest.mark.django_db
+def test_patch_rejects_negative_expected_version(auth_client: APIClient) -> None:
+    created = auth_client.post(
+        reverse("note-list"),
+        {"title": "非法版本", "content_md": "正文"},
+        format="json",
+    ).json()
+
+    response = auth_client.patch(
+        reverse("note-detail", args=[created["id"]]),
+        {"content_md": "正文", "expected_version": -1},
+        format="json",
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"expected_version": ["期望版本号不能为负数。"]}
+
+
+@pytest.mark.django_db
 def test_patch_updates_index_text_and_returns_resolved_plugins(
     auth_client: APIClient,
 ) -> None:
@@ -350,6 +446,7 @@ def test_patch_without_content_md_keeps_index_in_sync(
 
     assert response.status_code == 200
     assert response.json()["content_text"] == "保留的正文"
+    assert response.json()["version"] == 0
 
 
 @pytest.mark.django_db

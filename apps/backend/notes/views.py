@@ -33,6 +33,7 @@ from notes.models.note import Note
 from notes.serializers import (
     FolderMoveSerializer,
     FolderSerializer,
+    NoteConflictSerializer,
     NoteDetailSerializer,
     NoteMoveSerializer,
     NoteSerializer,
@@ -179,7 +180,11 @@ NOTE_PARTIAL_UPDATE_DESCRIPTION = (
     "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
     "局部更新只写 ``title``、``content_md``、``folder_id`` 与 ``is_public``，\n"
     "``content_text`` 由服务端按新的 Markdown 源重新提取，客户端传入一律忽略；\n"
-    "``is_public`` 在线切换笔记的公开状态，未传时保持原值。"
+    "``is_public`` 在线切换笔记的公开状态，未传时保持原值。\n"
+    "``version`` 是响应中的只读版本号，新建时为 0；可选传 ``expected_version``\n"
+    "做乐观锁校验，与当前版本一致时更新并把 ``version`` 递增，不一致时返回 409\n"
+    "并在响应体附带服务端当前 ``current_version``；省略 ``expected_version``\n"
+    "保持旧调用语义，不校验也不改变版本号。"
 )
 NOTE_DESTROY_DESCRIPTION = (
     "笔记的增删改查视图集。\n"
@@ -346,10 +351,16 @@ class FolderViewSet(OwnerScopedModelViewSet[Folder]):
         description=NOTE_PARTIAL_UPDATE_DESCRIPTION,
         # 写入结构与列表一致：``resolved_plugins`` 由服务端派生，不进入请求体。
         request=NoteSerializer,
-        responses=OpenApiResponse(
-            response=NoteDetailSerializer,
-            description="返回更新后的笔记。",
-        ),
+        responses={
+            200: OpenApiResponse(
+                response=NoteDetailSerializer,
+                description="返回更新后的笔记。",
+            ),
+            409: OpenApiResponse(
+                response=NoteConflictSerializer,
+                description="笔记版本冲突，返回服务端当前版本号。",
+            ),
+        },
     ),
     destroy=extend_schema(
         summary="删除笔记",

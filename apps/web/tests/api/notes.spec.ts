@@ -1,5 +1,5 @@
 import { AxiosError } from 'axios'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   copyShared,
@@ -16,7 +16,9 @@ import {
   move,
   remove,
   update,
+  updateKeepalive,
 } from '@/api/notes'
+import { clearAccessToken, setAccessToken } from '@/api/token'
 
 beforeEach(() => {
   void allure.epic('笔记')
@@ -48,6 +50,7 @@ const first = {
   content_md: '# 周会\n\n待跟进事项',
   content_text: '周会 待跟进事项',
   position: 0,
+  version: 0,
   created_at: '2026-12-01T08:00:00Z',
   updated_at: '2026-12-03T08:00:00Z',
 }
@@ -58,6 +61,7 @@ const second = {
   content_md: '**重点**',
   content_text: '重点',
   position: 1,
+  version: 0,
   created_at: '2026-12-02T08:00:00Z',
   updated_at: '2026-12-04T08:00:00Z',
 }
@@ -68,6 +72,11 @@ beforeEach(() => {
   mocks.post.mockReset()
   mocks.patch.mockReset()
   mocks.delete.mockReset()
+})
+
+afterEach(() => {
+  clearAccessToken()
+  vi.unstubAllGlobals()
 })
 
 describe('notes api', () => {
@@ -127,13 +136,14 @@ describe('notes api', () => {
     const input = { title: '新笔记', content_md: '# 正文', folder_id: 3 }
     mocks.get.mockResolvedValue({ data: detail })
     mocks.post.mockResolvedValue({ data: first })
-    mocks.patch.mockResolvedValue({ data: { ...detail, title: '更新' } })
+    mocks.patch.mockResolvedValue({ data: { ...detail, title: '更新', version: 1 } })
     mocks.delete.mockResolvedValue({})
 
     await expect(get(1)).resolves.toEqual(detail)
     await expect(create(input)).resolves.toEqual(first)
-    await expect(update(1, { title: '更新' })).resolves.toMatchObject({
+    await expect(update(1, { title: '更新', expected_version: 0 })).resolves.toMatchObject({
       title: '更新',
+      version: 1,
       resolved_plugins: { markdown: true, mermaid: false },
     })
     const moveInput = { folder_id: null, ordered_ids: [2, 1] }
@@ -144,8 +154,50 @@ describe('notes api', () => {
     expect(mocks.get).toHaveBeenCalledWith('/notes/1/')
     expect(mocks.post).toHaveBeenCalledWith('/notes/', input)
     expect(mocks.post).toHaveBeenCalledWith('/notes/1/move/', moveInput)
-    expect(mocks.patch).toHaveBeenCalledWith('/notes/1/', { title: '更新' })
+    expect(mocks.patch).toHaveBeenCalledWith('/notes/1/', {
+      title: '更新',
+      expected_version: 0,
+    })
     expect(mocks.delete).toHaveBeenCalledWith('/notes/1/')
+  })
+
+  it('页面隐藏兜底请求携带认证头、凭据与 keepalive，无令牌时省略认证头', () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+    vi.stubGlobal('fetch', fetchMock)
+    setAccessToken('token-1')
+
+    updateKeepalive(1, { content_md: '隐藏前正文', expected_version: 2 })
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/api/notes/1/', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer token-1',
+      },
+      body: JSON.stringify({ content_md: '隐藏前正文', expected_version: 2 }),
+      credentials: 'include',
+      keepalive: true,
+    })
+
+    clearAccessToken()
+    updateKeepalive(2, { content_md: '匿名兜底' })
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/api/notes/2/', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ content_md: '匿名兜底' }),
+      credentials: 'include',
+      keepalive: true,
+    })
+  })
+
+  it('页面隐藏兜底请求失败时静默吞掉网络异常', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('offline'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(() => {
+      updateKeepalive(1, { content_md: '失败兜底' })
+    }).not.toThrow()
+    await Promise.resolve()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('所有端点错误都统一转换为 ApiError', async () => {

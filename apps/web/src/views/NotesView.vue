@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toValue, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import type { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
-import type { Note, NoteDetail, NoteInput } from '@/api/notes'
+import { updateKeepalive, type Note, type NoteDetail, type NotePatch } from '@/api/notes'
 import InsertNoteLinkDialog from '@/components/notes/InsertNoteLinkDialog.vue'
+import NoteConflictDialog from '@/components/notes/NoteConflictDialog.vue'
+import NoteDraftRecoveryBanner from '@/components/notes/NoteDraftRecoveryBanner.vue'
+import NoteLeaveDialog from '@/components/notes/NoteLeaveDialog.vue'
 import NotePreview from '@/components/notes/NotePreview.vue'
 import NoteShareToggle from '@/components/notes/NoteShareToggle.vue'
 import NotesBrowser from '@/components/notes/NotesBrowser.vue'
@@ -23,6 +26,7 @@ import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppInlineError from '@/components/shared/AppInlineError.vue'
+import { useNoteAutosave, type NoteAutosaveStatus } from '@/composables/useNoteAutosave'
 import { useSafeExecute } from '@/composables/useInitialStates'
 import { usePreviewNavigation } from '@/composables/usePreviewNavigation'
 import { useShortcut } from '@/composables/useShortcut'
@@ -30,6 +34,14 @@ import { useSnackbar } from '@/composables/useSnackbar'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
 import { useUiStore } from '@/stores/ui'
+import {
+  clearNoteDraft,
+  readNoteDraft,
+  resolveDraftRestore,
+  writeNoteDraft,
+  writeNoteDraftSync,
+  type NoteDraft,
+} from '@/utils/noteDraftStore'
 import {
   ariaKeyshortcuts,
   formatShortcut,
@@ -41,7 +53,7 @@ import {
 const NOTES_PAGE_EXTRA_SHORTCUTS = ['saveNote', 'rename', 'noteOpen', 'folderToggle'] as const
 
 const { t } = useI18n()
-const { smAndDown } = useDisplay()
+const { smAndDown, xs } = useDisplay()
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
@@ -62,6 +74,7 @@ const draftTitle = ref('')
 const draftContent = ref('')
 const draftFolderId = ref<number | null>(null)
 const savedSnapshot = ref('')
+const baseVersion = ref<number | null>(null)
 const titleEditToken = ref(0)
 const saving = ref(false)
 const deleting = ref(false)
@@ -70,6 +83,16 @@ const folderDeleteTarget = ref<Folder | null>(null)
 const folderDeleting = ref(false)
 const folderPluginTarget = ref<Folder | null>(null)
 const notePluginTarget = ref<Note | null>(null)
+const recoveryDraft = ref<NoteDraft | null>(null)
+const recoveryConflictVersion = ref<number | null>(null)
+const conflictDialogOpen = ref(false)
+const conflictBusy = ref(false)
+const conflictAction = ref<'keep' | 'load' | null>(null)
+const conflictError = ref('')
+const leaveDialogOpen = ref(false)
+const leaveBusy = ref(false)
+const leaveError = ref('')
+let leaveResolver: ((allow: boolean) => void) | null = null
 const editorRef = ref<InstanceType<typeof NoteSourceEditor> | null>(null)
 const viewModes = [
   { value: 'edit', icon: 'mdi-pencil-outline', label: 'notes.editor.view.edit' },
@@ -146,9 +169,42 @@ const breadcrumbItems = computed<string[]>(() => {
   }
   return [t('notes.folders.all'), ...chain]
 })
+const autosave = useNoteAutosave({
+  noteId: () => (isCreating.value ? null : store.activeNoteId),
+  getContent: () => draftContent.value,
+  getSavedContent: savedContent,
+  getBaseVersion: () => baseVersion.value,
+  saveContent: (id, input) => store.update(id, input),
+  onSaved: (detail, content) => {
+    baseVersion.value = detail.version
+    advanceBaseline({ content })
+    void clearNoteDraft(detail.id)
+    const draft = recoveryDraft.value
+    if (draft !== null && draft.content_md === content) {
+      recoveryDraft.value = null
+      recoveryConflictVersion.value = null
+    }
+  },
+})
+const conflictCurrentVersion = computed(() => {
+  const conflict = store.saveConflict
+  return conflict !== null && conflict.noteId === store.activeNoteId
+    ? conflict.currentVersion
+    : autosave.conflictVersion.value
+})
+const saveStatus = computed<NoteAutosaveStatus>(() => {
+  const state = autosave.status.value
+  if (state === 'saving' || state === 'offline' || state === 'conflict') {
+    return state
+  }
+  return dirty.value ? 'unsaved' : 'saved'
+})
 const saveStatusLabel = computed(() =>
-  dirty.value ? t('notes.editor.status.unsaved') : t('notes.editor.status.saved'),
+  toValue(xs)
+    ? t(`notes.editor.status.short.${saveStatus.value}`)
+    : t(`notes.editor.status.${saveStatus.value}`),
 )
+const justSaved = autosave.justSaved
 const draftLines = computed(() => draftContent.value.split('\n').length)
 const draftChars = computed(() => draftContent.value.length)
 const backlinksNoteId = ref<number | null>(null)
@@ -215,6 +271,13 @@ function formSnapshot(): string {
   })
 }
 
+function savedContent(): string {
+  if (savedSnapshot.value === '') {
+    return ''
+  }
+  return (JSON.parse(savedSnapshot.value) as SavedBaseline).content
+}
+
 function resetBaseline(): void {
   savedSnapshot.value = formSnapshot()
 }
@@ -223,8 +286,10 @@ function applyNote(note: Note): void {
   draftTitle.value = note.title
   draftContent.value = note.content_md
   draftFolderId.value = note.folder_id
+  baseVersion.value = note.version
   hasDraft.value = true
   resetBaseline()
+  autosave.reset()
 }
 
 function applyDetail(detail: NoteDetail): void {
@@ -286,8 +351,12 @@ function startCreate(folderId: number | null = store.filters.folder): void {
   draftTitle.value = ''
   draftContent.value = ''
   draftFolderId.value = folderId
+  baseVersion.value = null
+  recoveryDraft.value = null
+  recoveryConflictVersion.value = null
   hasDraft.value = true
   resetBaseline()
+  autosave.reset()
 }
 
 useShortcut(
@@ -396,6 +465,8 @@ async function selectNote(id: number): Promise<void> {
   hasDraft.value = false
   browserOpen.value = false
   notePluginTarget.value = null
+  recoveryDraft.value = null
+  recoveryConflictVersion.value = null
   const detail = await execute(() => store.fetchDetail(id))
   if (detail !== undefined) {
     applyDetail(detail)
@@ -403,6 +474,7 @@ async function selectNote(id: number): Promise<void> {
       viewMode.value = 'preview'
     }
     scrollToRouteTarget()
+    await checkDraftRecovery(id, detail.version)
   }
 }
 
@@ -419,6 +491,7 @@ async function retryDetail(): Promise<void> {
       viewMode.value = 'preview'
     }
     scrollToRouteTarget()
+    await checkDraftRecovery(id, detail.version)
   }
 }
 
@@ -427,14 +500,306 @@ async function retryDetail(): Promise<void> {
  * 与待办 `?todo=<id>` 同款守卫，非法或不存在的 id 一律不动作。
  * 参数保留在 URL 里，深链可分享、可刷新。
  */
-function openFromQuery(): void {
+async function openFromQuery(): Promise<void> {
   const raw = route.query['note']
   const first = Array.isArray(raw) ? raw[0] : raw
   const id = Number(first ?? Number.NaN)
   if (Number.isInteger(id) && id > 0 && store.byId(id) !== undefined) {
-    void selectNote(id)
+    await selectNote(id)
   }
 }
+
+function currentLocalDraft(): NoteDraft {
+  return {
+    noteId: isCreating.value ? null : store.activeNoteId,
+    title: draftTitle.value,
+    content_md: draftContent.value,
+    folder_id: draftFolderId.value,
+    baseVersion: isCreating.value ? null : baseVersion.value,
+    updatedAt: Date.now(),
+  }
+}
+
+function persistLocalDraft(): void {
+  if (!hasDraft.value || !dirty.value) {
+    return
+  }
+  void writeNoteDraft(currentLocalDraft())
+}
+
+/** 页面隐藏/卸载前同步落盘本地草稿，并对已存在笔记尽力发起 keepalive PATCH。 */
+function persistUnloadDraft(): void {
+  if (!hasDraft.value || !dirty.value) {
+    return
+  }
+  const draft = currentLocalDraft()
+  writeNoteDraftSync(draft)
+  if (draft.noteId !== null && draft.baseVersion !== null && autosave.status.value !== 'conflict') {
+    updateKeepalive(draft.noteId, {
+      content_md: draft.content_md,
+      expected_version: draft.baseVersion,
+    })
+  }
+}
+
+function handleBeforeUnload(event: BeforeUnloadEvent): void {
+  if (!hasDraft.value || !dirty.value || saving.value || autosave.saving.value) {
+    return
+  }
+  event.preventDefault()
+  // 旧版 Chromium 需要写入 returnValue 才会弹出离开确认。
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  event.returnValue = ''
+}
+
+function handleVisibilityChange(): void {
+  if (document.visibilityState === 'hidden') {
+    persistUnloadDraft()
+  }
+}
+
+async function checkDraftRecovery(
+  noteId: number | null,
+  serverVersion: number | null,
+): Promise<void> {
+  const draft = await readNoteDraft(noteId)
+  if (draft === null) {
+    return
+  }
+  if (draft.noteId !== null && draft.content_md === draftContent.value) {
+    await clearNoteDraft(draft.noteId)
+    return
+  }
+  const decision = resolveDraftRestore(draft, serverVersion)
+  if (decision === null) {
+    await clearNoteDraft(noteId)
+    return
+  }
+  recoveryDraft.value = decision.draft
+  recoveryConflictVersion.value = decision.kind === 'conflict' ? decision.serverVersion : null
+}
+
+function restoreRecoveryDraft(): void {
+  const draft = recoveryDraft.value
+  if (draft === null) {
+    return
+  }
+  const conflictVersion = recoveryConflictVersion.value
+  recoveryDraft.value = null
+  recoveryConflictVersion.value = null
+  if (draft.noteId === null) {
+    startCreate(draft.folder_id)
+    draftTitle.value = draft.title
+    draftContent.value = draft.content_md
+    return
+  }
+  draftContent.value = draft.content_md
+  if (conflictVersion !== null) {
+    autosave.reportConflict(conflictVersion)
+  }
+}
+
+async function dismissRecoveryDraft(): Promise<void> {
+  const draft = recoveryDraft.value
+  if (draft === null) {
+    return
+  }
+  recoveryDraft.value = null
+  recoveryConflictVersion.value = null
+  await clearNoteDraft(draft.noteId)
+}
+
+function openConflictDialog(): void {
+  conflictError.value = ''
+  conflictDialogOpen.value = true
+}
+
+async function resolveConflictKeepMine(): Promise<void> {
+  if (conflictBusy.value) {
+    return
+  }
+  const id = store.activeNoteId
+  const version = conflictCurrentVersion.value
+  if (id === null || version === null) {
+    return
+  }
+  const content = draftContent.value
+  conflictBusy.value = true
+  conflictAction.value = 'keep'
+  conflictError.value = ''
+  try {
+    const detail = await store.update(id, { content_md: content, expected_version: version })
+    if (detail === undefined) {
+      conflictError.value = t('notes.editor.autosave.conflict.genericFailed')
+      return
+    }
+    baseVersion.value = detail.version
+    advanceBaseline({ content })
+    autosave.markSaved()
+    conflictDialogOpen.value = false
+    await clearNoteDraft(id)
+  } catch (error: unknown) {
+    const apiError = error as ApiError
+    conflictError.value = t('notes.editor.autosave.conflict.retryFailed', {
+      message: apiError.message,
+    })
+  } finally {
+    conflictBusy.value = false
+    conflictAction.value = null
+  }
+}
+
+async function resolveConflictLoadServer(): Promise<void> {
+  if (conflictBusy.value) {
+    return
+  }
+  const id = store.activeNoteId
+  if (id === null) {
+    return
+  }
+  conflictBusy.value = true
+  conflictAction.value = 'load'
+  conflictError.value = ''
+  try {
+    const detail = await store.fetchDetail(id)
+    if (detail === undefined) {
+      return
+    }
+    applyDetail(detail)
+    conflictDialogOpen.value = false
+    await clearNoteDraft(id)
+  } catch (error: unknown) {
+    const apiError = error as ApiError
+    conflictError.value = t('notes.editor.autosave.conflict.retryFailed', {
+      message: apiError.message,
+    })
+  } finally {
+    conflictBusy.value = false
+    conflictAction.value = null
+  }
+}
+
+function settleLeave(allow: boolean): void {
+  leaveDialogOpen.value = false
+  leaveBusy.value = false
+  leaveError.value = ''
+  const resolve = leaveResolver
+  leaveResolver = null
+  if (!allow) {
+    autosave.resume()
+  }
+  resolve?.(allow)
+}
+
+function cancelLeave(): void {
+  if (leaveBusy.value) {
+    return
+  }
+  settleLeave(false)
+}
+
+async function discardLeave(): Promise<void> {
+  if (leaveBusy.value) {
+    return
+  }
+  const noteId = isCreating.value ? null : store.activeNoteId
+  await clearNoteDraft(noteId)
+  autosave.reset()
+  settleLeave(true)
+}
+
+async function saveDraftForLeave(): Promise<'saved' | 'conflict' | 'failed'> {
+  if (isCreating.value) {
+    return (await createNoteFromDraft(draftTitle.value)) ? 'saved' : 'failed'
+  }
+  const title = draftTitle.value.trim()
+  if (title === '') {
+    return 'failed'
+  }
+  const id = store.activeNoteId
+  const version = baseVersion.value
+  if (id === null || version === null) {
+    return 'failed'
+  }
+  try {
+    const detail = await store.update(id, {
+      title,
+      content_md: draftContent.value,
+      folder_id: draftFolderId.value,
+      expected_version: version,
+    })
+    if (detail === undefined) {
+      return 'failed'
+    }
+    applyDetail(detail)
+    await clearNoteDraft(id)
+    return 'saved'
+  } catch (error: unknown) {
+    const apiError = error as ApiError
+    if (apiError.kind === 'conflict') {
+      autosave.reportConflict(apiError.currentVersion)
+      return 'conflict'
+    }
+    return 'failed'
+  }
+}
+
+async function saveAndLeave(): Promise<void> {
+  if (leaveBusy.value) {
+    return
+  }
+  leaveBusy.value = true
+  leaveError.value = ''
+  const outcome = await saveDraftForLeave()
+  if (outcome === 'saved') {
+    settleLeave(true)
+    return
+  }
+  if (outcome === 'conflict') {
+    settleLeave(false)
+    conflictDialogOpen.value = true
+    return
+  }
+  leaveError.value = t('notes.editor.autosave.leave.saveFailed')
+  leaveBusy.value = false
+}
+
+/** 当前保存状态是否处于冲突暂停态；独立函数避免校验条件窄化影响 await 后的重新判定。 */
+function isSaveConflict(): boolean {
+  return saveStatus.value === 'conflict'
+}
+
+/** 草稿是否仍与保存基线不一致；独立函数避免守卫内条件窄化影响 await 后的重新判定。 */
+function isDraftDirty(): boolean {
+  return dirty.value
+}
+
+onBeforeRouteLeave(async () => {
+  if (!hasDraft.value || !dirty.value) {
+    return true
+  }
+  if (leaveDialogOpen.value) {
+    return false
+  }
+  // 弹窗期间暂停防抖与重试；先有界等待在途保存，成功且已同步则直接放行。
+  autosave.suspend()
+  if (!isSaveConflict()) {
+    await autosave.flush()
+    if (!isDraftDirty()) {
+      autosave.resume()
+      return true
+    }
+    if (isSaveConflict()) {
+      autosave.resume()
+      return false
+    }
+  }
+  return await new Promise<boolean>((resolve) => {
+    leaveResolver = resolve
+    leaveError.value = ''
+    leaveDialogOpen.value = true
+  })
+})
 
 /** 互链跳转：只替换 ?note= 深链，交由 watch 完成选中，不污染历史栈。 */
 function openNote(id: number, anchor?: string, blockId?: string): void {
@@ -541,15 +906,15 @@ function isCurrentDraft(revision: number): boolean {
 }
 
 /** 从侧栏草稿创建笔记；标题必填，正文可为空，响应期间保留发起时的修订号。 */
-async function createNoteFromDraft(titleValue: string): Promise<void> {
+async function createNoteFromDraft(titleValue: string): Promise<boolean> {
   if (saving.value || !isCreating.value || !hasDraft.value) {
-    return
+    return false
   }
   const title = titleValue.trim()
   if (title === '') {
     // 标题只在侧栏维护：把草稿行重新拉回编辑态并提示，不提交保存。
     titleEditToken.value += 1
-    return
+    return false
   }
   const revision = createRevision.value
   saving.value = true
@@ -560,21 +925,24 @@ async function createNoteFromDraft(titleValue: string): Promise<void> {
       folder_id: draftFolderId.value,
     })
     if (note === undefined) {
-      return
+      return false
     }
     snackbar.success(t('notes.feedback.created'))
     // 请求期间若已切换笔记或重新新建，只保留列表更新，不覆盖当前打开内容。
     if (!isCurrentDraft(revision)) {
-      return
+      return false
     }
     isCreating.value = false
     store.activeNoteId = note.id
     store.activeDetail = null
     applyNote(note)
+    await clearNoteDraft(null)
     // 新建响应没有插件解析结果；后台补取详情，不覆盖用户继续输入的草稿。
     void execute(() => store.fetchDetail(note.id))
+    return true
   } catch (error: unknown) {
     showFailure(error)
+    return false
   } finally {
     saving.value = false
   }
@@ -600,14 +968,16 @@ async function saveNote(): Promise<void> {
     return
   }
   const id = store.activeNoteId
-  if (id === null) {
+  const version = baseVersion.value
+  if (id === null || version === null) {
     return
   }
   saving.value = true
-  const input: NoteInput = {
+  const input: NotePatch = {
     title,
     content_md: draftContent.value,
     folder_id: draftFolderId.value,
+    expected_version: version,
   }
   try {
     const detail = await store.update(id, input)
@@ -615,6 +985,8 @@ async function saveNote(): Promise<void> {
       return
     }
     applyDetail(detail)
+    autosave.markSaved()
+    await clearNoteDraft(id)
     snackbar.success(t('notes.feedback.updated'))
   } catch (error: unknown) {
     showFailure(error)
@@ -634,10 +1006,13 @@ async function deleteNote(): Promise<void> {
   try {
     if (await store.remove(target.id)) {
       noteDeleteTarget.value = null
+      await clearNoteDraft(target.id)
       // 只有删掉当前打开的笔记才清空草稿；删其他笔记时正文区保持原样。
       if (wasActive) {
         hasDraft.value = false
         isCreating.value = false
+        baseVersion.value = null
+        autosave.reset()
       }
       snackbar.success(t('notes.feedback.removed'))
     }
@@ -670,6 +1045,8 @@ async function deleteFolder(): Promise<void> {
     if (store.activeDetail?.folder_id === targetId) {
       store.clearDetail()
       hasDraft.value = false
+      baseVersion.value = null
+      autosave.reset()
     }
     await Promise.allSettled([store.fetchFolders(), store.fetchNotes({ ...store.filters })])
     snackbar.success(t('notes.feedback.folderRemoved'))
@@ -684,7 +1061,7 @@ async function deleteFolder(): Promise<void> {
 watch(
   () => route.query['note'],
   () => {
-    openFromQuery()
+    void openFromQuery()
   },
 )
 watch(
@@ -704,17 +1081,47 @@ watch(
     }
   },
 )
+watch([draftContent, draftTitle, draftFolderId], () => {
+  autosave.markChanged()
+  persistLocalDraft()
+})
+watch(viewMode, () => {
+  void autosave.flush()
+})
+watch(
+  () => autosave.status.value,
+  (state) => {
+    if (state === 'conflict') {
+      conflictError.value = ''
+      conflictDialogOpen.value = true
+    }
+  },
+)
+
+function handleEditorFocusOut(): void {
+  void autosave.flush()
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handleRenameShortcut)
+  window.addEventListener('beforeunload', handleBeforeUnload)
+  window.addEventListener('pagehide', persistUnloadDraft)
+  document.addEventListener('visibilitychange', handleVisibilityChange)
   // 非 useShortcut 绑定的键（编辑器保存、页面 F2、原生 Enter/Space）显式登记到页面分组。
   uiStore.registerShortcuts(NOTES_PAGE_EXTRA_SHORTCUTS, 'page')
   // 列表就绪后再定位深链，保证 store.byId 能命中刚加载的笔记。
-  void loadInitial().then(() => {
-    openFromQuery()
+  void loadInitial().then(async () => {
+    await openFromQuery()
+    if (!hasDraft.value) {
+      await checkDraftRecovery(null, null)
+    }
   })
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleRenameShortcut)
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+  window.removeEventListener('pagehide', persistUnloadDraft)
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
   uiStore.unregisterShortcuts(NOTES_PAGE_EXTRA_SHORTCUTS, 'page')
 })
 </script>
@@ -799,12 +1206,55 @@ onBeforeUnmount(() => {
             />
             <span
               class="notes-editor-save-status"
-              :class="{ 'notes-editor-save-status-unsaved': dirty }"
-              data-test="note-save-status"
-              role="status"
+              :class="[
+                `notes-editor-save-status-${saveStatus}`,
+                { 'notes-editor-save-status-just-saved': justSaved },
+              ]"
+              :data-just-saved="justSaved ? 'true' : undefined"
             >
-              <span aria-hidden="true" class="notes-editor-save-dot" />
-              {{ saveStatusLabel }}
+              <v-btn
+                v-if="saveStatus === 'conflict'"
+                :aria-label="t('notes.editor.status.reopenConflict')"
+                color="error"
+                data-test="note-save-conflict-open"
+                icon="mdi-alert-circle-outline"
+                size="small"
+                variant="text"
+                @click="openConflictDialog"
+              />
+              <span
+                aria-atomic="true"
+                aria-live="polite"
+                class="notes-editor-save-status-live"
+                :data-state="saveStatus"
+                data-test="note-save-status"
+                role="status"
+              >
+                <span
+                  v-if="saveStatus !== 'conflict'"
+                  aria-hidden="true"
+                  class="notes-editor-save-status-icon"
+                >
+                  <v-icon
+                    v-if="saveStatus === 'saved' && justSaved"
+                    icon="mdi-check-circle-outline"
+                    size="14"
+                  />
+                  <v-icon
+                    v-else-if="saveStatus === 'saving'"
+                    class="notes-editor-save-status-spin"
+                    icon="mdi-progress-clock"
+                    size="14"
+                  />
+                  <v-icon
+                    v-else-if="saveStatus === 'offline'"
+                    icon="mdi-cloud-off-outline"
+                    size="14"
+                  />
+                  <span v-else class="notes-editor-save-dot" />
+                </span>
+                <span class="notes-editor-save-status-label">{{ saveStatusLabel }}</span>
+              </span>
             </span>
             <v-btn-toggle
               v-model="viewMode"
@@ -888,8 +1338,24 @@ onBeforeUnmount(() => {
             t('notes.editor.meta', { lines: draftLines, chars: draftChars })
           }}</span>
         </div>
+        <div v-if="!hasDraft && recoveryDraft !== null" class="notes-document-recovery">
+          <note-draft-recovery-banner
+            :saved-at="recoveryDraft.updatedAt"
+            :stale="recoveryConflictVersion !== null"
+            @discard="dismissRecoveryDraft"
+            @restore="restoreRecoveryDraft"
+          />
+        </div>
         <template v-if="hasDraft">
           <div class="notes-editor-scroll">
+            <div v-if="recoveryDraft !== null" class="notes-document-recovery">
+              <note-draft-recovery-banner
+                :saved-at="recoveryDraft.updatedAt"
+                :stale="recoveryConflictVersion !== null"
+                @discard="dismissRecoveryDraft"
+                @restore="restoreRecoveryDraft"
+              />
+            </div>
             <app-inline-error
               v-if="store.detailRequest.error !== null"
               class="notes-document-error"
@@ -904,6 +1370,7 @@ onBeforeUnmount(() => {
                   'notes-editor-body-split': viewMode === 'split',
                   'notes-editor-body-split-mobile': viewMode === 'split' && smAndDown,
                 }"
+                @focusout="handleEditorFocusOut"
               >
                 <note-source-editor
                   v-if="viewMode !== 'preview'"
@@ -1155,6 +1622,23 @@ onBeforeUnmount(() => {
       @confirm="deleteFolder"
       @update:model-value="folderDeleteTarget = null"
     />
+
+    <note-conflict-dialog
+      v-model="conflictDialogOpen"
+      :busy="conflictBusy"
+      :error-message="conflictError"
+      :pending-action="conflictAction"
+      @keep-mine="resolveConflictKeepMine"
+      @load-server="resolveConflictLoadServer"
+    />
+    <note-leave-dialog
+      :busy="leaveBusy"
+      :error-message="leaveError"
+      :model-value="leaveDialogOpen"
+      @cancel="cancelLeave"
+      @discard="discardLeave"
+      @save="saveAndLeave"
+    />
   </section>
 </template>
 
@@ -1217,27 +1701,72 @@ onBeforeUnmount(() => {
 }
 
 .notes-editor-save-status {
+  position: relative;
   display: flex;
   flex-shrink: 0;
   gap: var(--v-style-spacing-1);
   align-items: center;
   font-size: 12px;
+  color: rgb(var(--v-theme-on-surface-variant));
+  white-space: nowrap;
+}
+
+.notes-editor-save-status-live {
+  display: inline-flex;
+  gap: var(--v-style-spacing-1);
+  align-items: center;
+}
+
+.notes-editor-save-status-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  justify-content: center;
+  width: 14px;
+}
+
+.notes-editor-save-status-saved {
   color: rgb(var(--v-theme-success));
 }
 
-.notes-editor-save-status-unsaved {
+.notes-editor-save-status-saving {
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
+.notes-editor-save-status-saving .notes-editor-save-status-icon {
+  color: rgb(var(--v-theme-info));
+  animation: notes-editor-save-spin 1.2s linear infinite;
+}
+
+.notes-editor-save-status-unsaved,
+.notes-editor-save-status-offline {
   color: rgb(var(--v-theme-warning));
+}
+
+.notes-editor-save-status-conflict {
+  color: rgb(var(--v-theme-error));
 }
 
 .notes-editor-save-dot {
   width: 6px;
   height: 6px;
-  background: rgb(var(--v-theme-success));
+  background: currentcolor;
   border-radius: var(--v-style-radius-circle);
 }
 
-.notes-editor-save-status-unsaved .notes-editor-save-dot {
-  background: rgb(var(--v-theme-warning));
+@keyframes notes-editor-save-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notes-editor-save-status-saving .notes-editor-save-status-icon {
+    animation: none;
+  }
 }
 
 .notes-editor-view-toggle {
@@ -1299,6 +1828,20 @@ onBeforeUnmount(() => {
   width: calc(100% - 48px);
   max-width: 780px;
   margin: var(--v-style-spacing-4) auto 0;
+}
+
+.notes-document-recovery {
+  width: calc(100% - 48px);
+  max-width: 900px;
+  margin: var(--v-style-spacing-4) auto 0;
+}
+
+.notes-document-recovery + .notes-document-error {
+  margin-block-start: var(--v-style-spacing-3);
+}
+
+.notes-editor-scroll:has(.notes-editor-body-split) .notes-document-recovery {
+  max-width: none;
 }
 
 .notes-document {
@@ -1392,8 +1935,24 @@ onBeforeUnmount(() => {
     padding-block: var(--v-style-spacing-6) var(--v-style-spacing-8);
   }
 
-  .notes-document-error {
+  .notes-document-error,
+  .notes-document-recovery {
     width: calc(100% - 32px);
+  }
+}
+
+@media (width < 600px) {
+  .notes-editor-save-status-saved .notes-editor-save-status-label,
+  .notes-editor-save-status-saving .notes-editor-save-status-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    white-space: nowrap;
+    border: 0;
+    clip-path: inset(50%);
   }
 }
 </style>

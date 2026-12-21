@@ -7,9 +7,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from rest_framework import serializers
+from django.db import transaction
+from rest_framework import serializers, status
+from rest_framework.exceptions import APIException
 
 from notes.models.folder import Folder
 from notes.models.note import Note
@@ -130,6 +132,39 @@ def _build_content_text(markdown_source: str) -> str:
     return extract_plain_text(sanitize_html(markdown_source))
 
 
+NOTE_VERSION_CONFLICT_DETAIL = "笔记已在其他会话中被修改，请处理版本冲突。"
+
+
+class NoteVersionConflict(APIException):
+    """笔记乐观锁冲突异常：返回 409 并附带服务端当前版本号。"""
+
+    status_code = status.HTTP_409_CONFLICT
+    default_code = "note_version_conflict"
+
+    def __init__(self, current_version: int) -> None:
+        """记录服务端当前版本号，供客户端选择覆盖或加载服务器版本。
+
+        DRF 的 ``APIException`` 构造会把字典叶子统一转成字符串 ``ErrorDetail``，
+        会让整数版本号变成字符串，故先按普通错误初始化再整体替换 ``detail``。
+        """
+        self.current_version = current_version
+        super().__init__(NOTE_VERSION_CONFLICT_DETAIL, code=self.default_code)
+        self.detail = cast(
+            "Any",
+            {
+                "detail": NOTE_VERSION_CONFLICT_DETAIL,
+                "current_version": current_version,
+            },
+        )
+
+
+class NoteConflictSerializer(serializers.Serializer[Any]):
+    """笔记版本冲突响应体：错误说明与服务端当前版本号。"""
+
+    detail = serializers.CharField(read_only=True)
+    current_version = serializers.IntegerField(read_only=True)
+
+
 class NoteSerializer(serializers.ModelSerializer[Note]):
     """笔记的读写序列化器。
 
@@ -137,6 +172,9 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
     ``content_text`` 由服务端在保存时用 markdown-it-py 从源文本提取并作为搜索索引，
     客户端只读；``folder_id`` 可空，为空表示笔记位于根目录；``position`` 是「用户 + 文件夹」
     组内的手工顺序，新建时追加到末尾、移动时整体重排，同样只读。
+    ``version`` 是响应中的只读版本号；局部更新可传 ``expected_version`` 做乐观锁
+    校验，提供且与当前版本一致时更新并把 ``version`` 递增，不一致时返回 409；
+    省略时保持旧调用语义，不校验也不递增版本号。
     列表、新建与局部更新的请求体共用本 schema，详情响应额外返回 ``resolved_plugins``。
     """
 
@@ -148,9 +186,19 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
         allow_null=True,
         error_messages={"does_not_exist": "文件夹不存在。"},
     )
+    # 仅用于局部更新的乐观锁前置条件，不落库也不出现在响应中。
+    expected_version = serializers.IntegerField(
+        write_only=True,
+        required=False,
+        min_value=0,
+        error_messages={
+            "invalid": "期望版本号必须是整数。",
+            "min_value": "期望版本号不能为负数。",
+        },
+    )
 
     class Meta:
-        """序列化器配置：``content_text`` 与时间戳一律由服务端维护。"""
+        """序列化器配置：``content_text``、``version`` 与时间戳一律由服务端维护。"""
 
         model = Note
         fields = (
@@ -161,10 +209,19 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
             "content_text",
             "position",
             "is_public",
+            "version",
+            "expected_version",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "content_text", "position", "created_at", "updated_at")
+        read_only_fields = (
+            "id",
+            "content_text",
+            "position",
+            "version",
+            "created_at",
+            "updated_at",
+        )
 
     def validate_folder_id(self, value: Folder | None) -> Folder | None:
         """只允许把笔记放进当前用户自己的文件夹。"""
@@ -178,6 +235,7 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
 
     def create(self, validated_data: dict[str, Any]) -> Note:
         """创建笔记，并由 Markdown 源生成搜索索引文本；正文省略时按空字符串落库。"""
+        validated_data.pop("expected_version", None)
         content_md: str = validated_data.get("content_md", "")
         validated_data["content_md"] = content_md
         validated_data["content_text"] = _build_content_text(content_md)
@@ -186,12 +244,24 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
     def update(self, instance: Note, validated_data: dict[str, Any]) -> Note:
         """更新笔记；无论本次是否改动 ``content_md`` 都重算索引文本。
 
+        携带 ``expected_version`` 时在行锁内比较版本：不一致抛出 409 冲突，
+        一致则递增版本号后更新；省略时保持旧调用语义，不校验也不修改版本号。
         重算而非沿用旧值，可保证索引与 Markdown 源永远一致，部分更新只带
         ``title`` 时也不会把旧索引留下。
         """
-        content_md: str = validated_data.get("content_md", instance.content_md)
-        validated_data["content_text"] = _build_content_text(content_md)
-        return super().update(instance, validated_data)
+        expected_version: int | None = validated_data.pop("expected_version", None)
+        if expected_version is None:
+            content_md: str = validated_data.get("content_md", instance.content_md)
+            validated_data["content_text"] = _build_content_text(content_md)
+            return super().update(instance, validated_data)
+        with transaction.atomic():
+            locked = Note.objects.select_for_update().get(pk=instance.pk)
+            if locked.version != expected_version:
+                raise NoteVersionConflict(current_version=locked.version)
+            content_md = validated_data.get("content_md", locked.content_md)
+            validated_data["content_text"] = _build_content_text(content_md)
+            validated_data["version"] = locked.version + 1
+            return super().update(locked, validated_data)
 
 
 class NoteDetailSerializer(NoteSerializer):
@@ -216,6 +286,8 @@ class NoteDetailSerializer(NoteSerializer):
             "content_text",
             "position",
             "is_public",
+            "version",
+            "expected_version",
             "created_at",
             "updated_at",
             "resolved_plugins",
@@ -224,6 +296,7 @@ class NoteDetailSerializer(NoteSerializer):
             "id",
             "content_text",
             "position",
+            "version",
             "created_at",
             "updated_at",
             "resolved_plugins",

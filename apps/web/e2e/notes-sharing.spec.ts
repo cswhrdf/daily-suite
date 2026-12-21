@@ -39,6 +39,7 @@ const OWN_NOTE = {
   content_text: '内容',
   position: 0,
   is_public: false,
+  version: 0,
   created_at: '2026-12-19T08:00:00Z',
   updated_at: '2026-12-19T08:00:00Z',
 } as const

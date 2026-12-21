@@ -242,18 +242,25 @@ describe('notes store', () => {
     expect(store.mutationPendingIds.has('note:create')).toBe(false)
   })
 
-  it('更新处理未知项、重复提交、当前详情与非当前详情', async () => {
+  it('更新处理未知项、重复提交、当前详情、非当前详情与保存状态', async () => {
     const store = useNotesStore()
     await store.fetchNotes()
     await expect(store.update(99, { title: '未知' })).resolves.toBeUndefined()
     const request = deferred<NoteDetail>()
     mocks.update.mockReturnValueOnce(request.promise)
-    const first = store.update(1, { title: '更新' })
+    const first = store.update(1, { content_md: '本地修改', expected_version: 0 })
     await expect(store.update(1, { title: '重复' })).resolves.toBeUndefined()
-    const detail = { ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)), title: '更新' }
+    const detail = {
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      title: '更新',
+      version: 1,
+    }
     request.resolve(detail)
     await expect(first).resolves.toEqual(detail)
+    expect(mocks.update).toHaveBeenCalledWith(1, { content_md: '本地修改', expected_version: 0 })
     expect(store.byId(1)?.title).toBe('更新')
+    expect(store.lastSaveError).toBeNull()
+    expect(store.saveConflict).toBeNull()
 
     await store.fetchDetail(1)
     const active = { ...detail, title: '当前详情' }
@@ -267,7 +274,23 @@ describe('notes store', () => {
     expect(store.activeDetail?.id).toBe(1)
     mocks.update.mockRejectedValueOnce(apiError('更新失败'))
     await expect(store.update(2, { title: '失败' })).rejects.toMatchObject({ message: '更新失败' })
+    expect(store.lastSaveError?.message).toBe('更新失败')
+    expect(store.saveConflict).toBeNull()
     expect(store.mutationPendingIds.has('2')).toBe(false)
+
+    mocks.update.mockRejectedValueOnce(
+      new ApiError('conflict', 'apiErrors.conflict', '数据已发生变化，请刷新后重试。', 409, 5),
+    )
+    await expect(
+      store.update(2, { content_md: '冲突正文', expected_version: 0 }),
+    ).rejects.toMatchObject({ kind: 'conflict', currentVersion: 5 })
+    expect(store.saveConflict).toEqual({ noteId: 2, currentVersion: 5 })
+    expect(store.lastSaveError?.kind).toBe('conflict')
+
+    mocks.update.mockResolvedValueOnce({ ...detail, id: 2, version: 6 })
+    await store.update(2, { content_md: '冲突正文', expected_version: 5 })
+    expect(store.saveConflict).toBeNull()
+    expect(store.lastSaveError).toBeNull()
   })
 
   it('删除处理未知项、重复提交、当前详情清理与失败锁释放', async () => {

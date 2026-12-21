@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
-import type { Note, NoteQuery } from '@/api/notes'
+import type { Note, NoteDetail, NoteQuery } from '@/api/notes'
 import InsertNoteLinkDialog from '@/components/notes/InsertNoteLinkDialog.vue'
+import NoteConflictDialog from '@/components/notes/NoteConflictDialog.vue'
+import NoteLeaveDialog from '@/components/notes/NoteLeaveDialog.vue'
 import NotePreview from '@/components/notes/NotePreview.vue'
 import NotesBrowser from '@/components/notes/NotesBrowser.vue'
 import NoteShareToggle from '@/components/notes/NoteShareToggle.vue'
@@ -44,10 +46,13 @@ beforeEach(() => {
   void allure.severity('normal')
 })
 
-const display = vi.hoisted(() => ({ smAndDown: false }))
+const display = vi.hoisted(() => ({ smAndDown: false, xs: false }))
 vi.mock('vuetify', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vuetify')>()
-  return { ...actual, useDisplay: () => ({ smAndDown: display.smAndDown }) }
+  return {
+    ...actual,
+    useDisplay: () => ({ smAndDown: display.smAndDown, xs: display.xs }),
+  }
 })
 
 const mocks = vi.hoisted(() => ({
@@ -55,6 +60,7 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
+  updateKeepalive: vi.fn(),
   moveNote: vi.fn(),
   remove: vi.fn(),
   listFolders: vi.fn(),
@@ -74,6 +80,7 @@ vi.mock('@/api/notes', () => ({
   get: mocks.get,
   create: mocks.create,
   update: mocks.update,
+  updateKeepalive: mocks.updateKeepalive,
   move: mocks.moveNote,
   remove: mocks.remove,
   listShared: vi.fn(),
@@ -179,6 +186,63 @@ async function mountView(initialPath?: string, options: MountOptions = {}): Prom
     await expandAllFolders()
   }
   return { wrapper, store, router }
+}
+
+async function mountRoutedView(
+  initialPath = '/notes',
+): Promise<MountedView & { view: VueWrapper }> {
+  const pinia: Pinia = createPinia()
+  setActivePinia(pinia)
+  const store = useNotesStore()
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/notes', component: NotesView },
+      { path: '/other', component: { template: '<div data-test="other-route" />' } },
+    ],
+  })
+  await router.push(initialPath)
+  await router.isReady()
+  const wrapper = mount(
+    { template: '<router-view />' },
+    {
+      attachTo: document.body,
+      global: {
+        plugins: [pinia, router],
+        stubs: { NoteSourceEditor: NoteSourceEditorStub, NotePreview: NotePreviewStub },
+      },
+    },
+  )
+  await flushPromises()
+  await expandAllFolders()
+  return { wrapper, store, router, view: wrapper.findComponent(NotesView) }
+}
+
+function seedLocalDraft(
+  key: string,
+  overrides: Partial<{
+    noteId: number | null
+    title: string
+    content_md: string
+    folder_id: number | null
+    baseVersion: number | null
+    updatedAt: number
+  }> = {},
+): void {
+  const draft = {
+    noteId: 1,
+    title: '项目决策记录',
+    content_md: '本地未同步正文',
+    folder_id: 2,
+    baseVersion: 0,
+    updatedAt: 100,
+    ...overrides,
+  }
+  localStorage.setItem(`daily-suite.note-draft:${key}`, JSON.stringify(draft))
+}
+
+function localDraftRaw(key: string): string | null {
+  return localStorage.getItem(`daily-suite.note-draft:${key}`)
 }
 
 /** 默认折叠是产品行为，需要访问子层级行的既有用例先递归点开全部文件夹。 */
@@ -301,6 +365,8 @@ async function clickFolderAction(
 
 beforeEach(() => {
   display.smAndDown = false
+  display.xs = false
+  localStorage.clear()
   Object.values(mocks).forEach((mock) => mock.mockReset())
   mocks.getSharedIndex.mockResolvedValue([])
   noteSourceEditorRunCommand.mockReset()
@@ -332,6 +398,9 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  localStorage.clear()
   document.body.innerHTML = ''
 })
 
@@ -1307,6 +1376,7 @@ describe('NotesView', () => {
       title: '新笔记',
       content_md: '# 新正文',
       folder_id: 1,
+      expected_version: 0,
     })
     expect(useSnackbarState().state.message).toBe('笔记修改已保存。')
     wrapper.unmount()
@@ -1332,6 +1402,7 @@ describe('NotesView', () => {
       title: '项目决策记录',
       content_md: '更新正文',
       folder_id: 2,
+      expected_version: 0,
     })
     expect(useSnackbarState().state.message).toBe('笔记修改已保存。')
     expect(wrapper.get('[data-test="note-saved-indicator"]').attributes('title')).toBe('已保存')
@@ -1343,6 +1414,129 @@ describe('NotesView', () => {
     expect(useSnackbarState().state.message).toContain('保存失败')
     expect(wrapper.findComponent(NoteSourceEditor).props('content')).toBe('失败正文')
     expect(saveStatus(wrapper)).toContain('未保存')
+    wrapper.unmount()
+  })
+
+  it('正文失焦与切换视图立即自动保存，只推进正文基线与版本号，不回写编辑器', async () => {
+    const { wrapper, store } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    const editor = wrapper.findComponent(NoteSourceEditor)
+    const detail = {
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      content_md: '自动保存正文',
+      version: 1,
+    }
+    const request = deferred<NoteDetail>()
+    mocks.update.mockReturnValueOnce(request.promise)
+
+    await dirtyEditor(wrapper, '自动保存正文')
+    expect(saveStatus(wrapper)).toContain('未保存')
+    await wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledWith(1, {
+      content_md: '自动保存正文',
+      expected_version: 0,
+    })
+    const status = wrapper.get('[data-test="note-save-status"]')
+    expect(status.attributes('data-state')).toBe('saving')
+    expect(status.text()).toContain('保存中')
+    expect(editor.props('content')).toBe('自动保存正文')
+
+    request.resolve(detail)
+    await flushPromises()
+    expect(status.attributes('data-state')).toBe('saved')
+    expect(status.text()).toContain('已保存')
+    expect(wrapper.get('.notes-editor-save-status').classes()).toContain(
+      'notes-editor-save-status-just-saved',
+    )
+    expect(wrapper.get('.notes-editor-save-status').attributes('data-just-saved')).toBe('true')
+    expect(status.find('.mdi-check-circle-outline').exists()).toBe(true)
+    expect(store.byId(1)?.version).toBe(1)
+    expect(editor.props('content')).toBe('自动保存正文')
+
+    const second = deferred<NoteDetail>()
+    mocks.update.mockReturnValueOnce(second.promise)
+    await dirtyEditor(wrapper, '第二次自动保存')
+    await wrapper.get('[data-test="note-view-preview"]').trigger('click')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenLastCalledWith(1, {
+      content_md: '第二次自动保存',
+      expected_version: 1,
+    })
+    second.resolve({ ...detail, content_md: '第二次自动保存', version: 2 })
+    await flushPromises()
+    expect(store.byId(1)?.version).toBe(2)
+    wrapper.unmount()
+  })
+
+  it('自动保存失败时展示离线排队与冲突状态图标与文案', async () => {
+    const offline = await mountView()
+    await offline.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(offline.wrapper, '离线正文')
+    mocks.update.mockRejectedValueOnce(apiError('断网'))
+    await offline.wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    const offlineStatus = offline.wrapper.get('[data-test="note-save-status"]')
+    expect(offlineStatus.attributes('data-state')).toBe('offline')
+    expect(offlineStatus.text()).toContain('离线排队')
+    expect(offlineStatus.find('.mdi-cloud-off-outline').exists()).toBe(true)
+    offline.wrapper.unmount()
+
+    const conflict = await mountView()
+    await conflict.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(conflict.wrapper, '冲突正文')
+    mocks.update.mockRejectedValueOnce(
+      new ApiError('conflict', 'apiErrors.conflict', '数据已发生变化，请刷新后重试。', 409, 4),
+    )
+    await conflict.wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    const conflictStatus = conflict.wrapper.get('[data-test="note-save-status"]')
+    expect(conflictStatus.attributes('data-state')).toBe('conflict')
+    expect(conflictStatus.text()).toContain('冲突')
+    expect(conflictStatus.find('.mdi-alert-circle-outline').exists()).toBe(false)
+    expect(
+      conflict.wrapper
+        .get('[data-test="note-save-conflict-open"]')
+        .find('.mdi-alert-circle-outline')
+        .exists(),
+    ).toBe(true)
+    conflict.wrapper.unmount()
+  })
+
+  it('窄屏 xs 下保存状态切换为短文案', async () => {
+    display.xs = true
+    const mobile = await mountView()
+    await mobile.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(mobile.wrapper, '窄屏离线正文')
+    mocks.update.mockRejectedValueOnce(apiError('断网'))
+    await mobile.wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    const status = mobile.wrapper.get('[data-test="note-save-status"]')
+    expect(status.attributes('data-state')).toBe('offline')
+    expect(status.text()).toContain('离线')
+    expect(status.text()).not.toContain('离线排队')
+    mobile.wrapper.unmount()
+  })
+
+  it('未打开笔记时保存基线为空，版本号缺失时手动保存直接返回', async () => {
+    const { wrapper } = await mountView()
+    const vm = wrapper.vm as unknown as {
+      savedContent: () => string
+      baseVersion: number | null
+    }
+    expect(vm.savedContent()).toBe('')
+
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    vm.baseVersion = null
+    await dirtyEditor(wrapper, '无版本正文')
+    await wrapper.get('[data-test="note-save"]').trigger('click')
+    await flushPromises()
+    expect(mocks.update).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
@@ -2557,5 +2751,707 @@ describe('NotesView', () => {
     expect(document.body.textContent).toContain('999')
     expect(document.body.querySelectorAll('.v-card.rounded-0').length).toBeGreaterThan(0)
     wrapper.unmount()
+  })
+
+  it('自动保存冲突自动打开对话框，稍后处理可重开，保留我的版本用最新版本覆盖', async () => {
+    const { wrapper, store } = await mountView()
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(wrapper, '冲突正文')
+    mocks.update.mockRejectedValueOnce(
+      new ApiError('conflict', 'apiErrors.conflict', '数据已发生变化，请刷新后重试。', 409, 4),
+    )
+    await wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+
+    expect(saveStatus(wrapper)).toContain('冲突')
+    expect(wrapper.get('[data-test="note-save-status"]').attributes('data-state')).toBe('conflict')
+    const dialog = wrapper.findComponent(NoteConflictDialog)
+    expect(dialog.props('modelValue')).toBe(true)
+
+    await clickDocument('note-conflict-dismiss')
+    await flushPromises()
+    expect(dialog.props('modelValue')).toBe(false)
+    expect(saveStatus(wrapper)).toContain('冲突')
+
+    await wrapper.get('[data-test="note-save-conflict-open"]').trigger('click')
+    await flushPromises()
+    expect(dialog.props('modelValue')).toBe(true)
+
+    const detail = {
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      content_md: '冲突正文',
+      version: 5,
+    }
+    mocks.update.mockResolvedValueOnce(detail)
+    await clickDocument('note-conflict-keep-mine')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenLastCalledWith(1, {
+      content_md: '冲突正文',
+      expected_version: 4,
+    })
+    expect(saveStatus(wrapper)).toContain('已保存')
+    expect(dialog.props('modelValue')).toBe(false)
+    expect(store.byId(1)?.version).toBe(5)
+    expect(localDraftRaw('note:1')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('保留我的版本失败、空结果与忙碌/空值保护均不影响冲突对话框状态', async () => {
+    const { wrapper, store } = await mountView()
+    const vm = wrapper.vm as unknown as {
+      baseVersion: number | null
+      leaveBusy: boolean
+      resolveConflictKeepMine: () => Promise<void>
+      resolveConflictLoadServer: () => Promise<void>
+      cancelLeave: () => void
+      discardLeave: () => Promise<void>
+    }
+    await vm.resolveConflictKeepMine()
+    await vm.resolveConflictLoadServer()
+
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    vm.baseVersion = null
+    await vm.resolveConflictKeepMine()
+
+    vm.baseVersion = 0
+    await dirtyEditor(wrapper, '冲突正文')
+    mocks.update.mockRejectedValueOnce(
+      new ApiError('conflict', 'apiErrors.conflict', '数据已发生变化，请刷新后重试。', 409, 4),
+    )
+    await wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+
+    mocks.update.mockRejectedValueOnce(apiError('服务异常'))
+    await clickDocument('note-conflict-keep-mine')
+    await flushPromises()
+    expect(document.querySelector('[data-test="note-conflict-error"]')?.textContent).toContain(
+      '服务异常',
+    )
+    expect(wrapper.findComponent(NoteConflictDialog).props('modelValue')).toBe(true)
+
+    const updateSpy = vi.spyOn(store, 'update').mockResolvedValueOnce(undefined)
+    await clickDocument('note-conflict-keep-mine')
+    await flushPromises()
+    expect(document.querySelector('[data-test="note-conflict-error"]')?.textContent).toContain(
+      '操作未生效，请重试。',
+    )
+    updateSpy.mockRestore()
+
+    const pending = deferred<NoteDetail>()
+    const busySpy = vi.spyOn(store, 'update').mockReturnValueOnce(pending.promise)
+    const first = vm.resolveConflictKeepMine()
+    await flushPromises()
+    await vm.resolveConflictKeepMine()
+    expect(busySpy).toHaveBeenCalledTimes(1)
+    pending.resolve({ ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)), version: 5 })
+    await first
+
+    vm.leaveBusy = true
+    vm.cancelLeave()
+    await vm.discardLeave()
+    vm.leaveBusy = false
+    vm.cancelLeave()
+    wrapper.unmount()
+  })
+
+  it('加载服务器版本支持成功回填、失败与空结果保护，并覆盖忙碌与空主键分支', async () => {
+    const { wrapper, store } = await mountView()
+    const vm = wrapper.vm as unknown as {
+      baseVersion: number | null
+      resolveConflictLoadServer: () => Promise<void>
+    }
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(wrapper, '冲突正文')
+    mocks.update.mockRejectedValueOnce(
+      new ApiError('conflict', 'apiErrors.conflict', '数据已发生变化，请刷新后重试。', 409, 4),
+    )
+    await wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+
+    const pending = deferred<NoteDetail>()
+    const fetchSpy = vi.spyOn(store, 'fetchDetail').mockReturnValueOnce(pending.promise)
+    const first = vm.resolveConflictLoadServer()
+    await flushPromises()
+    await vm.resolveConflictLoadServer()
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    pending.reject(apiError('详情失败'))
+    await first
+    expect(document.querySelector('[data-test="note-conflict-error"]')?.textContent).toContain(
+      '详情失败',
+    )
+
+    fetchSpy.mockResolvedValueOnce(undefined)
+    await clickDocument('note-conflict-load-server')
+    await flushPromises()
+    expect(wrapper.findComponent(NoteConflictDialog).props('modelValue')).toBe(true)
+
+    const serverDetail = {
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      content_md: '服务器正文',
+      version: 6,
+    }
+    fetchSpy.mockResolvedValueOnce(serverDetail)
+    await clickDocument('note-conflict-load-server')
+    await flushPromises()
+    expect(vm.baseVersion).toBe(6)
+    expect(wrapper.findComponent(NoteSourceEditor).props('content')).toBe('服务器正文')
+    expect(saveStatus(wrapper)).toContain('已保存')
+    expect(wrapper.findComponent(NoteConflictDialog).props('modelValue')).toBe(false)
+
+    store.activeNoteId = null
+    await vm.resolveConflictLoadServer()
+    wrapper.unmount()
+  })
+
+  it('刷新恢复既有笔记草稿：恢复/丢弃两条路径与同正文、过期草稿清理', async () => {
+    seedLocalDraft('note:1')
+    const restored = await mountView()
+    await restored.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    const banner = restored.wrapper.get('[data-test="note-draft-recovery-banner"]')
+    expect(banner.find('.note-draft-recovery-saved-at').text()).toContain('本地草稿保存于')
+    expect(banner.find('.note-draft-recovery-stale').exists()).toBe(false)
+    expect(banner.get('[data-test="note-draft-recovery-restore"]').text()).toContain('恢复正文')
+    await clickDocument('note-draft-recovery-restore')
+    await flushPromises()
+    expect(restored.wrapper.findComponent(NoteSourceEditor).props('content')).toBe('本地未同步正文')
+    expect(restored.wrapper.find('[data-test="note-draft-recovery-banner"]').exists()).toBe(false)
+    expect(saveStatus(restored.wrapper)).toContain('未保存')
+    restored.wrapper.unmount()
+    localStorage.clear()
+
+    seedLocalDraft('note:1')
+    const discarded = await mountView()
+    await discarded.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    expect(discarded.wrapper.find('[data-test="note-draft-recovery-close"]').exists()).toBe(false)
+    await clickDocument('note-draft-recovery-discard')
+    await flushPromises()
+    expect(discarded.wrapper.find('[data-test="note-draft-recovery-banner"]').exists()).toBe(false)
+    expect(localDraftRaw('note:1')).toBeNull()
+    expect(discarded.wrapper.findComponent(NoteSourceEditor).props('content')).toBe(
+      at(copyMarkdownNoteFixtures(), 0).content_md,
+    )
+    discarded.wrapper.unmount()
+    localStorage.clear()
+
+    const note = at(copyMarkdownNoteFixtures(), 0)
+    seedLocalDraft('note:1', {
+      title: note.title,
+      content_md: note.content_md,
+      folder_id: note.folder_id,
+    })
+    const same = await mountView()
+    await same.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    expect(same.wrapper.find('[data-test="note-draft-recovery-banner"]').exists()).toBe(false)
+    expect(localDraftRaw('note:1')).toBeNull()
+    same.wrapper.unmount()
+    localStorage.clear()
+
+    seedLocalDraft('note:1', { baseVersion: 5 })
+    const stale = await mountView()
+    await stale.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    expect(stale.wrapper.find('[data-test="note-draft-recovery-banner"]').exists()).toBe(false)
+    expect(localDraftRaw('note:1')).toBeNull()
+    stale.wrapper.unmount()
+    localStorage.clear()
+  })
+
+  it('新建草稿与冲突草稿可恢复，空恢复/丢弃调用安全返回', async () => {
+    const empty = await mountView()
+    const emptyVm = empty.wrapper.vm as unknown as {
+      restoreRecoveryDraft: () => void
+      dismissRecoveryDraft: () => Promise<void>
+    }
+    emptyVm.restoreRecoveryDraft()
+    await emptyVm.dismissRecoveryDraft()
+    empty.wrapper.unmount()
+
+    seedLocalDraft('draft:new', {
+      noteId: null,
+      title: '新建草稿',
+      content_md: '# 草稿正文',
+      folder_id: 1,
+      baseVersion: null,
+    })
+    const fresh = await mountView()
+    await flushPromises()
+    expect(fresh.wrapper.find('[data-test="note-draft-recovery-banner"]').exists()).toBe(true)
+    await clickDocument('note-draft-recovery-restore')
+    await flushPromises()
+    expect(fresh.wrapper.findComponent(NoteSourceEditor).props('content')).toBe('# 草稿正文')
+    const freshVm = fresh.wrapper.vm as unknown as { isCreating: boolean; draftTitle: string }
+    expect(freshVm.isCreating).toBe(true)
+    expect(freshVm.draftTitle).toBe('新建草稿')
+    expect(saveStatus(fresh.wrapper)).toContain('未保存')
+    fresh.wrapper.unmount()
+    localStorage.clear()
+
+    seedLocalDraft('note:1', { baseVersion: -1 })
+    const conflict = await mountView()
+    await conflict.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    const staleBanner = conflict.wrapper.get('[data-test="note-draft-recovery-banner"]')
+    expect(staleBanner.find('.note-draft-recovery-saved-at').exists()).toBe(true)
+    expect(staleBanner.find('.note-draft-recovery-stale').text()).toContain('草稿基于旧版本')
+    expect(staleBanner.get('[data-test="note-draft-recovery-restore"]').text()).toContain(
+      '恢复并查看冲突',
+    )
+    await clickDocument('note-draft-recovery-restore')
+    await flushPromises()
+    expect(saveStatus(conflict.wrapper)).toContain('冲突')
+    expect(conflict.wrapper.findComponent(NoteConflictDialog).props('modelValue')).toBe(true)
+    expect(conflict.wrapper.findComponent(NoteSourceEditor).props('content')).toBe('本地未同步正文')
+    conflict.wrapper.unmount()
+    localStorage.clear()
+  })
+
+  it('自动保存成功后按草稿正文是否一致决定是否卸载恢复横幅', async () => {
+    const note = at(copyMarkdownNoteFixtures(), 0)
+    seedLocalDraft('note:1', {
+      title: note.title,
+      content_md: '本地未同步正文',
+      folder_id: note.folder_id,
+      baseVersion: 0,
+    })
+    const matched = await mountView()
+    await matched.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    expect(matched.wrapper.find('[data-test="note-draft-recovery-banner"]').exists()).toBe(true)
+    await dirtyEditor(matched.wrapper, '本地未同步正文')
+    mocks.update.mockResolvedValueOnce({
+      ...toNoteDetail(note),
+      content_md: '本地未同步正文',
+      version: 1,
+    })
+    await matched.wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    expect(matched.wrapper.find('[data-test="note-draft-recovery-banner"]').exists()).toBe(false)
+    matched.wrapper.unmount()
+    localStorage.clear()
+
+    seedLocalDraft('note:1', {
+      title: note.title,
+      content_md: '本地未同步正文',
+      folder_id: note.folder_id,
+      baseVersion: 0,
+    })
+    const differs = await mountView()
+    await differs.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(differs.wrapper, '另一段正文')
+    mocks.update.mockResolvedValueOnce({
+      ...toNoteDetail(note),
+      content_md: '另一段正文',
+      version: 1,
+    })
+    await differs.wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    expect(differs.wrapper.find('[data-test="note-draft-recovery-banner"]').exists()).toBe(true)
+    differs.wrapper.unmount()
+    localStorage.clear()
+  })
+
+  it('路由离开确认支持干净放行、取消、放弃修改与保存成功', async () => {
+    const cleanRoute = await mountRoutedView('/notes')
+    await cleanRoute.router.push('/other')
+    await flushPromises()
+    expect(cleanRoute.router.currentRoute.value.path).toBe('/other')
+    cleanRoute.wrapper.unmount()
+
+    const cleanNote = await mountRoutedView('/notes')
+    await cleanNote.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await cleanNote.router.push('/other')
+    await flushPromises()
+    expect(cleanNote.router.currentRoute.value.path).toBe('/other')
+    cleanNote.wrapper.unmount()
+
+    const cancel = await mountRoutedView('/notes')
+    await cancel.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(cancel.view, '离开正文')
+    mocks.update.mockRejectedValueOnce(apiError('保存失败'))
+    const cancelNav = cancel.router.push('/other')
+    await flushPromises()
+    expect(cancel.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(true)
+    await clickDocument('note-leave-cancel')
+    await cancelNav
+    await flushPromises()
+    expect(cancel.router.currentRoute.value.path).toBe('/notes')
+    expect(cancel.view.findComponent(NoteSourceEditor).props('content')).toBe('离开正文')
+    cancel.wrapper.unmount()
+
+    const discard = await mountRoutedView('/notes')
+    await discard.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(discard.view, '放弃正文')
+    await flushPromises()
+    expect(localDraftRaw('note:1')).not.toBeNull()
+    mocks.update.mockRejectedValueOnce(apiError('保存失败'))
+    const discardNav = discard.router.push('/other')
+    await flushPromises()
+    await clickDocument('note-leave-discard')
+    await discardNav
+    await flushPromises()
+    expect(discard.router.currentRoute.value.path).toBe('/other')
+    expect(localDraftRaw('note:1')).toBeNull()
+    discard.wrapper.unmount()
+
+    const save = await mountRoutedView('/notes')
+    await save.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(save.view, '保存离开')
+    mocks.update.mockRejectedValueOnce(apiError('保存失败'))
+    const saveNav = save.router.push('/other')
+    await flushPromises()
+    expect(save.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(true)
+    const savedDetail = {
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      content_md: '保存离开',
+      version: 1,
+    }
+    mocks.update.mockResolvedValueOnce(savedDetail)
+    await clickDocument('note-leave-save')
+    await saveNav
+    await flushPromises()
+    expect(save.router.currentRoute.value.path).toBe('/other')
+    expect(mocks.update).toHaveBeenLastCalledWith(1, {
+      title: '项目决策记录',
+      content_md: '保存离开',
+      folder_id: 2,
+      expected_version: 0,
+    })
+    expect(localDraftRaw('note:1')).toBeNull()
+    save.wrapper.unmount()
+  })
+
+  it('路由离开保存失败保留弹窗并显示错误，冲突转入冲突对话框', async () => {
+    const failed = await mountRoutedView('/notes')
+    await failed.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(failed.view, '失败离开')
+    mocks.update.mockRejectedValueOnce(apiError('保存失败'))
+    const failedNav = failed.router.push('/other')
+    await flushPromises()
+    expect(failed.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(true)
+    mocks.update.mockRejectedValueOnce(apiError('再次保存失败'))
+    await clickDocument('note-leave-save')
+    await flushPromises()
+    expect(failed.router.currentRoute.value.path).toBe('/notes')
+    const leaveDialog = failed.view.findComponent(NoteLeaveDialog)
+    expect(leaveDialog.props('modelValue')).toBe(true)
+    expect(leaveDialog.props('errorMessage')).toContain('保存失败')
+    await clickDocument('note-leave-cancel')
+    await failedNav
+    await flushPromises()
+    expect(failed.router.currentRoute.value.path).toBe('/notes')
+    failed.wrapper.unmount()
+    localStorage.clear()
+
+    const conflict = await mountRoutedView('/notes')
+    await conflict.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(conflict.view, '冲突离开')
+    mocks.update.mockRejectedValueOnce(apiError('保存失败'))
+    const conflictNav = conflict.router.push('/other')
+    await flushPromises()
+    expect(conflict.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(true)
+    mocks.update.mockRejectedValueOnce(
+      new ApiError('conflict', 'apiErrors.conflict', '数据已发生变化，请刷新后重试。', 409, 4),
+    )
+    await clickDocument('note-leave-save')
+    await conflictNav
+    await flushPromises()
+    expect(conflict.router.currentRoute.value.path).toBe('/notes')
+    expect(conflict.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(false)
+    expect(conflict.view.findComponent(NoteConflictDialog).props('modelValue')).toBe(true)
+    expect(saveStatus(conflict.view)).toContain('冲突')
+    conflict.wrapper.unmount()
+    localStorage.clear()
+  })
+
+  it('路由离开前等待在途保存：成功直接放行，失败与 409 分别转入离开框与冲突框', async () => {
+    const saving = await mountRoutedView('/notes')
+    await saving.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(saving.view, '在途保存')
+    const savingRequest = deferred<NoteDetail>()
+    mocks.update.mockReturnValueOnce(savingRequest.promise)
+    await saving.view.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    const savingNav = saving.router.push('/other')
+    await flushPromises()
+    expect(saving.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(false)
+    savingRequest.resolve({
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
+      content_md: '在途保存',
+      version: 1,
+    })
+    await savingNav
+    await flushPromises()
+    expect(saving.router.currentRoute.value.path).toBe('/other')
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    saving.wrapper.unmount()
+    localStorage.clear()
+    mocks.update.mockClear()
+
+    const failing = await mountRoutedView('/notes')
+    await failing.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(failing.view, '在途失败')
+    const failingRequest = deferred<NoteDetail>()
+    mocks.update.mockReturnValueOnce(failingRequest.promise)
+    await failing.view.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    const failingNav = failing.router.push('/other')
+    await flushPromises()
+    failingRequest.reject(apiError('断网'))
+    await flushPromises()
+    expect(failing.router.currentRoute.value.path).toBe('/notes')
+    expect(failing.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(true)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    await clickDocument('note-leave-cancel')
+    await failingNav
+    await flushPromises()
+    expect(failing.router.currentRoute.value.path).toBe('/notes')
+    failing.wrapper.unmount()
+    localStorage.clear()
+    mocks.update.mockClear()
+
+    const conflict = await mountRoutedView('/notes')
+    await conflict.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(conflict.view, '在途冲突')
+    const conflictRequest = deferred<NoteDetail>()
+    mocks.update.mockReturnValueOnce(conflictRequest.promise)
+    await conflict.view.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    const conflictNav = conflict.router.push('/other')
+    await flushPromises()
+    conflictRequest.reject(
+      new ApiError('conflict', 'apiErrors.conflict', '数据已发生变化，请刷新后重试。', 409, 4),
+    )
+    await flushPromises()
+    await conflictNav
+    await flushPromises()
+    expect(conflict.router.currentRoute.value.path).toBe('/notes')
+    expect(conflict.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(false)
+    expect(conflict.view.findComponent(NoteConflictDialog).props('modelValue')).toBe(true)
+    expect(saveStatus(conflict.view)).toContain('冲突')
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    conflict.wrapper.unmount()
+    localStorage.clear()
+  })
+
+  it('离开弹窗打开时再次导航被拒绝，冲突态离站直接弹离开框且不重复请求', async () => {
+    const pendingDialog = await mountRoutedView('/notes')
+    await pendingDialog.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(pendingDialog.view, '重复导航')
+    mocks.update.mockRejectedValueOnce(apiError('保存失败'))
+    const firstNav = pendingDialog.router.push('/other')
+    await flushPromises()
+    expect(pendingDialog.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(true)
+    const secondNav = pendingDialog.router.push('/other?again=1')
+    await flushPromises()
+    expect(await secondNav).toBeInstanceOf(Error)
+    expect(pendingDialog.router.currentRoute.value.path).toBe('/notes')
+    expect(pendingDialog.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(true)
+    await clickDocument('note-leave-cancel')
+    expect(await firstNav).toBeInstanceOf(Error)
+    await flushPromises()
+    expect(pendingDialog.router.currentRoute.value.path).toBe('/notes')
+    pendingDialog.wrapper.unmount()
+    localStorage.clear()
+    mocks.update.mockClear()
+
+    const conflicted = await mountRoutedView('/notes')
+    await conflicted.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(conflicted.view, '冲突离站')
+    mocks.update.mockRejectedValueOnce(
+      new ApiError('conflict', 'apiErrors.conflict', '数据已发生变化，请刷新后重试。', 409, 4),
+    )
+    await conflicted.view.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    expect(saveStatus(conflicted.view)).toContain('冲突')
+    await clickDocument('note-conflict-dismiss')
+    await flushPromises()
+    const conflictedNav = conflicted.router.push('/other')
+    await flushPromises()
+    expect(conflicted.router.currentRoute.value.path).toBe('/notes')
+    expect(conflicted.view.findComponent(NoteLeaveDialog).props('modelValue')).toBe(true)
+    expect(conflicted.view.findComponent(NoteConflictDialog).props('modelValue')).toBe(false)
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    await clickDocument('note-leave-cancel')
+    await conflictedNav
+    await flushPromises()
+    expect(conflicted.router.currentRoute.value.path).toBe('/notes')
+    conflicted.wrapper.unmount()
+    localStorage.clear()
+  })
+
+  it('离开保存覆盖空标题、空主键、版本缺失、空结果、失败、忙碌与新建草稿分支', async () => {
+    const direct = await mountRoutedView('/notes')
+    const directVm = direct.view.vm as unknown as {
+      baseVersion: number | null
+      saveDraftForLeave: () => Promise<'saved' | 'conflict' | 'failed'>
+      saveAndLeave: () => Promise<void>
+    }
+    await direct.view.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    direct.view.findComponent(NotesBrowser).vm.$emit('update:draft-title', '   ')
+    await flushPromises()
+    await expect(directVm.saveDraftForLeave()).resolves.toBe('failed')
+
+    direct.view.findComponent(NotesBrowser).vm.$emit('update:draft-title', '项目决策记录')
+    await flushPromises()
+    direct.store.activeNoteId = null
+    await expect(directVm.saveDraftForLeave()).resolves.toBe('failed')
+    direct.store.activeNoteId = 1
+    directVm.baseVersion = null
+    await expect(directVm.saveDraftForLeave()).resolves.toBe('failed')
+    directVm.baseVersion = 0
+
+    const undefinedUpdate = vi.spyOn(direct.store, 'update').mockResolvedValueOnce(undefined)
+    await expect(directVm.saveDraftForLeave()).resolves.toBe('failed')
+    undefinedUpdate.mockRestore()
+    mocks.update.mockRejectedValueOnce(apiError('保存失败'))
+    await expect(directVm.saveDraftForLeave()).resolves.toBe('failed')
+
+    const pending = deferred<NoteDetail>()
+    mocks.update.mockClear()
+    mocks.update.mockReturnValueOnce(pending.promise)
+    const first = directVm.saveAndLeave()
+    const second = directVm.saveAndLeave()
+    await flushPromises()
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    pending.resolve({ ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)), version: 1 })
+    await Promise.all([first, second])
+    direct.wrapper.unmount()
+    localStorage.clear()
+
+    const creating = await mountView()
+    await creating.wrapper.get('[data-test="note-create-browser"]').trigger('click')
+    await flushPromises()
+    const creatingVm = creating.wrapper.vm as unknown as {
+      discardLeave: () => Promise<void>
+      saveDraftForLeave: () => Promise<'saved' | 'conflict' | 'failed'>
+    }
+    await expect(creatingVm.saveDraftForLeave()).resolves.toBe('failed')
+    await creatingVm.discardLeave()
+    creating.wrapper.findComponent(NotesBrowser).vm.$emit('update:draft-title', '新草稿')
+    await flushPromises()
+    mocks.create.mockResolvedValueOnce({
+      ...at(copyMarkdownNoteFixtures(), 0),
+      id: 4,
+      title: '新草稿',
+      content_md: '',
+      content_text: '',
+    })
+    await expect(creatingVm.saveDraftForLeave()).resolves.toBe('saved')
+    creating.wrapper.unmount()
+  })
+
+  it('beforeunload、pagehide 与 visibilitychange 按草稿与保存状态落盘并拦截离开', async () => {
+    const { wrapper } = await mountView()
+    const vm = wrapper.vm as unknown as { baseVersion: number | null }
+    const initialBefore = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(initialBefore)
+    expect(initialBefore.defaultPrevented).toBe(false)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(mocks.updateKeepalive).not.toHaveBeenCalled()
+
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    const cleanBefore = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(cleanBefore)
+    expect(cleanBefore.defaultPrevented).toBe(false)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(mocks.updateKeepalive).not.toHaveBeenCalled()
+
+    await dirtyEditor(wrapper, '页面隐藏正文')
+    await flushPromises()
+    expect(localDraftRaw('note:1')).not.toBeNull()
+    const dirtyBefore = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(dirtyBefore)
+    expect(dirtyBefore.defaultPrevented).toBe(true)
+    window.dispatchEvent(new Event('pagehide'))
+    expect(mocks.updateKeepalive).toHaveBeenCalledWith(1, {
+      content_md: '页面隐藏正文',
+      expected_version: 0,
+    })
+
+    mocks.updateKeepalive.mockClear()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    visibility.mockReturnValue('visible')
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(mocks.updateKeepalive).not.toHaveBeenCalled()
+    visibility.mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(mocks.updateKeepalive).toHaveBeenCalledTimes(1)
+
+    mocks.updateKeepalive.mockClear()
+    vm.baseVersion = null
+    window.dispatchEvent(new Event('pagehide'))
+    expect(mocks.updateKeepalive).not.toHaveBeenCalled()
+    vm.baseVersion = 0
+
+    mocks.update.mockReturnValueOnce(deferred<NoteDetail>().promise)
+    await wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    expect(wrapper.get('[data-test="note-save-status"]').attributes('data-state')).toBe('saving')
+    const autosaveSaving = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(autosaveSaving)
+    expect(autosaveSaving.defaultPrevented).toBe(false)
+    wrapper.unmount()
+    localStorage.clear()
+
+    const conflict = await mountView()
+    await conflict.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(conflict.wrapper, '冲突页面隐藏')
+    mocks.update.mockRejectedValueOnce(
+      new ApiError('conflict', 'apiErrors.conflict', '数据已发生变化，请刷新后重试。', 409, 4),
+    )
+    await conflict.wrapper.get('.notes-editor-body').trigger('focusout')
+    await flushPromises()
+    mocks.updateKeepalive.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(mocks.updateKeepalive).not.toHaveBeenCalled()
+    conflict.wrapper.unmount()
+    localStorage.clear()
+
+    const creating = await mountView()
+    await creating.wrapper.get('[data-test="note-create-browser"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(creating.wrapper, '新建页面隐藏')
+    mocks.updateKeepalive.mockClear()
+    window.dispatchEvent(new Event('pagehide'))
+    expect(mocks.updateKeepalive).not.toHaveBeenCalled()
+    expect(localDraftRaw('draft:new')).not.toBeNull()
+    creating.wrapper.unmount()
+    localStorage.clear()
+
+    const manual = await mountView()
+    await manual.wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await dirtyEditor(manual.wrapper, '手动保存中')
+    const manualPending = deferred<NoteDetail>()
+    mocks.update.mockReturnValueOnce(manualPending.promise)
+    await manual.wrapper.get('[data-test="note-save"]').trigger('click')
+    const manualSaving = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(manualSaving)
+    expect(manualSaving.defaultPrevented).toBe(false)
+    manualPending.resolve({ ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)), version: 1 })
+    await flushPromises()
+    manual.wrapper.unmount()
   })
 })
