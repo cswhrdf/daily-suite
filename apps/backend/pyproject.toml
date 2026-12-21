@@ -30,7 +30,7 @@ dependencies = [
     "pyjwt~=2.15.1",
     # 重复待办的 RRULE 解析：把规则文本展开成下一次实例的起始时刻。
     "python-dateutil~=2.9.0",
-    "redis~=8.2.0",
+    "redis~=8.2.1",
     "structlog~=26.1.0",
     "uvicorn[standard]~=0.57.0",
 ]
@@ -44,13 +44,13 @@ dev = [
     "djangorestframework-stubs==3.18.2",
     "factory-boy~=3.3.3",
     "freezegun~=1.5.5",
-    "mypy~=2.4.1",
+    "mypy~=2.5.0",
     "pip-audit~=2.10.1",
     "pytest~=9.2.0",
     "pytest-cov~=7.1.0",
     "pytest-django~=4.14.0",
     "respx~=0.23.1",
-    "ruff~=0.17.7",
+    "ruff~=0.17.8",
 ]
 
 # 安全静态扫描工具组：仅 CI 使用，本地默认不装。
