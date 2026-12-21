@@ -24,7 +24,7 @@ EXPECTED_PLUGINS = {
     "html_style": (
         "HTML 样式增强",
         False,
-        "允许在笔记中使用受控 class 的结构化 HTML 样式。",
+        "允许在笔记中使用受控 class 的结构化 HTML 与受限 CSS 样式。",
     ),
     "math_katex": (
         "数学公式渲染",

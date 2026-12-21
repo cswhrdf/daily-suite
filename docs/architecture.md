@@ -74,6 +74,13 @@ daily-suite/
   - 共享接口复用全局 `IsAuthenticated`，匿名/未登录返回 401；不引入匿名分享入口。
 - **当前用户信息**：`GET /api/auth/me/` 返回 `{id, username}`；前端 `auth.me`/`fetchMe` 在登录或 Cookie 恢复会话后拉取，失败静默降级为 `null`，不阻断登录与刷新。
 
+### 笔记 HTML 样式插件与渲染安全
+
+- **能力边界**：`html_style` 插件默认关闭，开启后在受控 class 结构化 HTML（`div`/`span`/`section` + 白名单 class）之外，支持笔记内 `<style>` 受限 CSS。
+- **CSS 黑名单净化**：`apps/web/src/components/notes/extensions/noteCss.ts` 基于 `css-tree` 解析并剔除会发起资源请求的 `url()`/`image-set()`/`@import`/`@font-face`、会浮出文档流的 `position: fixed`/`absolute`、自定义属性与 `behavior` 类旧式主动内容；无法解析或含 `Raw` 片段的 CSS 按失效关闭整段丢弃。
+- **作用域隔离**：预览正文由 `NotePreview.vue` 渲染进 host 的 Shadow DOM；每篇笔记（顶层与每条 L2 嵌入）分配独立 `data-note-scope`，净化 CSS 以 `@scope (...) to ([data-note-scope])` 包裹，互不串扰。样式隔离只解决选择器作用域，`url()` 网络请求与 `position: fixed` 仍靠黑名单拦截。
+- **安全边界与后端分工**：后端 `notes/services/markdown.py` 的 `nh3` 清洗仅用于生成搜索索引 `content_text`，`content_md` 原样落库返回；正文渲染安全完全由前端渲染层（DOMPurify + CSS 黑名单 + Shadow DOM）负责。
+
 ### 笔记互链语法（L1–L4）
 
 - **统一解析约定**：`!` 在 `[[` 外表示嵌入；`|` 取最末一个分别名；`#` 取首个分锚点（锚点文本可按标题精确匹配，跳转后滚动到首个匹配，不区分 h1–h6；同名小节可用末尾 `#N` 取第 N 个，如 `[[标题#小节#2]]`，完整文本优先、未命中再按序号回退）；`^` 在锚点之前按末尾未转义的 `^` + 受限块 ID（`[A-Za-z0-9_-]+`）拆分块引用，`\^` 在标题中还原为字面量；`@` 仅允许出现在开头定位作者，按首个 `/` 拆分 `username` 与标题；路径形式的 `/` 保留在标题中，解析层优先按完整标题命中，未命中才逐层拆成文件夹路径 + 标题尝试，保证既有含 `/` 标题语义不被破坏。

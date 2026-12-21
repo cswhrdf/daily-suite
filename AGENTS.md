@@ -40,6 +40,7 @@
 - **跨域**：生产 nginx 同源（`/` 出 dist、`/api/` 反代 backend），不引入 `django-cors-headers`；开发用 Vite proxy。
 - **数据库**：开发与生产统一 PostgreSQL（`postgres:19-alpine` + `pg_trgm`），SQLite 仅临时脚本。
 - **富文本图片**：本地 `MEDIA_ROOT` 卷 + nginx `X-Accel-Redirect`（`/protected-media/` 内联 alias）。
+- **笔记 HTML 样式插件**：`html_style` 默认关闭，开启后允许受控 class 结构化 HTML（`div/span/section` + 白名单 class）与受限 `<style>` CSS；CSS 经 `css-tree` 黑名单净化（禁 `url()`/`@import`/`@font-face`、`position: fixed/absolute`、自定义属性与 `behavior`），再用 `@scope` 限定到单篇笔记独立作用域；预览正文渲染在 `NotePreview.vue` 的 Shadow DOM 内，正文安全由前端渲染层负责（后端 `content_md` 原样落库，`nh3` 只清洗搜索索引）。
 - **笔记公开分享**：笔记/文件夹 `is_public` 仅 owner 可 PATCH；文件夹公开递归生效，可见性读取时实时判定、不落快照。共享范围仅同一实例内已登录用户，匿名不可见；公开笔记只读且可复制为我的笔记，不暴露作者 `folder_id`/`position`。共享列表包含自己公开的笔记（用于展示「我的」标记），共享索引排除自己的笔记；owner 仍可读取共享详情。公开文件夹下笔记的抬头按有效可见性显示为「已公开（继承）」且禁用单独切换，不提供笔记级私有覆盖，需取消应修改文件夹公开状态或移出该文件夹。
 - **共享接口**：`GET /api/notes/shared/`（分页，`search`/`author`/`title` 筛选，含自己公开的笔记）、`GET /api/notes/shared/<id>/`（含 `content_md` 与作者 `resolved_plugins`）、`POST /api/notes/shared/<id>/copy/`（原样复制 `content_md` 并重算 `content_text`/`position`）、`GET /api/notes/shared/index/`（仅 `{id, username, title}` 精简数组，排除自己与私有、不含正文）、`GET /api/notes/shared/folders/`（`{id, title, username, folder_path}` 路径索引，根目录 `[]`、无公开文件夹链 `null`，排除自己）。全部复用全局 `IsAuthenticated`，匿名 401。
 - **当前用户信息**：`GET /api/auth/me/` 返回 `{id, username}`；前端在 `stores/auth.ts` 的 `me` 缓存，登录/刷新会话后 `fetchMe()` 拉取，失败静默降级不阻断登录。

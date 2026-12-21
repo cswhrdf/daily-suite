@@ -1,0 +1,467 @@
+/*
+ * 笔记预览正文样式：由 NotePreview.vue 以 ?inline 方式注入 Shadow DOM 的 shadow root。
+ * 选择器直接作用于影子树内部，不需要 .note-preview :deep() 包装；主题变量等
+ * CSS 自定义属性会从宿主元素继承穿透进影子树。
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.note-preview-content > :first-child {
+  margin-top: 0;
+}
+
+h1,
+h2,
+h3 {
+  margin-block: 1.5em 0.5em;
+  line-height: 1.35;
+}
+
+p {
+  margin-block: 0.75em;
+}
+
+ul,
+ol {
+  padding-inline-start: var(--v-style-spacing-6);
+}
+
+blockquote {
+  padding-left: var(--v-style-spacing-4);
+  border-left: 3px solid rgb(var(--v-theme-primary));
+}
+
+pre {
+  padding: var(--v-style-spacing-3);
+  overflow-x: auto;
+  color: rgb(var(--v-theme-on-surface));
+  background: rgb(var(--v-theme-on-surface), 0.06);
+  border-radius: var(--v-style-radius-md);
+}
+
+img,
+svg {
+  max-width: 100%;
+}
+
+.note-mermaid-preview {
+  margin-block: var(--v-style-spacing-3);
+  overflow-x: auto;
+}
+
+a.note-wikilink {
+  color: rgb(var(--v-theme-primary));
+  text-decoration: none;
+  border-bottom: 1px dashed currentcolor;
+  cursor: pointer;
+}
+
+.note-wikilink-ambiguous {
+  color: rgb(var(--v-theme-warning));
+}
+
+span.note-wikilink-broken {
+  color: rgb(var(--v-theme-error));
+  border-bottom: 1px dashed currentcolor;
+}
+
+a.note-wikilink.note-wikilink-remote {
+  color: rgb(var(--v-theme-secondary));
+}
+
+a.note-wikilink.note-wikilink-remote.note-wikilink-ambiguous {
+  color: rgb(var(--v-theme-warning));
+}
+
+span.note-wikilink.note-wikilink-remote.note-wikilink-broken {
+  color: rgb(var(--v-theme-error));
+  border-bottom: 1px dashed currentcolor;
+}
+
+.note-block-marker {
+  display: none;
+}
+
+a.note-wikilink:focus-visible {
+  border-radius: var(--v-style-radius-sm);
+  outline: 2px solid rgb(var(--v-theme-secondary));
+  outline-offset: 2px;
+}
+
+.note-wikilink-block-marker {
+  margin-inline-start: 2px;
+  font-size: 0.72em;
+  opacity: 0.75;
+  vertical-align: super;
+}
+
+.note-wikilink-block-ambiguous {
+  color: rgb(var(--v-theme-warning));
+  border-bottom: 1px dashed currentcolor;
+}
+
+.note-block-highlight {
+  background: rgb(var(--v-theme-primary), 0.06);
+  border-radius: var(--v-style-radius-md);
+  box-shadow: inset 2px 0 0 0 rgb(var(--v-theme-secondary));
+  scroll-margin-block: var(--v-style-spacing-6);
+  animation: note-block-highlight-fade 2400ms ease-out both;
+}
+
+@keyframes note-block-highlight-fade {
+  0% {
+    background-color: rgb(var(--v-theme-primary), 0);
+  }
+
+  8.33% {
+    background-color: rgb(var(--v-theme-primary), 0.2);
+  }
+
+  75% {
+    background-color: rgb(var(--v-theme-primary), 0.2);
+  }
+
+  100% {
+    background-color: rgb(var(--v-theme-primary), 0.06);
+  }
+}
+
+.note-block-highlight:focus {
+  outline: none;
+}
+
+figure.note-embed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v-style-spacing-2);
+  min-width: 0;
+  margin: var(--v-style-spacing-4) 0;
+  padding: var(--v-style-spacing-3) var(--v-style-spacing-4);
+  overflow: hidden;
+  background: rgb(var(--v-theme-surface));
+  border: var(--v-style-border-subtle);
+  border-left: 3px solid rgb(var(--v-theme-primary), 0.35);
+  border-radius: var(--v-style-radius-lg);
+}
+
+figure.note-embed[data-embed-depth='2'] {
+  padding: var(--v-style-spacing-3);
+  background: rgb(var(--v-theme-surface-variant));
+  border: var(--v-style-border-divider);
+  border-radius: var(--v-style-radius-md);
+}
+
+figure.note-embed[data-embed-depth='3'] {
+  padding: var(--v-style-spacing-2) var(--v-style-spacing-3);
+  background: transparent;
+  border: var(--v-style-border-dashed);
+  border-radius: var(--v-style-radius-md);
+}
+
+figure.note-embed[data-embed-state='broken'],
+figure.note-embed[data-embed-state='error'],
+figure.note-embed[data-embed-state='cycle'],
+figure.note-embed[data-embed-state='too-deep'] {
+  padding: 10px 12px;
+  background: transparent;
+  border: var(--v-style-border-dashed);
+  border-radius: var(--v-style-radius-lg);
+}
+
+figure.note-embed figure.note-embed[data-embed-state='broken'],
+figure.note-embed figure.note-embed[data-embed-state='error'],
+figure.note-embed figure.note-embed[data-embed-state='cycle'],
+figure.note-embed figure.note-embed[data-embed-state='too-deep'] {
+  border-radius: var(--v-style-radius-md);
+}
+
+.note-embed-header {
+  display: flex;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.note-embed-badge {
+  flex: none;
+  padding: 2px 6px;
+  font-size: 11px;
+  line-height: 1;
+  color: rgb(var(--v-theme-on-surface-variant));
+  background: rgb(var(--v-theme-surface-variant));
+  border-radius: var(--v-style-radius-sm);
+}
+
+figure.note-embed[data-embed-depth='2'] .note-embed-badge,
+figure.note-embed[data-embed-depth='3'] .note-embed-badge {
+  background: transparent;
+  border: var(--v-style-border-subtle);
+}
+
+.note-embed-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  color: rgb(var(--v-theme-primary));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+figure.note-embed[data-embed-depth='2'] .note-embed-title,
+figure.note-embed[data-embed-depth='3'] .note-embed-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+a.note-embed-title {
+  text-decoration: none;
+  border-bottom: none;
+  cursor: pointer;
+}
+
+.note-embed-title-broken {
+  color: rgb(var(--v-theme-error));
+  border-bottom: 1px dashed currentcolor;
+}
+
+.note-embed-origin {
+  flex: none;
+  font-size: 12px;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
+.note-embed-body {
+  position: relative;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+}
+
+figure.note-embed[data-embed-depth='2'] > .note-embed-body {
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+figure.note-embed[data-embed-depth='3'] > .note-embed-body {
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.note-embed-body > :first-child {
+  margin-top: 0;
+}
+
+.note-embed-body > :last-child {
+  margin-bottom: 0;
+}
+
+.note-embed-body h1,
+.note-embed-body h2,
+.note-embed-body h3,
+.note-embed-body h4,
+.note-embed-body h5,
+.note-embed-body h6 {
+  margin-block: 0.75em 0.4em;
+  font-size: 1.15em;
+  line-height: 1.35;
+}
+
+.note-embed-body p {
+  margin-block: 0.5em;
+}
+
+.note-embed-body ul,
+.note-embed-body ol {
+  padding-inline-start: var(--v-style-spacing-5);
+}
+
+.note-embed-body pre,
+.note-embed-body table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+figure.note-embed[data-embed-collapsible='true'][data-embed-expanded='false'] .note-embed-body {
+  max-height: 360px;
+  overflow: hidden;
+}
+
+/* depth 2/3 仅按 max-height 截断，不提供展开按钮与渐变遮罩。 */
+figure.note-embed[data-embed-depth='2'][data-embed-state='ready'] .note-embed-body {
+  max-height: 240px;
+  overflow: hidden;
+}
+
+figure.note-embed[data-embed-depth='3'][data-embed-state='ready'] .note-embed-body {
+  max-height: 200px;
+  overflow: hidden;
+}
+
+figure.note-embed[data-embed-collapsible='true'][data-embed-expanded='false']
+  .note-embed-body::after {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 56px;
+  pointer-events: none;
+  content: '';
+  background: linear-gradient(to bottom, transparent, rgb(var(--v-theme-surface)));
+}
+
+.note-embed-toggle {
+  align-self: center;
+  min-height: 40px;
+  padding-inline: var(--v-style-spacing-3);
+  font-size: 13px;
+  color: rgb(var(--v-theme-primary));
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--v-style-radius-sm);
+}
+
+.note-embed-toggle:hover {
+  background: rgb(var(--v-theme-primary), 0.08);
+}
+
+.note-embed-action {
+  flex: none;
+  padding: 0;
+  font-size: 13px;
+  color: rgb(var(--v-theme-primary));
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--v-style-radius-sm);
+}
+
+.note-embed-toggle:focus-visible,
+.note-embed-action:focus-visible {
+  border-radius: var(--v-style-radius-sm);
+  outline: 2px solid rgb(var(--v-theme-secondary));
+  outline-offset: 2px;
+}
+
+.note-embed-fallback {
+  display: flex;
+  gap: var(--v-style-spacing-2);
+  align-items: center;
+  font-size: 0.875rem;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
+.note-embed-icon {
+  flex: none;
+  font-size: 16px;
+}
+
+.note-embed-fallback-text {
+  flex: 1;
+  min-width: 0;
+}
+
+figure.note-embed[data-embed-state='broken'] .note-embed-icon,
+figure.note-embed[data-embed-state='error'] .note-embed-icon {
+  color: rgb(var(--v-theme-error));
+}
+
+figure.note-embed[data-embed-state='cycle'] .note-embed-icon,
+figure.note-embed[data-embed-state='too-deep'] .note-embed-icon {
+  color: rgb(var(--v-theme-warning));
+}
+
+.note-embed-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--v-style-spacing-2);
+  min-height: 88px;
+}
+
+.note-embed-skeleton-line {
+  height: 12px;
+  background: rgb(var(--v-theme-on-surface), 0.08);
+  border-radius: var(--v-style-radius-md);
+  animation: note-embed-skeleton-pulse 1.2s ease-in-out infinite;
+}
+
+.note-embed-skeleton-line-wide {
+  width: 80%;
+}
+
+.note-embed-skeleton-line-narrow {
+  width: 60%;
+}
+
+.note-embed-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.note-preview-announce {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes note-embed-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+
+  50% {
+    opacity: 0.8;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-block-highlight {
+    background: rgb(var(--v-theme-primary), 0.14);
+    animation: none;
+  }
+
+  .note-embed-skeleton-line {
+    animation: none;
+  }
+}
+
+@media (width <= 600px) {
+  figure.note-embed {
+    margin-block: var(--v-style-spacing-3);
+    padding: var(--v-style-spacing-3);
+  }
+
+  figure.note-embed[data-embed-depth='2'] {
+    padding: var(--v-style-spacing-2);
+  }
+
+  .note-embed-toggle {
+    align-self: stretch;
+    min-height: 40px;
+  }
+
+  figure.note-embed[data-embed-collapsible='true'][data-embed-expanded='false'] .note-embed-body {
+    max-height: 300px;
+  }
+
+  figure.note-embed[data-embed-depth='2'][data-embed-state='ready'] .note-embed-body {
+    max-height: 200px;
+  }
+
+  figure.note-embed[data-embed-depth='3'][data-embed-state='ready'] .note-embed-body {
+    max-height: 168px;
+  }
+}

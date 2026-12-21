@@ -241,6 +241,9 @@ importers:
       axios:
         specifier: ^1.21.1
         version: 1.21.1(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
+      css-tree:
+        specifier: ^3.2.1
+        version: 3.2.1
       dompurify:
         specifier: ^3.2.0
         version: 3.5.1
@@ -305,6 +308,9 @@ importers:
       '@stoplight/prism-cli':
         specifier: ^5.16.0
         version: 5.16.0(supports-color@10.2.2)
+      '@types/css-tree':
+        specifier: ^3.2.0
+        version: 3.2.0
       '@types/markdown-it':
         specifier: ^13.0.9
         version: 13.0.9
@@ -1189,6 +1195,9 @@ packages:
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
+
+  '@types/css-tree@3.2.0':
+    resolution: {integrity: sha512-J5KXmk6BFIepOT7280FdFyNs4c5fh0Uee0otjKEvzchrRs38Ii9qminqc4ds0L19X8Zd/rT+brR9jkBthygjWw==}
 
   '@types/d3-array@3.2.2':
     resolution: {integrity: sha512-hOLWVbm7uRza0BYXpIIW5pxfrKe0W+D5lrFiAEYR+pb6w3N2SwSMaJbXdUfSEv+dT4MfHBLtn5js0LAWaO6otw==}
@@ -4887,6 +4896,8 @@ snapshots:
     dependencies:
       '@types/deep-eql': 4.0.2
       assertion-error: 2.0.1
+
+  '@types/css-tree@3.2.0': {}
 
   '@types/d3-array@3.2.2': {}
 

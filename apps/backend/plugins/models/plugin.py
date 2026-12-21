@@ -70,7 +70,7 @@ SEED_PLUGIN_DEFINITIONS: tuple[SeedPluginDefinition, ...] = (
         "key": "html_style",
         "name": "HTML 样式增强",
         "default_enabled": False,
-        "description": "允许在笔记中使用受控 class 的结构化 HTML 样式。",
+        "description": "允许在笔记中使用受控 class 的结构化 HTML 与受限 CSS 样式。",
     },
 )
 

@@ -13,6 +13,15 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+/** 把预览宿主元素解析为实际渲染内容的根：Shadow DOM 下取影子树内的内容容器。 */
+function resolvePreviewRoot(preview: HTMLElement): HTMLElement {
+  const shadow = preview.shadowRoot
+  if (shadow === null) {
+    return preview
+  }
+  return shadow.querySelector<HTMLElement>('[data-note-preview-content]') ?? preview
+}
+
 export interface PreviewNavigation {
   clearHighlight: () => void
   scrollToAnchor: (preview: HTMLElement, anchor: string) => boolean
@@ -40,7 +49,8 @@ export function usePreviewNavigation(): PreviewNavigation {
     if (parsed === null) {
       return false
     }
-    const headings = [...preview.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(
+    const root = resolvePreviewRoot(preview)
+    const headings = [...root.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(
       (element) => element.closest('[data-note-embed]') === null,
     )
     const exact = headings.find((element) => element.textContent.trim() === anchor.trim())
@@ -61,7 +71,8 @@ export function usePreviewNavigation(): PreviewNavigation {
   }
 
   function scrollToBlock(preview: HTMLElement, blockId: string, announceText?: string): boolean {
-    const marker = findBlockMarker(preview, blockId)
+    const root = resolvePreviewRoot(preview)
+    const marker = findBlockMarker(root, blockId)
     if (marker === null) {
       return false
     }
@@ -73,7 +84,7 @@ export function usePreviewNavigation(): PreviewNavigation {
     container.focus({ preventScroll: true })
     container.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' })
     if (announceText !== undefined) {
-      const region = preview.querySelector<HTMLElement>('[data-test="note-block-announce"]')
+      const region = root.querySelector<HTMLElement>('[data-test="note-block-announce"]')
       if (region !== null) {
         region.textContent = announceText
       }

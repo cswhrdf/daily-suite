@@ -1,7 +1,5 @@
 import DOMPurify from 'dompurify'
 
-import './htmlStyle.css'
-
 import {
   escapeHtml,
   lineNumber,
@@ -9,6 +7,7 @@ import {
   type MarkdownInlineRule,
   type MarkdownIt,
 } from './markdownUtils'
+import { sanitizeNoteCss } from './noteCss'
 
 export const NOTE_ALLOWED_CLASSES = [
   'note-info',
@@ -85,6 +84,31 @@ const htmlBlockRule: MarkdownBlockRule = (state, startLine, endLine, silent) => 
   return true
 }
 
+const cssBlockRule: MarkdownBlockRule = (state, startLine, endLine, silent) => {
+  const lineStart = lineNumber(state.bMarks, startLine, 0) + lineNumber(state.tShift, startLine, 0)
+  if (
+    !state.md.options.html ||
+    lineNumber(state.sCount, startLine, 0) - state.blkIndent >= 4 ||
+    state.src[lineStart] !== '<'
+  ) {
+    return false
+  }
+
+  const match = /^<style(?:\s[^>]*)?>([\s\S]*?)<\/style\s*>/i.exec(state.src.slice(lineStart))
+  if (match === null) {
+    return false
+  }
+  if (!silent) {
+    const lineCount = match[0].split('\n').length
+    const nextLine = Math.min(startLine + lineCount, endLine)
+    const token = state.push('note_css_block', '', 0)
+    token.map = [startLine, nextLine]
+    token.content = match[0].replace(/^<style(?:\s[^>]*)?>/i, '').replace(/<\/style\s*>$/i, '')
+    state.line = nextLine
+  }
+  return true
+}
+
 export function configureHtmlMarkdown(markdownIt: MarkdownIt): void {
   // 同一解析器重复配置时保持规则幂等，避免预览更新重复注册。
   if (configuredParsers.has(markdownIt)) {
@@ -96,6 +120,9 @@ export function configureHtmlMarkdown(markdownIt: MarkdownIt): void {
   markdownIt.block.ruler.before('html_block', 'note_html_block', htmlBlockRule, {
     alt: ['paragraph', 'reference', 'blockquote', 'list'],
   })
+  markdownIt.block.ruler.before('html_block', 'note_css_block', cssBlockRule, {
+    alt: ['paragraph', 'reference', 'blockquote', 'list'],
+  })
   markdownIt.renderer.rules['note_html_inline'] = (tokens, index) => {
     const html = tokens[index]?.content ?? ''
     return html === ''
@@ -105,6 +132,10 @@ export function configureHtmlMarkdown(markdownIt: MarkdownIt): void {
   markdownIt.renderer.rules['note_html_block'] = (tokens, index) => {
     const html = tokens[index]?.content ?? ''
     return html === '' ? '' : `<div data-note-html-block data-source="${escapeHtml(html)}"></div>`
+  }
+  markdownIt.renderer.rules['note_css_block'] = (tokens, index) => {
+    const css = sanitizeNoteCss(tokens[index]?.content ?? '')
+    return css === '' ? '' : `<div data-note-css data-source="${escapeHtml(css)}"></div>`
   }
   markdownIt.renderer.rules.html_inline = (tokens, index) =>
     escapeHtml(tokens[index]?.content ?? '')

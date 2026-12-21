@@ -101,4 +101,46 @@ describe('HTML 样式 Markdown 规则', () => {
     expect(defaultInlineRule([], 0, parser.options, {}, parser.renderer)).toBe('')
     expect(defaultBlockRule([], 0, parser.options, {}, parser.renderer)).toBe('')
   })
+
+  it('style 块经黑名单净化后生成 CSS 占位，危险能力被剔除', () => {
+    const parser = createMarkdownParser(configureHtmlMarkdown)
+    const rendered = parser.render('<style>h1 { color: red; }</style>')
+
+    expect(rendered).toContain('data-note-css')
+    expect(rendered).toContain('h1{color:red}')
+    expect(
+      parser.render(
+        '<style>h1 { position: fixed; background-image: url(x.png); color: red; }</style>',
+      ),
+    ).toContain('color:red')
+    expect(parser.render('<style>h1 { background-image: url(x.png); }</style>')).not.toContain(
+      'data-note-css',
+    )
+    expect(parser.render('<style>a { ??? position: fixed }</style>')).not.toContain('data-note-css')
+    expect(parser.render('<style media="all">h1 { color: red; }</style>')).toContain(
+      'data-note-css',
+    )
+  })
+
+  it('style 块遵循 html 开关、缩进与段落探测边界', () => {
+    const parser = createMarkdownParser(configureHtmlMarkdown)
+    const disabled = createMarkdownParser(configureHtmlMarkdown, false)
+    const source = '<style>h1 { color: red; }</style>'
+
+    expect(disabled.render(source)).not.toContain('data-note-css')
+    expect(parser.render(`前文\n    ${source}`)).not.toContain('data-note-css')
+    const afterParagraph = parser.render(`前文\n${source}`)
+    expect(afterParagraph).toContain('<p>前文</p>')
+    expect(afterParagraph).toContain('data-note-css')
+    expect(parser.render('<p>普通块</p>')).not.toContain('data-note-css')
+  })
+
+  it('note_css_block 渲染规则对空 token 返回空字符串', () => {
+    const parser = createMarkdownParser(configureHtmlMarkdown)
+    const cssRule = parser.renderer.rules['note_css_block']
+    if (cssRule === undefined) {
+      throw new Error('缺少 CSS 渲染规则')
+    }
+    expect(cssRule([], 0, parser.options, {}, parser.renderer)).toBe('')
+  })
 })

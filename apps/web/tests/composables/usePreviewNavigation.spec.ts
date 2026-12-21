@@ -151,6 +151,37 @@ describe('usePreviewNavigation', () => {
     expect(paragraph.classList.contains('note-block-highlight')).toBe(false)
   })
 
+  it('宿主挂载 Shadow DOM 时穿透影子树定位内容', () => {
+    const { navigation } = mountNavigation()
+    const host = document.createElement('div')
+    const shadow = host.attachShadow({ mode: 'open' })
+    const content = document.createElement('div')
+    content.dataset['notePreviewContent'] = ''
+    const heading = document.createElement('h2')
+    heading.textContent = '小节'
+    content.append(heading)
+    shadow.append(content)
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(heading, 'scrollIntoView', { value: scrollIntoView })
+
+    expect(navigation.scrollToAnchor(host, '小节')).toBe(true)
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+  })
+
+  it('影子树缺少内容容器时回退到宿主自身查询', () => {
+    const { navigation } = mountNavigation()
+    const host = document.createElement('div')
+    const heading = document.createElement('h2')
+    heading.textContent = '小节'
+    host.append(heading)
+    host.attachShadow({ mode: 'open' })
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(heading, 'scrollIntoView', { value: scrollIntoView })
+
+    expect(navigation.scrollToAnchor(host, '小节')).toBe(true)
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+  })
+
   it('传入播报文案时写入 aria-live 区域，缺少区域或未传文案时静默跳过', () => {
     vi.useFakeTimers()
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList)

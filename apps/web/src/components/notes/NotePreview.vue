@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import DOMPurify from 'dompurify'
 import katex from 'katex'
+import katexCss from 'katex/dist/katex.min.css?inline'
 import MarkdownIt from 'markdown-it'
 import mermaid from 'mermaid'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import {
+  buildScopedNoteCss,
   configureBlockMarkersMarkdown,
   configureHtmlMarkdown,
   configureMathMarkdown,
@@ -18,6 +20,8 @@ import {
   sanitizeNoteHtml,
   type WikilinkResolvers,
 } from '@/components/notes/extensions'
+import htmlStyleCss from '@/components/notes/extensions/htmlStyle.css?inline'
+import notePreviewContentCss from '@/components/notes/notePreviewContent.css?inline'
 import { attributeText, parseNoteIdList } from '@/utils/noteGraph'
 import { countBlockId, extractBlockContent } from '@/utils/noteBlocks'
 import {
@@ -25,8 +29,6 @@ import {
   resolveOwnTarget,
   resolveSharedTarget,
 } from '@/utils/noteResolution'
-
-import 'katex/dist/katex.min.css'
 
 interface PreviewOwnNote {
   id: number
@@ -120,6 +122,61 @@ announceRegion.setAttribute('aria-live', 'polite')
 announceRegion.setAttribute('aria-atomic', 'true')
 const embedContexts = new WeakMap<HTMLElement, EmbedRenderContext>()
 let renderRevision = 0
+
+interface PreviewShadowContext {
+  shadow: ShadowRoot
+  content: HTMLElement
+}
+
+const PREVIEW_CONTENT_CLASS = 'note-preview-content'
+const shadowContexts = new WeakMap<HTMLElement, PreviewShadowContext>()
+let scopeSequence = 0
+
+function createScopeId(): string {
+  scopeSequence += 1
+  return `note-scope-${String(scopeSequence)}`
+}
+
+/** 确保预览宿主挂载了 Shadow DOM，并在影子树内准备样式与内容容器。 */
+function ensurePreviewShadow(host: HTMLElement): PreviewShadowContext {
+  const existing = shadowContexts.get(host)
+  if (existing !== undefined) {
+    return existing
+  }
+  const shadow = host.attachShadow({ mode: 'open' })
+  const style = document.createElement('style')
+  style.textContent = `${notePreviewContentCss}\n${htmlStyleCss}\n${katexCss}`
+  const content = document.createElement('div')
+  content.className = PREVIEW_CONTENT_CLASS
+  content.dataset['notePreviewContent'] = ''
+  // 影子树内的点击事件冒泡到宿主时 target 会被重定向，直接在内容容器上接管点击；
+  // 接管后阻止继续冒泡，避免与宿主上的 @click 委托重复处理。
+  content.addEventListener('click', (event) => {
+    onPreviewClick(event)
+    event.stopPropagation()
+  })
+  shadow.append(style, content)
+  const context = { shadow, content }
+  shadowContexts.set(host, context)
+  return context
+}
+
+/** 把当前笔记的 `<style>` 净化结果包成 @scope 并注入影子树，同时移除占位节点。 */
+function applyNoteCss(root: HTMLElement, scopeId: string): void {
+  const placeholders = [...root.querySelectorAll<HTMLElement>('[data-note-css]')]
+  if (placeholders.length === 0) {
+    return
+  }
+  const css = placeholders.map((element) => element.dataset['source']).join('\n')
+  for (const element of placeholders) {
+    element.remove()
+  }
+  const style = document.createElement('style')
+  style.dataset['noteScopeStyle'] = ''
+  style.textContent = buildScopedNoteCss(css, scopeId)
+  const owner = root.getRootNode() as ParentNode
+  owner.append(style)
+}
 
 const ownNotesById = computed(() => new Map(props.ownNotes.map((note) => [note.id, note] as const)))
 
@@ -232,12 +289,7 @@ function emitOpenSharedNote(id: number, anchor: string | null, blockId: string |
   emit('open-shared-note', id, anchor ?? undefined, blockId)
 }
 
-function onWikilinkClick(event: MouseEvent): void {
-  const anchor = (event.target as Element).closest('a.note-wikilink')
-  if (anchor === null) {
-    return
-  }
-  event.preventDefault()
+function onWikilinkClick(anchor: Element): void {
   const noteAnchor = readAnchor(anchor)
   const blockId = readBlock(anchor)
   const sharedNoteId = anchor.getAttribute('data-shared-note-id')
@@ -454,9 +506,12 @@ function renderEmbedReady(
   figure.removeAttribute('aria-busy')
   const body = document.createElement('div')
   body.className = 'note-embed-body'
+  const scopeId = createScopeId()
+  body.dataset['noteScope'] = scopeId
   body.innerHTML = renderMarkdown(content, pluginKeys)
   figure.append(body)
   hydrateStaticPlugins(body)
+  applyNoteCss(body, scopeId)
   const mermaidTargets = prepareMermaidTargets(body, revision)
   hydrateEmbeds(
     body,
@@ -632,7 +687,8 @@ function toggleEmbed(toggle: HTMLElement): void {
 }
 
 function onPreviewClick(event: MouseEvent): void {
-  const target = event.target as Element
+  // 事件在影子树内产生时 target 会被重定向到宿主，需用 composedPath 取真实目标。
+  const target = event.composedPath()[0] as Element
   const toggle = target.closest<HTMLElement>('[data-embed-toggle]')
   if (toggle !== null) {
     event.preventDefault()
@@ -645,7 +701,12 @@ function onPreviewClick(event: MouseEvent): void {
     retryEmbed(retry)
     return
   }
-  onWikilinkClick(event)
+  const anchor = target.closest('a.note-wikilink')
+  if (anchor === null) {
+    return
+  }
+  event.preventDefault()
+  onWikilinkClick(anchor)
 }
 
 function prepareMermaidTargets(root: HTMLElement, revision: number): MermaidTarget[] {
@@ -694,17 +755,24 @@ async function renderMermaid(target: MermaidTarget, revision: number): Promise<v
 }
 
 function updatePreview(): void {
-  const root = previewElement.value
-  if (root === null) {
+  const host = previewElement.value
+  if (host === null) {
     return
   }
   renderRevision += 1
   const revision = renderRevision
-  root.innerHTML = renderedHtml.value
-  hydrateStaticPlugins(root)
-  const mermaidTargets = prepareMermaidTargets(root, revision)
+  const { shadow, content } = ensurePreviewShadow(host)
+  shadow.querySelectorAll('style[data-note-scope-style]').forEach((style) => {
+    style.remove()
+  })
+  const scopeId = createScopeId()
+  content.dataset['noteScope'] = scopeId
+  content.innerHTML = renderedHtml.value
+  hydrateStaticPlugins(content)
+  applyNoteCss(content, scopeId)
+  const mermaidTargets = prepareMermaidTargets(content, revision)
   hydrateEmbeds(
-    root,
+    content,
     {
       depth: 1,
       path: new Set(props.sourceKey === '' ? [] : [props.sourceKey]),
@@ -715,7 +783,7 @@ function updatePreview(): void {
   for (const target of mermaidTargets) {
     void renderMermaid(target, revision)
   }
-  root.append(announceRegion)
+  content.append(announceRegion)
 }
 
 watch(
@@ -763,480 +831,10 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 以下 :deep() 规则必须保持在顶层，不能写进 .note-preview 的嵌套规则里：
-   Vue 的 scoped 转换不会合并嵌套父选择器，嵌套写法会多注入一层 [data-v-*]，
-   导致匹配不到 v-html 渲染出的 Markdown 子节点。 */
-.note-preview > :deep(*:first-child) {
-  margin-top: 0;
-}
-
-.note-preview :deep(h1),
-.note-preview :deep(h2),
-.note-preview :deep(h3) {
-  margin-block: 1.5em 0.5em;
-  line-height: 1.35;
-}
-
-.note-preview :deep(p) {
-  margin-block: 0.75em;
-}
-
-.note-preview :deep(ul),
-.note-preview :deep(ol) {
-  padding-inline-start: var(--v-style-spacing-6);
-}
-
-.note-preview :deep(blockquote) {
-  padding-left: var(--v-style-spacing-4);
-  border-left: 3px solid rgb(var(--v-theme-primary));
-}
-
-.note-preview :deep(pre) {
-  padding: var(--v-style-spacing-3);
-  overflow-x: auto;
-  color: rgb(var(--v-theme-on-surface));
-  background: rgb(var(--v-theme-on-surface), 0.06);
-  border-radius: var(--v-style-radius-md);
-}
-
-.note-preview :deep(img),
-.note-preview :deep(svg) {
-  max-width: 100%;
-}
-
-.note-preview :deep(.note-mermaid-preview) {
-  margin-block: var(--v-style-spacing-3);
-  overflow-x: auto;
-}
-
-.note-preview :deep(a.note-wikilink) {
-  color: rgb(var(--v-theme-primary));
-  text-decoration: none;
-  border-bottom: 1px dashed currentcolor;
-  cursor: pointer;
-}
-
-.note-preview :deep(.note-wikilink-ambiguous) {
-  color: rgb(var(--v-theme-warning));
-}
-
-.note-preview :deep(span.note-wikilink-broken) {
-  color: rgb(var(--v-theme-error));
-  border-bottom: 1px dashed currentcolor;
-}
-
-.note-preview :deep(a.note-wikilink.note-wikilink-remote) {
-  color: rgb(var(--v-theme-secondary));
-}
-
-.note-preview :deep(a.note-wikilink.note-wikilink-remote.note-wikilink-ambiguous) {
-  color: rgb(var(--v-theme-warning));
-}
-
-.note-preview :deep(span.note-wikilink.note-wikilink-remote.note-wikilink-broken) {
-  color: rgb(var(--v-theme-error));
-  border-bottom: 1px dashed currentcolor;
-}
-
-.note-preview :deep(.note-block-marker) {
-  display: none;
-}
-
-.note-preview :deep(a.note-wikilink:focus-visible) {
-  border-radius: var(--v-style-radius-sm);
-  outline: 2px solid rgb(var(--v-theme-secondary));
-  outline-offset: 2px;
-}
-
-.note-preview :deep(.note-wikilink-block-marker) {
-  margin-inline-start: 2px;
-  font-size: 0.72em;
-  opacity: 0.75;
-  vertical-align: super;
-}
-
-.note-preview :deep(.note-wikilink-block-ambiguous) {
-  color: rgb(var(--v-theme-warning));
-  border-bottom: 1px dashed currentcolor;
-}
-
-.note-preview :deep(.note-block-highlight) {
-  background: rgb(var(--v-theme-primary), 0.06);
-  border-radius: var(--v-style-radius-md);
-  box-shadow: inset 2px 0 0 0 rgb(var(--v-theme-secondary));
-  scroll-margin-block: var(--v-style-spacing-6);
-  animation: note-block-highlight-fade 2400ms ease-out both;
-}
-
-@keyframes note-block-highlight-fade {
-  0% {
-    background-color: rgb(var(--v-theme-primary), 0);
-  }
-
-  8.33% {
-    background-color: rgb(var(--v-theme-primary), 0.2);
-  }
-
-  75% {
-    background-color: rgb(var(--v-theme-primary), 0.2);
-  }
-
-  100% {
-    background-color: rgb(var(--v-theme-primary), 0.06);
-  }
-}
-
-.note-preview :deep(.note-block-highlight:focus) {
-  outline: none;
-}
-
-.note-preview :deep(figure.note-embed) {
-  display: flex;
-  flex-direction: column;
-  gap: var(--v-style-spacing-2);
-  min-width: 0;
-  margin: var(--v-style-spacing-4) 0;
-  padding: var(--v-style-spacing-3) var(--v-style-spacing-4);
-  overflow: hidden;
-  background: rgb(var(--v-theme-surface));
-  border: var(--v-style-border-subtle);
-  border-left: 3px solid rgb(var(--v-theme-primary), 0.35);
-  border-radius: var(--v-style-radius-lg);
-}
-
-.note-preview :deep(figure.note-embed[data-embed-depth='2']) {
-  padding: var(--v-style-spacing-3);
-  background: rgb(var(--v-theme-surface-variant));
-  border: var(--v-style-border-divider);
-  border-radius: var(--v-style-radius-md);
-}
-
-.note-preview :deep(figure.note-embed[data-embed-depth='3']) {
-  padding: var(--v-style-spacing-2) var(--v-style-spacing-3);
-  background: transparent;
-  border: var(--v-style-border-dashed);
-  border-radius: var(--v-style-radius-md);
-}
-
-.note-preview :deep(figure.note-embed[data-embed-state='broken']),
-.note-preview :deep(figure.note-embed[data-embed-state='error']),
-.note-preview :deep(figure.note-embed[data-embed-state='cycle']),
-.note-preview :deep(figure.note-embed[data-embed-state='too-deep']) {
-  padding: 10px 12px;
-  background: transparent;
-  border: var(--v-style-border-dashed);
-  border-radius: var(--v-style-radius-lg);
-}
-
-.note-preview :deep(figure.note-embed figure.note-embed[data-embed-state='broken']),
-.note-preview :deep(figure.note-embed figure.note-embed[data-embed-state='error']),
-.note-preview :deep(figure.note-embed figure.note-embed[data-embed-state='cycle']),
-.note-preview :deep(figure.note-embed figure.note-embed[data-embed-state='too-deep']) {
-  border-radius: var(--v-style-radius-md);
-}
-
-.note-preview :deep(.note-embed-header) {
-  display: flex;
-  gap: var(--v-style-spacing-2);
-  align-items: center;
-  min-width: 0;
-}
-
-.note-preview :deep(.note-embed-badge) {
-  flex: none;
-  padding: 2px 6px;
-  font-size: 11px;
-  line-height: 1;
-  color: rgb(var(--v-theme-on-surface-variant));
-  background: rgb(var(--v-theme-surface-variant));
-  border-radius: var(--v-style-radius-sm);
-}
-
-.note-preview :deep(figure.note-embed[data-embed-depth='2'] .note-embed-badge),
-.note-preview :deep(figure.note-embed[data-embed-depth='3'] .note-embed-badge) {
-  background: transparent;
-  border: var(--v-style-border-subtle);
-}
-
-.note-preview :deep(.note-embed-title) {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 500;
-  color: rgb(var(--v-theme-primary));
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.note-preview :deep(figure.note-embed[data-embed-depth='2'] .note-embed-title),
-.note-preview :deep(figure.note-embed[data-embed-depth='3'] .note-embed-title) {
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.note-preview :deep(a.note-embed-title) {
-  text-decoration: none;
-  border-bottom: none;
-  cursor: pointer;
-}
-
-.note-preview :deep(.note-embed-title-broken) {
-  color: rgb(var(--v-theme-error));
-  border-bottom: 1px dashed currentcolor;
-}
-
-.note-preview :deep(.note-embed-origin) {
-  flex: none;
-  font-size: 12px;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.note-preview :deep(.note-embed-body) {
-  position: relative;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 0.9375rem;
-  line-height: 1.65;
-}
-
-.note-preview :deep(figure.note-embed[data-embed-depth='2'] > .note-embed-body) {
-  font-size: 0.875rem;
-  line-height: 1.6;
-}
-
-.note-preview :deep(figure.note-embed[data-embed-depth='3'] > .note-embed-body) {
-  font-size: 0.875rem;
-  line-height: 1.55;
-}
-
-.note-preview :deep(.note-embed-body > :first-child) {
-  margin-top: 0;
-}
-
-.note-preview :deep(.note-embed-body > :last-child) {
-  margin-bottom: 0;
-}
-
-.note-preview :deep(.note-embed-body h1),
-.note-preview :deep(.note-embed-body h2),
-.note-preview :deep(.note-embed-body h3),
-.note-preview :deep(.note-embed-body h4),
-.note-preview :deep(.note-embed-body h5),
-.note-preview :deep(.note-embed-body h6) {
-  margin-block: 0.75em 0.4em;
-  font-size: 1.15em;
-  line-height: 1.35;
-}
-
-.note-preview :deep(.note-embed-body p) {
-  margin-block: 0.5em;
-}
-
-.note-preview :deep(.note-embed-body ul),
-.note-preview :deep(.note-embed-body ol) {
-  padding-inline-start: var(--v-style-spacing-5);
-}
-
-.note-preview :deep(.note-embed-body pre),
-.note-preview :deep(.note-embed-body table) {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
-.note-preview
-  :deep(
-    figure.note-embed[data-embed-collapsible='true'][data-embed-expanded='false'] .note-embed-body
-  ) {
-  max-height: 360px;
-  overflow: hidden;
-}
-
-/* depth 2/3 仅按 max-height 截断，不提供展开按钮与渐变遮罩。 */
-.note-preview
-  :deep(figure.note-embed[data-embed-depth='2'][data-embed-state='ready'] .note-embed-body) {
-  max-height: 240px;
-  overflow: hidden;
-}
-
-.note-preview
-  :deep(figure.note-embed[data-embed-depth='3'][data-embed-state='ready'] .note-embed-body) {
-  max-height: 200px;
-  overflow: hidden;
-}
-
-.note-preview
-  :deep(
-    figure.note-embed[data-embed-collapsible='true'][data-embed-expanded='false']
-      .note-embed-body::after
-  ) {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
-  height: 56px;
-  pointer-events: none;
-  content: '';
-  background: linear-gradient(to bottom, transparent, rgb(var(--v-theme-surface)));
-}
-
-.note-preview :deep(.note-embed-toggle) {
-  align-self: center;
-  min-height: 40px;
-  padding-inline: var(--v-style-spacing-3);
-  font-size: 13px;
-  color: rgb(var(--v-theme-primary));
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: var(--v-style-radius-sm);
-}
-
-.note-preview :deep(.note-embed-toggle:hover) {
-  background: rgb(var(--v-theme-primary), 0.08);
-}
-
-.note-preview :deep(.note-embed-toggle:focus-visible),
-.note-preview :deep(.note-embed-action:focus-visible) {
-  border-radius: var(--v-style-radius-sm);
-  outline: 2px solid rgb(var(--v-theme-secondary));
-  outline-offset: 2px;
-}
-
-.note-preview :deep(.note-embed-fallback) {
-  display: flex;
-  gap: var(--v-style-spacing-2);
-  align-items: center;
-  font-size: 0.875rem;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-.note-preview :deep(.note-embed-icon) {
-  flex: none;
-  font-size: 16px;
-}
-
-.note-preview :deep(.note-embed-fallback-text) {
-  flex: 1;
-  min-width: 0;
-}
-
-.note-preview :deep(figure.note-embed[data-embed-state='broken'] .note-embed-icon),
-.note-preview :deep(figure.note-embed[data-embed-state='error'] .note-embed-icon) {
-  color: rgb(var(--v-theme-error));
-}
-
-.note-preview :deep(figure.note-embed[data-embed-state='cycle'] .note-embed-icon),
-.note-preview :deep(figure.note-embed[data-embed-state='too-deep'] .note-embed-icon) {
-  color: rgb(var(--v-theme-warning));
-}
-
-.note-preview :deep(.note-embed-action) {
-  flex: none;
-  padding: 0;
-  font-size: 13px;
-  color: rgb(var(--v-theme-primary));
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: var(--v-style-radius-sm);
-}
-
-.note-preview :deep(.note-embed-skeleton) {
-  display: flex;
-  flex-direction: column;
-  gap: var(--v-style-spacing-2);
-  min-height: 88px;
-}
-
-.note-preview :deep(.note-embed-skeleton-line) {
-  height: 12px;
-  background: rgb(var(--v-theme-on-surface), 0.08);
-  border-radius: var(--v-style-radius-md);
-  animation: note-embed-skeleton-pulse 1.2s ease-in-out infinite;
-}
-
-.note-preview :deep(.note-embed-skeleton-line-wide) {
-  width: 80%;
-}
-
-.note-preview :deep(.note-embed-skeleton-line-narrow) {
-  width: 60%;
-}
-
-.note-preview :deep(.note-embed-sr-only) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.note-preview :deep(.note-preview-announce) {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-@keyframes note-embed-skeleton-pulse {
-  0%,
-  100% {
-    opacity: 0.45;
-  }
-
-  50% {
-    opacity: 0.8;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .note-preview :deep(.note-block-highlight) {
-    background: rgb(var(--v-theme-primary), 0.14);
-    animation: none;
-  }
-
-  .note-preview :deep(.note-embed-skeleton-line) {
-    animation: none;
-  }
-}
-
 @media (width <= 600px) {
   .note-preview {
     min-height: 360px;
     padding-bottom: var(--v-style-spacing-8);
-  }
-
-  .note-preview :deep(figure.note-embed) {
-    margin-block: var(--v-style-spacing-3);
-    padding: var(--v-style-spacing-3);
-  }
-
-  .note-preview :deep(figure.note-embed[data-embed-depth='2']) {
-    padding: var(--v-style-spacing-2);
-  }
-
-  .note-preview :deep(.note-embed-toggle) {
-    align-self: stretch;
-    min-height: 40px;
-  }
-
-  .note-preview
-    :deep(
-      figure.note-embed[data-embed-collapsible='true'][data-embed-expanded='false'] .note-embed-body
-    ) {
-    max-height: 300px;
-  }
-
-  .note-preview
-    :deep(figure.note-embed[data-embed-depth='2'][data-embed-state='ready'] .note-embed-body) {
-    max-height: 200px;
-  }
-
-  .note-preview
-    :deep(figure.note-embed[data-embed-depth='3'][data-embed-state='ready'] .note-embed-body) {
-    max-height: 168px;
   }
 }
 </style>

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { flushPromises, mount } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
@@ -36,6 +36,47 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
+type PreviewWrapper = ReturnType<typeof mount<typeof NotePreview>>
+
+/** 预览正文已迁入 Shadow DOM，把查询方法代理到影子树内的内容容器。 */
+function withShadowContent(wrapper: PreviewWrapper): PreviewWrapper {
+  const host = wrapper.find('[data-test="note-preview"]').element
+  const content = host.shadowRoot?.querySelector<HTMLElement>('[data-note-preview-content]')
+  if (content === undefined || content === null) {
+    return wrapper
+  }
+  const dom = new DOMWrapper(content)
+  return new Proxy(wrapper, {
+    get(target, property): unknown {
+      if (property === 'get') {
+        return (selector: string): unknown => {
+          const scoped = dom.find(selector)
+          return scoped.exists() ? scoped : target.get(selector)
+        }
+      }
+      if (property === 'find') {
+        return (selector: string): unknown => {
+          const scoped = dom.find(selector)
+          return scoped.exists() ? scoped : target.find(selector)
+        }
+      }
+      if (property === 'findAll') {
+        return (selector: string): unknown => {
+          const scoped = dom.findAll(selector)
+          return scoped.length > 0 ? scoped : target.findAll(selector)
+        }
+      }
+      if (property === 'text') {
+        return (): string => dom.text()
+      }
+      const value: unknown = Reflect.get(target, property, target)
+      return typeof value === 'function'
+        ? (value as (...args: unknown[]) => unknown).bind(target)
+        : value
+    },
+  })
+}
+
 async function mountPreview(
   content: string,
   pluginKeys: readonly string[] = [],
@@ -69,7 +110,7 @@ async function mountPreview(
     props,
   })
   await flushPromises()
-  return wrapper
+  return withShadowContent(wrapper)
 }
 
 describe('NotePreview', () => {
@@ -142,6 +183,48 @@ describe('NotePreview', () => {
     expect(wrapper.find('.note-highlight').exists()).toBe(true)
     expect(wrapper.find('script').exists()).toBe(false)
     expect(wrapper.find('img').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('html_style 的 style 块经净化后注入影子树，内容不再落于 light DOM', async () => {
+    const wrapper = await mountPreview(
+      '<style>h1 { color: red; }</style>\n\n# 标题\n\n<style>p { background-image: url(x.png); position: fixed; }</style>',
+      [PLUGIN_KEY_HTML_STYLE],
+    )
+    const host = wrapper.find('[data-test="note-preview"]').element as HTMLElement
+    const shadow = host.shadowRoot
+    expect(shadow).not.toBeNull()
+    expect(host.children).toHaveLength(0)
+    expect(wrapper.get('h1').text()).toBe('标题')
+    const scopeStyles = [...(shadow?.querySelectorAll('style[data-note-scope-style]') ?? [])]
+    expect(scopeStyles).toHaveLength(1)
+    const styleText = scopeStyles[0]?.textContent ?? ''
+    expect(styleText).toContain('@scope')
+    expect(styleText).toContain('h1{color:red}')
+    expect(styleText).not.toContain('url')
+    expect(styleText).not.toContain('fixed')
+    const content = shadow?.querySelector<HTMLElement>('[data-note-preview-content]')
+    const rootScope = content?.dataset['noteScope'] ?? ''
+    expect(rootScope).not.toBe('')
+    expect(styleText).toContain(`[data-note-scope="${rootScope}"]`)
+    expect(document.querySelector('style[data-note-scope-style]')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('预览内容更新时替换旧的作用域样式', async () => {
+    const wrapper = await mountPreview('<style>h1{color:red}</style>\n\n# 一', [
+      PLUGIN_KEY_HTML_STYLE,
+    ])
+    const host = wrapper.find('[data-test="note-preview"]').element
+    expect(host.shadowRoot?.querySelectorAll('style[data-note-scope-style]')).toHaveLength(1)
+
+    await wrapper.setProps({ content: '<style>h1{color:blue}</style>\n\n# 二' })
+    await flushPromises()
+
+    const styles = [...(host.shadowRoot?.querySelectorAll('style[data-note-scope-style]') ?? [])]
+    expect(styles).toHaveLength(1)
+    expect(styles[0]?.textContent).toContain('h1{color:blue}')
+    expect(styles[0]?.textContent).not.toContain('h1{color:red}')
     wrapper.unmount()
   })
 
@@ -428,7 +511,7 @@ async function mountExtras(
     props: { content, ...extras },
   })
   await flushPromises()
-  return wrapper
+  return withShadowContent(wrapper)
 }
 
 function sharedDetail(
@@ -830,6 +913,46 @@ describe('NotePreview 嵌入块与块引用', () => {
     expect(rejected.find('figure.note-embed').exists()).toBe(false)
     expect(rejected.get('h2').text()).toBe('已更新')
     rejected.unmount()
+  })
+
+  it('嵌入笔记的 style 块使用独立作用域，互不串扰', async () => {
+    const wrapper = await mountExtras('<style>h1{color:red}</style>\n\n# 顶层 ![[目标]]', {
+      noteIndex: new Map([['目标', [22]]]),
+      ownNotes: [
+        {
+          id: 22,
+          title: '目标',
+          content_md: '<style>h2{color:blue}</style>\n\n## 嵌入标题',
+        },
+      ],
+      pluginKeys: [PLUGIN_KEY_HTML_STYLE],
+    })
+    const host = wrapper.find('[data-test="note-preview"]').element
+    const shadow = host.shadowRoot
+    const content = shadow?.querySelector<HTMLElement>('[data-note-preview-content]')
+    const embedBody = wrapper.get('.note-embed-body').element as HTMLElement
+    const rootScope = content?.dataset['noteScope'] ?? ''
+    const embedScope = embedBody.dataset['noteScope'] ?? ''
+    expect(rootScope).not.toBe('')
+    expect(embedScope).not.toBe('')
+    expect(rootScope).not.toBe(embedScope)
+
+    const styleTexts = [...(shadow?.querySelectorAll('style[data-note-scope-style]') ?? [])].map(
+      (style) => style.textContent,
+    )
+    expect(
+      styleTexts.some(
+        (text) =>
+          text.includes(`[data-note-scope="${rootScope}"]`) && text.includes('h1{color:red}'),
+      ),
+    ).toBe(true)
+    expect(
+      styleTexts.some(
+        (text) =>
+          text.includes(`[data-note-scope="${embedScope}"]`) && text.includes('h2{color:blue}'),
+      ),
+    ).toBe(true)
+    wrapper.unmount()
   })
 
   it('长嵌入内容支持展开收起，短内容不出现切换按钮', async () => {
