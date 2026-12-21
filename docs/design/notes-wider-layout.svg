@@ -1,0 +1,268 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2720" viewBox="0 0 1600 2720" role="img" aria-labelledby="title desc">
+  <title id="title">笔记页宽屏动态宽度设计图</title>
+  <desc id="desc">超宽视口下笔记页动态宽度改造前后对比、三态宽度表现、宽度链数值表与断点边界。</desc>
+  <style>
+    text { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; }
+    .section { fill: #FFFFFF; stroke: #D8D4D0; stroke-width: 1; }
+    .section-title { fill: #20242B; font-size: 20px; font-weight: 700; }
+    .section-kicker { fill: #1867C0; font-size: 13px; font-weight: 700; letter-spacing: 1.5px; }
+    .body { fill: #20242B; font-size: 13px; }
+    .strong { fill: #20242B; font-size: 12px; font-weight: 700; }
+    .muted { fill: #5D6470; font-size: 12px; }
+    .tiny { font-size: 10px; }
+    .label { fill: #20242B; font-size: 11px; }
+    .label-muted { fill: #5D6470; font-size: 11px; }
+    .code { fill: #20242B; font-size: 11px; }
+    .code-muted { fill: #5D6470; font-size: 11px; }
+    .frame { fill: #FFFFFF; stroke: #D8D4D0; stroke-width: 1; }
+    .rail { fill: #F3F0ED; stroke: #D8D4D0; stroke-width: 1; }
+    .app { fill: #FFF8F2; stroke: #D8D4D0; stroke-width: 1; stroke-dasharray: 4 3; }
+    .tree { fill: #DCEAFF; stroke: #1867C0; stroke-width: 1; }
+    .panel { fill: #FFFFFF; stroke: #D8D4D0; stroke-width: 1; }
+    .doc { fill: #FFE7D6; stroke: #C2410C; stroke-width: 1; }
+    .ghost { fill: #F3F0ED; stroke: #D8D4D0; stroke-width: 1; }
+    .axis { stroke: #D8D4D0; stroke-width: 1; }
+    .tick { stroke: #5D6470; stroke-width: 1; }
+  </style>
+
+  <rect width="1600" height="2720" fill="#FFF8F2"/>
+  <circle cx="1510" cy="36" r="92" fill="#DCEAFF"/>
+  <circle cx="1552" cy="86" r="46" fill="#FFE7D6"/>
+  <rect x="40" y="42" width="8" height="66" rx="4" fill="#C2410C"/>
+  <text x="68" y="70" fill="#20242B" font-size="34" font-weight="750">笔记页 · 宽屏动态宽度</text>
+  <text x="68" y="103" fill="#5D6470" font-size="14">突破 .app-content 1600px 封顶 + 笔记树与预览宽度动态化；数值可直接落地为 CSS。</text>
+  <rect x="1090" y="54" width="214" height="34" rx="17" fill="#1867C0"/>
+  <text x="1197" y="76" text-anchor="middle" fill="#FFFFFF" font-size="12" class="mono">app-content-wide</text>
+  <rect x="1316" y="54" width="244" height="34" rx="17" fill="#C2410C"/>
+  <text x="1438" y="76" text-anchor="middle" fill="#FFFFFF" font-size="12" class="mono">notes-document-*</text>
+
+  <!-- 01 现状 -->
+  <rect class="section" x="40" y="150" width="1520" height="600" rx="12"/>
+  <text class="section-kicker" x="64" y="184">01 · BEFORE</text>
+  <text class="section-title" x="64" y="206">现状：1600px 全局封顶 + 400px 固定树 + 1024px 预览上限</text>
+  <text class="muted" x="1536" y="206" text-anchor="end">示意图比例 1:2（1px = 0.5 SVG px）</text>
+
+  <text class="strong" x="64" y="236">视口 2560</text>
+  <rect class="frame" x="64" y="246" width="1280" height="140"/>
+  <rect class="rail" x="64" y="246" width="32" height="140"/>
+  <rect class="app" x="320" y="246" width="800" height="140"/>
+  <rect class="tree" x="332" y="256" width="200" height="120"/>
+  <rect class="panel" x="532" y="256" width="576" height="120"/>
+  <rect class="doc" x="544" y="272" width="552" height="96"/>
+  <text class="label-muted" x="80" y="320" text-anchor="middle">轨 64</text>
+  <text class="label-muted" x="208" y="320" text-anchor="middle">留白 448</text>
+  <text class="label-muted" x="1232" y="320" text-anchor="middle">留白 448</text>
+  <text class="label" x="432" y="320" text-anchor="middle">笔记树 400</text>
+  <text class="label-muted" x="820" y="268" text-anchor="middle">编辑面板 1152</text>
+  <text class="label" x="820" y="324" text-anchor="middle">正文 1104（编辑 / 分栏）</text>
+  <text class="muted mono" x="64" y="410">2560 → 轨 64 → app-content 1600（两侧各 448 留白）→ 内宽 1552 → 树 400 → 面板 1152 → 正文 1104</text>
+
+  <text class="strong" x="64" y="446">视口 1920</text>
+  <rect class="frame" x="64" y="456" width="960" height="140"/>
+  <rect class="rail" x="64" y="456" width="32" height="140"/>
+  <rect class="app" x="160" y="456" width="800" height="140"/>
+  <rect class="tree" x="172" y="466" width="200" height="120"/>
+  <rect class="panel" x="372" y="466" width="576" height="120"/>
+  <rect class="doc" x="384" y="482" width="552" height="96"/>
+  <text class="label-muted" x="80" y="530" text-anchor="middle">轨 64</text>
+  <text class="label-muted" x="128" y="530" text-anchor="middle">128</text>
+  <text class="label-muted" x="992" y="530" text-anchor="middle">128</text>
+  <text class="label" x="272" y="530" text-anchor="middle">笔记树 400</text>
+  <text class="label-muted" x="660" y="478" text-anchor="middle">编辑面板 1152</text>
+  <text class="label" x="660" y="534" text-anchor="middle">正文 1104</text>
+  <text class="muted mono" x="64" y="620">1920 → 轨 64 → app-content 1600（两侧各 128 留白）→ 内宽 1552 → 树 400 → 面板 1152 → 正文 1104</text>
+
+  <text class="body" x="64" y="664">结论：视口 ≥1664 后内容区恒为 1552px；1920 起两侧各 128px、2560 起各 448px 纯留白，预览再被 1024px 二次封顶。</text>
+  <text class="body" x="64" y="694">根因：① .app-content 全局 max-width: 1600px　② minmax(320px,400px) 在宽屏恒解析为上限 400px　③ 预览固定 1024px。</text>
+
+  <!-- 02 动态 -->
+  <rect class="section" x="40" y="770" width="1520" height="600" rx="12"/>
+  <text class="section-kicker" x="64" y="804">02 · AFTER</text>
+  <text class="section-title" x="64" y="826">动态：app-content 2400px 软顶 + 树 clamp(320px,22vw,400px) + 预览 clamp(1024px,56vw,1280px)</text>
+
+  <text class="strong" x="64" y="856">视口 2560</text>
+  <rect class="frame" x="64" y="866" width="1280" height="140"/>
+  <rect class="rail" x="64" y="866" width="32" height="140"/>
+  <rect class="app" x="120" y="866" width="1200" height="140"/>
+  <rect class="tree" x="132" y="876" width="200" height="120"/>
+  <rect class="panel" x="332" y="876" width="976" height="120"/>
+  <rect class="doc" x="344" y="892" width="952" height="96"/>
+  <text class="label-muted" x="80" y="940" text-anchor="middle">轨 64</text>
+  <text class="label-muted tiny" x="108" y="940" text-anchor="middle">48</text>
+  <text class="label-muted tiny" x="1332" y="940" text-anchor="middle">48</text>
+  <text class="label" x="232" y="940" text-anchor="middle">笔记树 400</text>
+  <text class="label-muted" x="820" y="888" text-anchor="middle">编辑面板 1952</text>
+  <text class="label" x="820" y="944" text-anchor="middle">正文 1904（编辑 / 分栏）</text>
+  <text class="muted mono" x="64" y="1030">2560 → 轨 64 → app-content 2400（两侧各 48 留白）→ 内宽 2352 → 树 400 → 面板 1952 → 正文 1904；预览 1280 居中</text>
+
+  <text class="strong" x="64" y="1066">视口 1920</text>
+  <rect class="frame" x="64" y="1076" width="960" height="140"/>
+  <rect class="rail" x="64" y="1076" width="32" height="140"/>
+  <rect class="app" x="96" y="1076" width="928" height="140"/>
+  <rect class="tree" x="108" y="1086" width="200" height="120"/>
+  <rect class="panel" x="308" y="1086" width="704" height="120"/>
+  <rect class="doc" x="320" y="1102" width="680" height="96"/>
+  <text class="label-muted" x="80" y="1150" text-anchor="middle">轨 64</text>
+  <text class="label" x="208" y="1150" text-anchor="middle">笔记树 400</text>
+  <text class="label-muted" x="660" y="1098" text-anchor="middle">编辑面板 1408</text>
+  <text class="label" x="660" y="1154" text-anchor="middle">正文 1360</text>
+  <text class="muted mono" x="64" y="1240">1920 → 轨 64 → app-content 1856（无留白）→ 内宽 1808 → 树 400 → 面板 1408 → 正文 1360；预览 1075 居中</text>
+
+  <text class="body" x="64" y="1284">增益：2560 视口编辑正文 1104 → 1904（+800）、预览 1024 → 1280（+256）；1920 视口 1104 → 1360（+256）、预览 1024 → 1075。</text>
+  <text class="body" x="64" y="1314">2400px 软顶：2560 视口仅余 48px 边距；3440 视口仍居中留 512px，避免 4K / 超宽下正文无限拉伸。</text>
+
+  <!-- 03 三态 -->
+  <rect class="section" x="40" y="1390" width="1520" height="340" rx="12"/>
+  <text class="section-kicker" x="64" y="1424">03 · VIEW MODES</text>
+  <text class="section-title" x="64" y="1446">三态宽度表现（2560 视口，编辑面板 1952px）</text>
+  <text class="muted" x="1536" y="1446" text-anchor="end">条形比例 0.35</text>
+
+  <text class="strong" x="64" y="1492">edit 编辑</text>
+  <rect class="ghost" x="180" y="1480" width="386" height="12"/>
+  <text class="label-muted" x="574" y="1490">现状 1104</text>
+  <rect class="doc" x="180" y="1496" width="666" height="16"/>
+  <text class="label" x="854" y="1508">动态 1904（max-width: none，铺满面板）</text>
+
+  <text class="strong" x="64" y="1552">split 分栏</text>
+  <rect class="ghost" x="180" y="1540" width="386" height="12"/>
+  <text class="label-muted" x="574" y="1550">现状 1104</text>
+  <rect class="doc" x="180" y="1556" width="666" height="16"/>
+  <rect class="panel" x="511" y="1556" width="4" height="16"/>
+  <text class="label" x="854" y="1568">动态 1904 = 左 944 + 右 944（gap 16）</text>
+
+  <text class="strong" x="64" y="1612">preview 预览</text>
+  <rect class="ghost" x="180" y="1600" width="358" height="12"/>
+  <text class="label-muted" x="546" y="1610">现状 1024</text>
+  <rect class="doc" x="180" y="1616" width="448" height="16"/>
+  <text class="label" x="636" y="1628">动态 1280（clamp 上限，居中，面板内两侧各 336）</text>
+
+  <text class="body" x="64" y="1672">编辑 / 分栏已是 max-width: none，突破 app-content 后自动变宽，无需新规则；预览与恢复 / 错误横幅共用 --notes-preview-width 保持左右对齐。</text>
+  <text class="body" x="64" y="1702">≤1100px 单栏与 ≤600px 全屏面板由既有媒体查询覆盖，三条新规则在这些断点下均不生效，零变化。</text>
+
+  <!-- 04 数值表 -->
+  <rect class="section" x="40" y="1750" width="1520" height="470" rx="12"/>
+  <text class="section-kicker" x="64" y="1784">04 · NUMBERS</text>
+  <text class="section-title" x="64" y="1806">宽度链数值（现状 → 动态，单位 px）</text>
+  <text class="muted" x="1536" y="1806" text-anchor="end">假设导航轨 64px、pa-md-6 = 24px、app-content 为 border-box</text>
+
+  <text class="strong" x="64" y="1842">视口 W</text>
+  <text class="strong" x="170" y="1842">app-content 外宽</text>
+  <text class="strong" x="400" y="1842">笔记树</text>
+  <text class="strong" x="560" y="1842">编辑面板</text>
+  <text class="strong" x="760" y="1842">编辑 / 分栏正文</text>
+  <text class="strong" x="1000" y="1842">预览正文</text>
+  <text class="strong" x="1200" y="1842">单侧外留白</text>
+  <text class="strong" x="1400" y="1842">编辑正文增益</text>
+  <line class="axis" x1="64" y1="1854" x2="1536" y2="1854"/>
+
+  <text class="code mono" x="64" y="1884">1280</text>
+  <text class="code mono" x="170" y="1884">1216 → 1216</text>
+  <text class="code mono" x="400" y="1884">400 → 320</text>
+  <text class="code mono" x="560" y="1884">768 → 848</text>
+  <text class="code mono" x="760" y="1884">720 → 800</text>
+  <text class="code mono" x="1000" y="1884">720 → 800</text>
+  <text class="code mono" x="1200" y="1884">24 → 24</text>
+  <text class="code mono" x="1400" y="1884">+80</text>
+
+  <text class="code mono" x="64" y="1918">1440</text>
+  <text class="code mono" x="170" y="1918">1376 → 1376</text>
+  <text class="code mono" x="400" y="1918">400 → 320</text>
+  <text class="code mono" x="560" y="1918">928 → 1008</text>
+  <text class="code mono" x="760" y="1918">880 → 960</text>
+  <text class="code mono" x="1000" y="1918">880 → 960</text>
+  <text class="code mono" x="1200" y="1918">24 → 24</text>
+  <text class="code mono" x="1400" y="1918">+80</text>
+
+  <text class="code mono" x="64" y="1952">1664</text>
+  <text class="code mono" x="170" y="1952">1600 → 1600</text>
+  <text class="code mono" x="400" y="1952">400 → 366</text>
+  <text class="code mono" x="560" y="1952">1152 → 1186</text>
+  <text class="code mono" x="760" y="1952">1104 → 1138</text>
+  <text class="code mono" x="1000" y="1952">1024 → 1024</text>
+  <text class="code mono" x="1200" y="1952">24 → 24</text>
+  <text class="code mono" x="1400" y="1952">+34</text>
+
+  <text class="code mono" x="64" y="1986">1920</text>
+  <text class="code mono" x="170" y="1986">1600 → 1856</text>
+  <text class="code mono" x="400" y="1986">400 → 400</text>
+  <text class="code mono" x="560" y="1986">1152 → 1408</text>
+  <text class="code mono" x="760" y="1986">1104 → 1360</text>
+  <text class="code mono" x="1000" y="1986">1024 → 1075</text>
+  <text class="code mono" x="1200" y="1986">152 → 24</text>
+  <text class="code mono" x="1400" y="1986">+256</text>
+
+  <text class="code mono" x="64" y="2020">2200</text>
+  <text class="code mono" x="170" y="2020">1600 → 2136</text>
+  <text class="code mono" x="400" y="2020">400 → 400</text>
+  <text class="code mono" x="560" y="2020">1152 → 1688</text>
+  <text class="code mono" x="760" y="2020">1104 → 1640</text>
+  <text class="code mono" x="1000" y="2020">1024 → 1232</text>
+  <text class="code mono" x="1200" y="2020">292 → 24</text>
+  <text class="code mono" x="1400" y="2020">+536</text>
+
+  <text class="code mono" x="64" y="2054">2560</text>
+  <text class="code mono" x="170" y="2054">1600 → 2400</text>
+  <text class="code mono" x="400" y="2054">400 → 400</text>
+  <text class="code mono" x="560" y="2054">1152 → 1952</text>
+  <text class="code mono" x="760" y="2054">1104 → 1904</text>
+  <text class="code mono" x="1000" y="2054">1024 → 1280</text>
+  <text class="code mono" x="1200" y="2054">472 → 72</text>
+  <text class="code mono" x="1400" y="2054">+800</text>
+
+  <text class="code mono" x="64" y="2088">3440</text>
+  <text class="code mono" x="170" y="2088">1600 → 2400</text>
+  <text class="code mono" x="400" y="2088">400 → 400</text>
+  <text class="code mono" x="560" y="2088">1152 → 1952</text>
+  <text class="code mono" x="760" y="2088">1104 → 1904</text>
+  <text class="code mono" x="1000" y="2088">1024 → 1280</text>
+  <text class="code mono" x="1200" y="2088">912 → 512</text>
+  <text class="code mono" x="1400" y="2088">+800</text>
+
+  <text class="muted" x="64" y="2130">单侧外留白 = 视口边缘到编辑面板边缘的距离（app-content 居中边距 + pa-md-6 24px）。</text>
+  <text class="muted" x="64" y="2158">≤1100px 走单栏、≤600px 走全屏面板，两行规则被媒体查询覆盖，数值不适用。</text>
+
+  <!-- 05 规则与断点 -->
+  <rect class="section" x="40" y="2240" width="1520" height="440" rx="12"/>
+  <text class="section-kicker" x="64" y="2274">05 · RULES</text>
+  <text class="section-title" x="64" y="2296">CSS / TS 草案与断点边界</text>
+
+  <rect class="frame" x="64" y="2318" width="720" height="172" rx="8"/>
+  <text class="code mono" x="80" y="2342">/* DefaultLayout.vue */</text>
+  <text class="code mono" x="80" y="2360">.app-content { max-width: 1600px; }</text>
+  <text class="code mono" x="80" y="2378">.app-content-wide { max-width: 2400px; }</text>
+  <text class="code mono" x="80" y="2404">/* NotesView.vue */</text>
+  <text class="code mono" x="80" y="2422">.notes-workspace { grid-template-columns:</text>
+  <text class="code mono" x="80" y="2440">  clamp(320px, 22vw, 400px) minmax(0, 1fr); }</text>
+  <text class="code mono" x="80" y="2466">.notes-editor-scroll { --notes-preview-width:</text>
+  <text class="code mono" x="80" y="2484">  clamp(1024px, 56vw, 1280px); }</text>
+
+  <rect class="frame" x="800" y="2318" width="736" height="172" rx="8"/>
+  <text class="code mono" x="816" y="2342">// router/guard.ts · RouteMeta</text>
+  <text class="code mono" x="816" y="2360">wideContent?: boolean</text>
+  <text class="code mono" x="816" y="2386">// router/index.ts · notes 路由 meta</text>
+  <text class="code mono" x="816" y="2404">wideContent: true</text>
+  <text class="code mono" x="816" y="2430">// DefaultLayout.vue</text>
+  <text class="code mono" x="816" y="2448">const route = useRoute()</text>
+  <text class="code mono" x="816" y="2466">:class="{ 'app-content-wide':</text>
+  <text class="code mono" x="816" y="2484">  route.meta.wideContent === true }"</text>
+
+  <line class="axis" x1="64" y1="2560" x2="1520" y2="2560"/>
+  <line class="tick" x1="318" y1="2552" x2="318" y2="2568"/>
+  <text class="label-muted" x="318" y="2544" text-anchor="middle">600 全屏面板</text>
+  <line class="tick" x1="470" y1="2552" x2="470" y2="2568"/>
+  <text class="label-muted" x="470" y="2586" text-anchor="middle">960 pa-md-6</text>
+  <line class="tick" x1="530" y1="2552" x2="530" y2="2568"/>
+  <text class="label-muted" x="530" y="2544" text-anchor="middle">1100 单栏</text>
+  <line class="tick" x1="680" y1="2552" x2="680" y2="2568"/>
+  <text class="label-muted" x="680" y="2586" text-anchor="middle">1455 树开始 &gt;320</text>
+  <line class="tick" x1="834" y1="2552" x2="834" y2="2568"/>
+  <text class="label-muted" x="834" y="2544" text-anchor="middle">1818 树封顶 400</text>
+  <line class="tick" x1="1032" y1="2552" x2="1032" y2="2568"/>
+  <text class="label-muted" x="1032" y="2586" text-anchor="middle">2286 预览封顶 1280</text>
+  <line class="tick" x1="1107" y1="2552" x2="1107" y2="2568"/>
+  <text class="label-muted" x="1107" y="2544" text-anchor="middle">2464 app-content 封顶</text>
+  <text class="label-muted" x="1520" y="2586" text-anchor="end">3440</text>
+  <text class="muted" x="64" y="2626">断点语义：树宽 22vw 在 ≤1455px 恒为 320px（比现状 400px 更窄，让出 80px 给正文），≥1818px 恒为 400px（与现状一致）。</text>
+  <text class="muted" x="64" y="2654">预览 56vw 在 ≤1828px 恒为 1024px（与现状完全一致），≥2286px 恒为 1280px；app-content 2400px 软顶自 ≥2464px 视口起生效（v-main = 视口 − 64）。</text>
+</svg>

@@ -39,6 +39,7 @@ const routes: RouteRecordRaw[] = [
           title: 'nav.notes',
           showInNav: true,
           icon: 'mdi-notebook-outline',
+          wideContent: true,
         },
       },
       {

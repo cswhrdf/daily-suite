@@ -1363,7 +1363,7 @@ onBeforeUnmount(() => {
               :message="store.detailRequest.error.message"
               @retry="retryDetail"
             />
-            <article class="notes-document">
+            <article class="notes-document" :class="`notes-document-${viewMode}`">
               <div
                 class="notes-editor-body"
                 :class="{
@@ -1645,7 +1645,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .notes-workspace {
   display: grid;
-  grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
+  grid-template-columns: clamp(320px, 22vw, 400px) minmax(0, 1fr);
   height: calc(100dvh - 96px);
   min-height: 580px;
   overflow: hidden;
@@ -1819,6 +1819,9 @@ onBeforeUnmount(() => {
 }
 
 .notes-editor-scroll {
+  /* 预览正文与其横幅共用同一动态上限，确保左右边缘对齐。 */
+  --notes-preview-width: clamp(1024px, 56vw, 1280px);
+
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1844,6 +1847,19 @@ onBeforeUnmount(() => {
   max-width: none;
 }
 
+/* 横幅与正文左右边缘对齐：跟随当前视图模式的文档宽度。 */
+.notes-editor-scroll:has(.notes-document-edit) .notes-document-recovery,
+.notes-editor-scroll:has(.notes-document-split) .notes-document-recovery,
+.notes-editor-scroll:has(.notes-document-edit) .notes-document-error,
+.notes-editor-scroll:has(.notes-document-split) .notes-document-error {
+  max-width: none;
+}
+
+.notes-editor-scroll:has(.notes-document-preview) .notes-document-recovery,
+.notes-editor-scroll:has(.notes-document-preview) .notes-document-error {
+  max-width: var(--notes-preview-width);
+}
+
 .notes-document {
   width: calc(100% - 48px);
   max-width: 900px;
@@ -1853,6 +1869,16 @@ onBeforeUnmount(() => {
 
 .notes-document:has(.notes-editor-body-split) {
   max-width: none;
+}
+
+/* 视图模式宽度：编辑/分栏铺满面板，预览限制可读行宽并居中。 */
+.notes-document-edit,
+.notes-document-split {
+  max-width: none;
+}
+
+.notes-document-preview {
+  max-width: var(--notes-preview-width);
 }
 
 .notes-editor-body-split {

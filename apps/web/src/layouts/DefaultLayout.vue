@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useDisplay } from 'vuetify'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import GlobalQuickAdd from '@/components/global/GlobalQuickAdd.vue'
 import GlobalStickyNoteDrawer from '@/components/global/GlobalStickyNoteDrawer.vue'
@@ -14,6 +14,7 @@ import { useUiStore } from '@/stores/ui'
 import { quickAddLocation, type QuickAddType } from '@/types/globalActions'
 import { localDayKey } from '@/utils/calendar'
 
+const route = useRoute()
 const router = useRouter()
 const uiStore = useUiStore()
 const { smAndDown } = useDisplay()
@@ -40,7 +41,10 @@ function handleNavigationAction(action: string): void {
   <app-navigation-drawer :items="navItems" @action="handleNavigationAction" />
 
   <v-main>
-    <div class="app-content pa-4 pa-sm-5 pa-md-6">
+    <div
+      class="app-content pa-4 pa-sm-5 pa-md-6"
+      :class="{ 'app-content-wide': route.meta.wideContent === true }"
+    >
       <router-view />
     </div>
   </v-main>
@@ -57,5 +61,10 @@ function handleNavigationAction(action: string): void {
   width: 100%;
   max-width: 1600px;
   margin-inline: auto;
+}
+
+/* 笔记页等宽屏路由允许内容区突破全局封顶，超宽屏再由 2400px 软顶兜住。 */
+.app-content-wide {
+  max-width: 2400px;
 }
 </style>

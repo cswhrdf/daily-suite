@@ -584,11 +584,13 @@ describe('NotesView', () => {
     await flushPromises()
     expect(wrapper.findComponent(NoteSourceEditor).exists()).toBe(true)
     expect(wrapper.findComponent(NotePreview).exists()).toBe(false)
+    expect(wrapper.get('.notes-document').classes()).toContain('notes-document-edit')
 
     await wrapper.get('[data-test="note-view-preview"]').trigger('click')
     await flushPromises()
     expect(wrapper.findComponent(NoteSourceEditor).exists()).toBe(false)
     expect(wrapper.findComponent(NotePreview).props('pluginKeys')).toEqual(['math_katex'])
+    expect(wrapper.get('.notes-document').classes()).toContain('notes-document-preview')
     expect(wrapper.find('[data-test="note-breadcrumb"]').text()).toContain('项目')
     for (const command of ['bold', 'italic', 'undo', 'redo']) {
       expect(
@@ -602,6 +604,7 @@ describe('NotesView', () => {
     await wrapper.get('[data-test="note-view-split"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('.notes-editor-body-split').exists()).toBe(true)
+    expect(wrapper.get('.notes-document').classes()).toContain('notes-document-split')
     expect(wrapper.findComponent(NoteSourceEditor).exists()).toBe(true)
     expect(wrapper.findComponent(NotePreview).exists()).toBe(true)
     wrapper.findComponent(NoteSourceEditor).vm.$emit('update:content', '# 分屏新正文')
@@ -613,6 +616,7 @@ describe('NotesView', () => {
     await flushPromises()
     expect(wrapper.findComponent(NoteSourceEditor).exists()).toBe(true)
     expect(wrapper.findComponent(NotePreview).exists()).toBe(false)
+    expect(wrapper.get('.notes-document').classes()).toContain('notes-document-edit')
     expect(wrapper.find('[data-test="note-breadcrumb"]').text()).toContain('项目')
     wrapper.unmount()
   })

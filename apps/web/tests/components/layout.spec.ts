@@ -514,6 +514,7 @@ describe('DefaultLayout', () => {
         { path: '/', component: page, meta: { showInNav: true, title: 'nav.home' } },
         { path: '/todos', component: page, meta: { showInNav: true, title: 'nav.todos' } },
         { path: '/calendar', component: page, meta: { showInNav: true, title: 'nav.calendar' } },
+        { path: '/notes', component: page, meta: { wideContent: true } },
       ],
     })
     await router.push('/')
@@ -529,8 +530,9 @@ describe('DefaultLayout', () => {
           GlobalStickyNoteDrawer: true,
           GlobalTagDrawer: true,
           GlobalSnackbar: true,
-          // VMain 依赖 Vuetify 布局上下文，单测里替换为桩组件避免注入缺失。
-          VMain: true,
+          // VMain 依赖 Vuetify 布局上下文，单测里替换为桩组件避免注入缺失；
+          // 桩需渲染默认插槽，才能断言 .app-content 上的宽屏 class。
+          VMain: { template: '<main><slot /></main>' },
         },
       },
     })
@@ -562,6 +564,15 @@ describe('DefaultLayout', () => {
     uiStore.closeStickyNotes()
     wrapper.findComponent(AppBottomNavigation).vm.$emit('action', 'unknown')
     expect(uiStore.stickyNoteDrawerOpen).toBe(false)
+
+    // 宽屏路由带 app-content-wide，普通路由不带；来回切换后 class 正确增删。
+    expect(wrapper.get('.app-content').classes()).not.toContain('app-content-wide')
+    await router.push('/notes')
+    await nextTick()
+    expect(wrapper.get('.app-content').classes()).toContain('app-content-wide')
+    await router.push('/')
+    await nextTick()
+    expect(wrapper.get('.app-content').classes()).not.toContain('app-content-wide')
     wrapper.unmount()
   })
 })

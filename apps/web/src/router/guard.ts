@@ -13,6 +13,8 @@ declare module 'vue-router' {
     showInNav?: boolean
     /** 导航图标的 mdi 名称。 */
     icon?: string
+    /** 是否允许内容区突破全局宽度封顶（宽屏动态宽度）。 */
+    wideContent?: boolean
   }
 }
 
