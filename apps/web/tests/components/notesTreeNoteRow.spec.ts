@@ -181,6 +181,25 @@ describe('NotesTreeNoteRow', () => {
     wrapper.unmount()
   })
 
+  it('公开与样式绑定图标可同时显示，状态写入可访问名称', async () => {
+    const { wrapper, note } = await mountRow()
+    expect(wrapper.find('.notes-tree-share-icon').exists()).toBe(false)
+    expect(wrapper.find('.notes-tree-style-icon').exists()).toBe(false)
+
+    await wrapper.setProps({ note: { ...note, is_public: true, style_ids: [1] } })
+
+    const selectButton = wrapper.get(`[data-test="note-select-${String(note.id)}"]`)
+    expect(wrapper.find('.notes-tree-share-icon').exists()).toBe(true)
+    expect(wrapper.find('.notes-tree-style-icon').exists()).toBe(true)
+    expect(wrapper.get('.notes-tree-share-icon').attributes('title')).toBe(
+      `笔记“${note.title}”已公开`,
+    )
+    expect(wrapper.get('.notes-tree-style-icon').attributes('title')).toBe('已绑定样式')
+    expect(selectButton.text()).toContain('已公开')
+    expect(selectButton.text()).toContain('已绑定样式')
+    wrapper.unmount()
+  })
+
   it('右键菜单提供七项四组，并按项抛出对应事件', async () => {
     const { wrapper, note } = await mountRow()
     await openMenu(wrapper)
@@ -194,7 +213,7 @@ describe('NotesTreeNoteRow', () => {
       `note-menu-graph-${id}`,
       `note-menu-move-${id}`,
       `note-menu-duplicate-${id}`,
-      `note-menu-plugins-${id}`,
+      `note-menu-style-${id}`,
       `note-menu-export-${id}`,
       `note-menu-delete-${id}`,
     ])
@@ -219,8 +238,8 @@ describe('NotesTreeNoteRow', () => {
     expect(wrapper.emitted('duplicate-note')).toEqual([[note]])
 
     await openMenu(wrapper)
-    await clickDocument(`note-menu-plugins-${id}`)
-    expect(wrapper.emitted('plugins-note')).toEqual([[note]])
+    await clickDocument(`note-menu-style-${id}`)
+    expect(wrapper.emitted('style-note')).toEqual([[note]])
 
     await openMenu(wrapper)
     await clickDocument(`note-menu-export-${id}`)

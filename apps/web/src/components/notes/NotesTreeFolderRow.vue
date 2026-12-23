@@ -28,8 +28,8 @@ const emit = defineEmits<{
   'delete-folder': [folder: Folder]
   'export-folder': [folder: Folder]
   'move-folder-to': [payload: NotesTreeMoveTarget]
-  'plugins-folder': [folder: Folder]
   select: [id: number]
+  'style-folder': [folder: Folder]
   toggle: [id: number]
 }>()
 
@@ -48,6 +48,7 @@ const toggleLabel = computed(() =>
     ? t('notes.folders.expand', { name: props.folder.name })
     : t('notes.folders.collapse', { name: props.folder.name }),
 )
+const hasStyleBinding = computed(() => (props.folder.style_ids ?? []).length > 0)
 const toggleActionTitle = computed(() =>
   props.collapsed ? t('notes.contextMenu.expand') : t('notes.contextMenu.collapse'),
 )
@@ -105,9 +106,9 @@ function requestCreateNote(): void {
   emit('create-note', props.folder.id)
 }
 
-function requestPlugins(): void {
+function requestStyle(): void {
   closeMenu()
-  emit('plugins-folder', props.folder)
+  emit('style-folder', props.folder)
 }
 
 function requestExport(): void {
@@ -274,6 +275,21 @@ onBeforeUnmount(() => {
             size="16"
             :title="t('notes.sharing.toggle.folderPublicTitle', { name: folder.name })"
           />
+          <v-icon
+            v-if="hasStyleBinding"
+            aria-hidden="true"
+            class="notes-tree-style-icon"
+            color="primary"
+            icon="mdi-palette"
+            size="16"
+            :title="t('notes.styles.tree.boundTitle')"
+          />
+          <span v-if="folder.is_public" class="notes-tree-sr-only">
+            {{ t('notes.styles.tree.publicTitle') }}
+          </span>
+          <span v-if="hasStyleBinding" class="notes-tree-sr-only">
+            {{ t('notes.styles.tree.boundAria') }}
+          </span>
         </button>
         <div class="notes-tree-actions">
           <v-btn
@@ -376,14 +392,14 @@ onBeforeUnmount(() => {
           </v-list>
         </v-menu>
       </v-list-item>
-      <v-list-item
-        :data-test="`folder-menu-plugins-${folder.id}`"
-        prepend-icon="mdi-tune-variant"
-        role="menuitem"
-        :title="t('notes.contextMenu.plugins')"
-        @click="requestPlugins"
-      />
       <v-divider />
+      <v-list-item
+        :data-test="`folder-menu-style-${folder.id}`"
+        prepend-icon="mdi-palette-outline"
+        role="menuitem"
+        :title="t('notes.contextMenu.styles')"
+        @click="requestStyle"
+      />
       <v-list-item
         :data-test="`folder-menu-share-${folder.id}`"
         :disabled="togglingShare"
@@ -410,7 +426,6 @@ onBeforeUnmount(() => {
           </v-chip>
         </template>
       </v-list-item>
-      <v-divider />
       <v-list-item
         :data-test="`folder-menu-export-${folder.id}`"
         prepend-icon="mdi-folder-download-outline"
@@ -502,8 +517,18 @@ onBeforeUnmount(() => {
   }
 }
 
-.notes-tree-share-icon {
+.notes-tree-share-icon,
+.notes-tree-style-icon {
   flex-shrink: 0;
+}
+
+.notes-tree-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .notes-tree-actions {

@@ -1,6 +1,6 @@
 import { flushPromises, mount, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { VDialog, VSelect, VSwitch, VTextField } from 'vuetify/components'
+import { VDialog, VSwitch, VTextField } from 'vuetify/components'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
@@ -15,6 +15,7 @@ import NotePreview from '@/components/notes/NotePreview.vue'
 import NotesBrowser from '@/components/notes/NotesBrowser.vue'
 import NoteShareToggle from '@/components/notes/NoteShareToggle.vue'
 import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
+import StylePickerDialog from '@/components/notes/StylePickerDialog.vue'
 import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
@@ -24,13 +25,7 @@ import { useNotesStore } from '@/stores/notes'
 import { useUiStore } from '@/stores/ui'
 import NotesView from '@/views/NotesView.vue'
 
-import {
-  copyMarkdownNoteFixtures,
-  copyPluginDefinitionFixtures,
-  folderFixtures,
-  pluginConfigFixture,
-  toNoteDetail,
-} from '../fixtures/entities'
+import { copyMarkdownNoteFixtures, folderFixtures, toNoteDetail } from '../fixtures/entities'
 import {
   NoteSourceEditorStub,
   noteSourceEditorApplyEdit,
@@ -70,9 +65,11 @@ const mocks = vi.hoisted(() => ({
   updateFolder: vi.fn(),
   moveFolder: vi.fn(),
   removeFolder: vi.fn(),
-  listDefinitions: vi.fn(),
-  listConfigs: vi.fn(),
-  updateConfigs: vi.fn(),
+  listStyles: vi.fn(),
+  createStyle: vi.fn(),
+  updateStyle: vi.fn(),
+  deleteStyle: vi.fn(),
+  setStyleGlobal: vi.fn(),
   getSharedIndex: vi.fn(),
   getSharedFolders: vi.fn(),
 }))
@@ -99,15 +96,13 @@ vi.mock('@/api/folders', () => ({
   move: mocks.moveFolder,
   remove: mocks.removeFolder,
 }))
-vi.mock('@/api/plugins', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/api/plugins')>()
-  return {
-    ...actual,
-    listDefinitions: mocks.listDefinitions,
-    listConfigs: mocks.listConfigs,
-    updateConfigs: mocks.updateConfigs,
-  }
-})
+vi.mock('@/api/styles', () => ({
+  listStyles: mocks.listStyles,
+  createStyle: mocks.createStyle,
+  updateStyle: mocks.updateStyle,
+  deleteStyle: mocks.deleteStyle,
+  setStyleGlobal: mocks.setStyleGlobal,
+}))
 
 const exportMocks = vi.hoisted(() => ({
   exportNoteMarkdown: vi.fn(),
@@ -141,6 +136,31 @@ function foldersCopy(): Folder[] {
   return folderFixtures.map((folder) => ({ ...folder }))
 }
 
+function styleFixtures(): {
+  id: number
+  name: string
+  css: string
+  is_global: boolean
+  updated_at: string
+}[] {
+  return [
+    {
+      id: 11,
+      name: '论文排版',
+      css: '.paper{font-size:14px}',
+      is_global: false,
+      updated_at: '2026-12-03T08:00:00Z',
+    },
+    {
+      id: 12,
+      name: '便签底色',
+      css: '.card{background:#fff}',
+      is_global: false,
+      updated_at: '2026-12-02T08:00:00Z',
+    },
+  ]
+}
+
 interface MountedView {
   wrapper: VueWrapper
   store: ReturnType<typeof useNotesStore>
@@ -153,6 +173,7 @@ async function makeRouter(initialPath = '/notes'): Promise<Router> {
     routes: [
       { path: '/notes', component: { template: '<div />' } },
       { path: '/notes/graph', component: { template: '<div />' } },
+      { path: '/notes/styles', name: 'notes-styles', component: { template: '<div />' } },
       { path: '/notes/shared', name: 'notes-shared', component: { template: '<div />' } },
       {
         path: '/notes/shared/:id',
@@ -322,16 +343,6 @@ async function dirtyEditor(wrapper: VueWrapper, content = '尚未保存的正文
   await flushPromises()
 }
 
-function select(wrapper: VueWrapper, testId: string): VueWrapper<VSelect> {
-  const component = wrapper
-    .findAllComponents(VSelect)
-    .find((item) => item.attributes('data-test') === testId)
-  if (component === undefined) {
-    throw new Error(`找不到选择框：${testId}`)
-  }
-  return component
-}
-
 async function clickDocument(testId: string): Promise<void> {
   const element = document.querySelector(`[data-test="${testId}"]`)
   if (!(element instanceof HTMLElement)) {
@@ -341,23 +352,10 @@ async function clickDocument(testId: string): Promise<void> {
   await flushPromises()
 }
 
-function clickCloseInCard(titlePart: string): void {
-  const card = [...document.querySelectorAll('.v-card')].find(
-    (element) => element.querySelector('.v-card-title')?.textContent.includes(titlePart) ?? false,
-  )
-  const button = [...(card?.querySelectorAll('button') ?? [])].find(
-    (candidate) => candidate.textContent.trim() === '关闭',
-  )
-  if (!(button instanceof HTMLButtonElement)) {
-    throw new Error(`找不到弹窗关闭按钮：${titlePart}`)
-  }
-  button.click()
-}
-
 /** 点击侧栏文件夹行的 ⋯ 别名按钮，再点菜单项。 */
 async function clickFolderAction(
   wrapper: VueWrapper,
-  action: 'folder-delete' | 'folder-plugins',
+  action: 'folder-delete' | 'folder-style',
   id: number,
 ): Promise<void> {
   await wrapper.get(`[data-test="folder-actions-${String(id)}"]`).trigger('click')
@@ -392,9 +390,7 @@ beforeEach(() => {
     const note = copyMarkdownNoteFixtures().find((item) => item.id === id)
     return Promise.resolve(toNoteDetail(required(note, `笔记 ${String(id)}`)))
   })
-  mocks.listDefinitions.mockImplementation(() => Promise.resolve(copyPluginDefinitionFixtures()))
-  mocks.listConfigs.mockResolvedValue([])
-  mocks.updateConfigs.mockResolvedValue([])
+  mocks.listStyles.mockImplementation(() => Promise.resolve(styleFixtures()))
   exportMocks.exportNoteMarkdown.mockReset().mockReturnValue('项目决策记录.md')
   exportMocks.exportFolderZip.mockReset().mockReturnValue({ fileName: '工作.zip', count: 2 })
   useSnackbarState().dismiss()
@@ -445,10 +441,10 @@ describe('NotesView', () => {
 
     // 插件与删除已并入侧栏右键菜单，文档头不再有「更多操作」。
     expect(wrapper.find('[data-test="note-more-menu"]').exists()).toBe(false)
-    expect(document.querySelector('[data-test="note-menu-plugins-1"]')).toBeNull()
+    expect(document.querySelector('[data-test="note-menu-style-1"]')).toBeNull()
     expect(document.querySelector('[data-test="note-menu-delete-1"]')).toBeNull()
     await openNoteMenu(wrapper, 1)
-    expect(document.querySelector('[data-test="note-menu-plugins-1"]')).not.toBeNull()
+    expect(document.querySelector('[data-test="note-menu-style-1"]')).not.toBeNull()
     expect(document.querySelector('[data-test="note-menu-delete-1"]')).not.toBeNull()
 
     // 格式工具栏：历史组在最左，共五组胶囊（末尾为插入笔记链接）。
@@ -752,7 +748,7 @@ describe('NotesView', () => {
     }
     openContextMenu(mobileRow)
     await flushPromises()
-    for (const testId of ['note-menu-plugins-1', 'note-menu-delete-1']) {
+    for (const testId of ['note-menu-style-1', 'note-menu-delete-1']) {
       const item = document.querySelector(`[data-test="${testId}"]`)
       expect(item, testId).not.toBeNull()
       expect(item?.textContent.trim(), testId).not.toBe('')
@@ -765,6 +761,14 @@ describe('NotesView', () => {
     mocks.get.mockResolvedValueOnce({
       ...detail,
       resolved_plugins: { math_katex: true, mermaid: false, html_style: true },
+      resolved_styles: [
+        {
+          id: 11,
+          name: '无 CSS 样式',
+          is_global: false,
+          updated_at: '2026-12-03T08:00:00Z',
+        },
+      ],
     })
     const { wrapper } = await mountView()
     await wrapper.get('[data-test="note-create-browser"]').trigger('click')
@@ -779,47 +783,32 @@ describe('NotesView', () => {
       'html_style',
       'math_katex',
     ])
+    expect(wrapper.findComponent(NotePreview).props('resolvedStyleCssList')).toEqual([''])
     wrapper.unmount()
   })
 
-  it('文件夹浮层按 folder 作用域读取并保存三态完整快照', async () => {
-    mocks.listConfigs.mockResolvedValueOnce([
-      pluginConfigFixture('mermaid', 'folder', 1, 'enabled'),
-    ])
+  it('文件夹样式对话框多选应用样式并刷新当前笔记详情', async () => {
     const { wrapper } = await mountView()
-    await clickFolderAction(wrapper, 'folder-plugins', 1)
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    const detailCalls = mocks.get.mock.calls.length
+    await clickFolderAction(wrapper, 'folder-style', 1)
+    await flushPromises()
+    expect(document.body.textContent).toContain('样式设置 · 文件夹“工作”')
 
-    expect(mocks.listConfigs).toHaveBeenCalledWith({ scope_type: 'folder', scope_id: 1 })
-    expect(select(wrapper, 'plugin-state-folder-mermaid').props('modelValue')).toBe('enabled')
-    select(wrapper, 'plugin-state-folder-math_katex').vm.$emit('update:modelValue', 'enabled')
-    select(wrapper, 'plugin-state-folder-mermaid').vm.$emit('update:modelValue', 'inherit')
-    select(wrapper, 'plugin-state-folder-html_style').vm.$emit('update:modelValue', 'disabled')
-    mocks.updateConfigs.mockResolvedValueOnce([
-      pluginConfigFixture('math_katex', 'folder', 1, 'enabled'),
-      pluginConfigFixture('mermaid', 'folder', 1, 'inherit'),
-      pluginConfigFixture('html_style', 'folder', 1, 'disabled'),
-    ])
-    await clickDocument('plugin-config-save-folder')
+    document.querySelector<HTMLInputElement>('[data-test="style-picker-check-11"]')?.click()
+    await flushPromises()
+    mocks.updateFolder.mockResolvedValueOnce({ ...at(folderFixtures, 0), style_ids: [11] })
+    await clickDocument('style-picker-apply')
+    await flushPromises()
 
-    expect(mocks.updateConfigs).toHaveBeenCalledWith({
-      scope_type: 'folder',
-      scope_id: 1,
-      configs: [
-        { plugin_key: 'math_katex', state: 'enabled' },
-        { plugin_key: 'mermaid', state: 'inherit' },
-        { plugin_key: 'html_style', state: 'disabled' },
-      ],
-    })
-    expect(wrapper.find('[data-test="plugin-config-save-folder"]').exists()).toBe(false)
-    expect(useSnackbarState().state.message).toBe('插件设置已保存。')
+    expect(mocks.updateFolder).toHaveBeenCalledWith(1, { style_ids: [11] })
+    expect(mocks.get.mock.calls.length).toBe(detailCalls + 1)
+    expect(useSnackbarState().state.message).toContain('已应用到文件夹“工作”')
     wrapper.unmount()
   })
 
-  it('笔记级三态按 note 作用域保存，刷新插件时保留源码编辑器实例', async () => {
-    mocks.get.mockResolvedValueOnce({
-      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
-      resolved_plugins: { math_katex: true, mermaid: true, html_style: false },
-    })
+  it('笔记样式对话框应用多选样式并保留未保存正文', async () => {
     const { wrapper } = await mountView()
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()
@@ -827,45 +816,28 @@ describe('NotesView', () => {
     await dirtyEditor(wrapper, '尚未保存的正文')
 
     await openNoteMenu(wrapper, 1)
-    await clickDocument('note-menu-plugins-1')
+    await clickDocument('note-menu-style-1')
     await flushPromises()
-    expect(mocks.listConfigs).toHaveBeenCalledWith({ scope_type: 'note', scope_id: 1 })
-    select(wrapper, 'plugin-state-note-math_katex').vm.$emit('update:modelValue', 'disabled')
-    select(wrapper, 'plugin-state-note-mermaid').vm.$emit('update:modelValue', 'inherit')
-    select(wrapper, 'plugin-state-note-html_style').vm.$emit('update:modelValue', 'enabled')
-    mocks.updateConfigs.mockResolvedValueOnce([
-      pluginConfigFixture('math_katex', 'note', 1, 'disabled'),
-      pluginConfigFixture('mermaid', 'note', 1, 'inherit'),
-      pluginConfigFixture('html_style', 'note', 1, 'enabled'),
-    ])
-    mocks.get.mockResolvedValueOnce({
+    expect(document.body.textContent).toContain('样式设置 · 笔记“项目决策记录”')
+    document.querySelector<HTMLInputElement>('[data-test="style-picker-check-11"]')?.click()
+    await flushPromises()
+    mocks.update.mockResolvedValueOnce({
       ...toNoteDetail(at(copyMarkdownNoteFixtures(), 0)),
-      resolved_plugins: { math_katex: false, mermaid: true, html_style: true },
+      style_ids: [11],
+      resolved_styles: [at(styleFixtures(), 0)],
     })
-    await clickDocument('plugin-config-save-note')
+    await clickDocument('style-picker-apply')
+    await flushPromises()
 
-    expect(mocks.updateConfigs).toHaveBeenCalledWith({
-      scope_type: 'note',
-      scope_id: 1,
-      configs: [
-        { plugin_key: 'math_katex', state: 'disabled' },
-        { plugin_key: 'mermaid', state: 'inherit' },
-        { plugin_key: 'html_style', state: 'enabled' },
-      ],
-    })
-    expect(mocks.get).toHaveBeenCalledTimes(2)
+    expect(mocks.update).toHaveBeenCalledWith(1, { style_ids: [11] })
     expect(wrapper.get('[data-test="note-source-editor-stub"]').element).toBe(editorElement)
     expect(wrapper.findComponent(NoteSourceEditor).props('content')).toBe('尚未保存的正文')
+    expect(saveStatus(wrapper)).toContain('未保存')
     await wrapper.get('[data-test="note-view-split"]').trigger('click')
     await flushPromises()
-    expect(wrapper.findComponent(NotePreview).props('pluginKeys')).toEqual([
-      'html_style',
-      'mermaid',
+    expect(wrapper.findComponent(NotePreview).props('resolvedStyleCssList')).toEqual([
+      '.paper{font-size:14px}',
     ])
-    // 插件刷新不覆盖正文草稿，未保存状态保持。
-    expect(wrapper.findComponent(NoteSourceEditor).props('content')).toBe('尚未保存的正文')
-    expect(saveStatus(wrapper)).toContain('未保存')
-    expect(wrapper.find('[data-test="plugin-config-save-note"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -1000,7 +972,8 @@ describe('NotesView', () => {
   it('侧栏头部提供标题与计数，新建笔记与新建文件夹并排，搜索提示就地显示且底部提示仅非搜索态出现', async () => {
     const { wrapper } = await mountView()
     const header = wrapper.get('.notes-browser-header')
-    expect(header.get('h2').text()).toBe('笔记')
+    expect(header.get('[data-test="browser-view-mine"]').text()).toBe('我的笔记')
+    expect(header.get('[data-test="browser-view-shared"]').text()).toBe('共享笔记')
     expect(header.text()).toContain('共 3 篇')
 
     // 搜索框内嵌弱化，右侧补快捷键提示；搜索行只保留搜索框本身。
@@ -1835,7 +1808,66 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('插件面板支持任意目标笔记，配置非当前笔记后不刷新当前详情', async () => {
+  it('共享入口、样式管理跳转与失效目标安全处理', async () => {
+    const { wrapper, router } = await mountView()
+    await wrapper.get('[data-test="browser-view-shared"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.name).toBe('notes-shared')
+    })
+    await router.push('/notes')
+    await flushPromises()
+
+    // 无效目标不会打开样式对话框。
+    const tree = wrapper.findComponent(NotesTreeLevel)
+    tree.vm.$emit('style-folder', { ...at(folderFixtures, 0), id: 999 })
+    await flushPromises()
+    expect(wrapper.findComponent(StylePickerDialog).props('modelValue')).toBe(false)
+    tree.vm.$emit('style-note', { ...at(copyMarkdownNoteFixtures(), 0), id: 999 })
+    await flushPromises()
+    expect(wrapper.findComponent(StylePickerDialog).props('modelValue')).toBe(false)
+
+    // 从对话框进入样式设计页并忽略无关的打开态更新。
+    await openNoteMenu(wrapper, 1)
+    await clickDocument('note-menu-style-1')
+    await flushPromises()
+    wrapper.findComponent(StylePickerDialog).vm.$emit('update:modelValue', true)
+    await flushPromises()
+    expect(wrapper.findComponent(StylePickerDialog).props('modelValue')).toBe(true)
+    await clickDocument('style-picker-manage')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/notes/styles')
+    })
+
+    // 未打开笔记时应用文件夹样式不触发详情刷新；打开后刷新失败提示回滚。
+    await router.push('/notes')
+    await flushPromises()
+    const getCalls = mocks.get.mock.calls.length
+    await clickFolderAction(wrapper, 'folder-style', 1)
+    await flushPromises()
+    document.querySelector<HTMLInputElement>('[data-test="style-picker-check-11"]')?.click()
+    await flushPromises()
+    mocks.updateFolder.mockResolvedValueOnce({ ...at(folderFixtures, 0), style_ids: [11] })
+    await clickDocument('style-picker-apply')
+    await flushPromises()
+    expect(mocks.get.mock.calls.length).toBe(getCalls)
+
+    await wrapper.get('[data-test="note-select-1"]').trigger('click')
+    await flushPromises()
+    await clickFolderAction(wrapper, 'folder-style', 1)
+    await flushPromises()
+    document.querySelector<HTMLInputElement>('[data-test="style-picker-check-11"]')?.click()
+    document.querySelector<HTMLInputElement>('[data-test="style-picker-check-12"]')?.click()
+    await flushPromises()
+    mocks.updateFolder.mockResolvedValueOnce({ ...at(folderFixtures, 0), style_ids: [12] })
+    mocks.get.mockRejectedValueOnce(apiError('刷新失败'))
+    await clickDocument('style-picker-apply')
+    await vi.waitFor(() => {
+      expect(useSnackbarState().state.message).toContain('刷新失败')
+    })
+    wrapper.unmount()
+  })
+
+  it('样式对话框支持任意目标笔记，应用非当前笔记不刷新当前详情', async () => {
     const { wrapper, store } = await mountView()
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()
@@ -1843,20 +1875,18 @@ describe('NotesView', () => {
     const detailRequests = mocks.get.mock.calls.length
 
     await openNoteMenu(wrapper, 2)
-    await clickDocument('note-menu-plugins-2')
+    await clickDocument('note-menu-style-2')
     await flushPromises()
-    expect(mocks.listConfigs).toHaveBeenCalledWith({ scope_type: 'note', scope_id: 2 })
-
-    await clickDocument('plugin-config-save-note')
-    expect(mocks.updateConfigs).toHaveBeenCalledWith({
-      scope_type: 'note',
-      scope_id: 2,
-      configs: [
-        { plugin_key: 'math_katex', state: 'inherit' },
-        { plugin_key: 'mermaid', state: 'inherit' },
-        { plugin_key: 'html_style', state: 'inherit' },
-      ],
+    document.querySelector<HTMLInputElement>('[data-test="style-picker-check-11"]')?.click()
+    await flushPromises()
+    mocks.update.mockResolvedValueOnce({
+      ...toNoteDetail(at(copyMarkdownNoteFixtures(), 1)),
+      style_ids: [11],
     })
+    await clickDocument('style-picker-apply')
+    await flushPromises()
+
+    expect(mocks.update).toHaveBeenCalledWith(2, { style_ids: [11] })
     expect(mocks.get.mock.calls.length).toBe(detailRequests)
     expect(store.activeNoteId).toBe(1)
     wrapper.unmount()
@@ -2465,17 +2495,20 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('新建返回空结果或失败时保留草稿，插件刷新失败回滚提示', async () => {
-    const pluginMount = await mountView()
-    await pluginMount.wrapper.get('[data-test="note-select-1"]').trigger('click')
+  it('新建返回空结果或失败时保留草稿，样式保存失败回滚提示', async () => {
+    const styleMount = await mountView()
+    await styleMount.wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()
-    await openNoteMenu(pluginMount.wrapper, 1)
-    await clickDocument('note-menu-plugins-1')
+    await openNoteMenu(styleMount.wrapper, 1)
+    await clickDocument('note-menu-style-1')
     await flushPromises()
-    mocks.get.mockRejectedValueOnce(apiError('刷新失败'))
-    await clickDocument('plugin-config-save-note')
+    document.querySelector<HTMLInputElement>('[data-test="style-picker-check-11"]')?.click()
+    await flushPromises()
+    mocks.update.mockRejectedValueOnce(apiError('刷新失败'))
+    await clickDocument('style-picker-apply')
+    await flushPromises()
     expect(useSnackbarState().state.message).toContain('刷新失败')
-    pluginMount.wrapper.unmount()
+    styleMount.wrapper.unmount()
 
     const undefinedMount = await mountView()
     await undefinedMount.wrapper.get('[data-test="note-create-browser"]').trigger('click')
@@ -2691,8 +2724,8 @@ describe('NotesView', () => {
     mobileBrowser.vm.$emit('backlinks-note', note)
     mobileBrowser.vm.$emit('delete-folder', folder)
     mobileBrowser.vm.$emit('delete-note', note)
-    mobileBrowser.vm.$emit('plugins-folder', folder)
-    mobileBrowser.vm.$emit('plugins-note', note)
+    mobileBrowser.vm.$emit('style-folder', folder)
+    mobileBrowser.vm.$emit('style-note', note)
     mobileBrowser.vm.$emit('update:draft-title', '移动端标题')
     await flushPromises()
     await clickDocument('notes-browser-close')
@@ -2700,7 +2733,7 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('移动端浏览面板 v-model 关闭与插件弹窗圆角、关闭按钮、update 处理', async () => {
+  it('移动端浏览面板 v-model 关闭与样式弹窗关闭按钮、update 处理', async () => {
     display.smAndDown = true
     const { wrapper } = await mountView()
     await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
@@ -2716,34 +2749,32 @@ describe('NotesView', () => {
     for (const mode of ['update', 'button'] as const) {
       await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
       await flushPromises()
-      wrapper.findComponent(NotesBrowser).vm.$emit('plugins-folder', folder)
+      wrapper.findComponent(NotesBrowser).vm.$emit('style-folder', folder)
       await flushPromises()
-      await clickDocument('notes-browser-close')
+      expect(document.body.textContent).toContain('样式设置 · 文件夹“工作”')
       if (mode === 'update') {
-        const dialog = wrapper.findAllComponents(VDialog).find((item) => item.props('modelValue'))
-        dialog?.vm.$emit('update:modelValue', false)
+        wrapper.findComponent(StylePickerDialog).vm.$emit('update:modelValue', false)
         await flushPromises()
       } else {
-        clickCloseInCard('文件夹插件 · 工作')
-        await flushPromises()
+        await clickDocument('style-picker-close')
       }
+      expect(wrapper.findComponent(StylePickerDialog).props('modelValue')).toBe(false)
     }
 
     const note = at(copyMarkdownNoteFixtures(), 0)
     for (const mode of ['update', 'button'] as const) {
       await wrapper.get('[data-test="notes-browser-open"]').trigger('click')
       await flushPromises()
-      wrapper.findComponent(NotesBrowser).vm.$emit('plugins-note', note)
+      wrapper.findComponent(NotesBrowser).vm.$emit('style-note', note)
       await flushPromises()
-      await clickDocument('notes-browser-close')
+      expect(document.body.textContent).toContain('样式设置 · 笔记“项目决策记录”')
       if (mode === 'update') {
-        const dialog = wrapper.findAllComponents(VDialog).find((item) => item.props('modelValue'))
-        dialog?.vm.$emit('update:modelValue', false)
+        wrapper.findComponent(StylePickerDialog).vm.$emit('update:modelValue', false)
         await flushPromises()
       } else {
-        clickCloseInCard('笔记插件 · 项目决策记录')
-        await flushPromises()
+        await clickDocument('style-picker-close')
       }
+      expect(wrapper.findComponent(StylePickerDialog).props('modelValue')).toBe(false)
     }
     wrapper.unmount()
   })

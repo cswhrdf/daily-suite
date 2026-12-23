@@ -1,0 +1,941 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="3700" viewBox="0 0 1680 3700" role="img" aria-labelledby="design-title design-desc">
+  <title id="design-title">daily-suite 笔记域整合 · 样式系统前端设计稿（Step 4 设计评审）</title>
+  <desc id="design-desc">四块 UI 的桌面端与移动端设计图：样式设计子页面（全局绑定多选开关）、文件夹与文件的样式设置对话框（本层多选 + 继承区只读禁选并标记来源）、树行标记（只显示当前层级自身启用，继承不上树）、共享笔记集成入口；覆盖空态、加载态、错误态、保存与删除确认、停用全局绑定与删除已绑定样式的清理回退提示，并标注主题 token 用法。</desc>
+  <defs>
+    <filter id="shadow-overlay" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#20242B" flood-opacity="0.18"/>
+    </filter>
+    <filter id="shadow-floating" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#20242B" flood-opacity="0.12"/>
+    </filter>
+  </defs>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace; }
+    .f10 { font-size: 10px; }
+    .f11 { font-size: 11px; }
+    .f12 { font-size: 12px; }
+    .f13 { font-size: 13px; }
+    .f14 { font-size: 14px; }
+    .f15 { font-size: 15px; }
+    .f16 { font-size: 16px; }
+    .f20 { font-size: 20px; }
+    .f24 { font-size: 24px; }
+    .f30 { font-size: 30px; }
+    .w6 { font-weight: 600; }
+    .w7 { font-weight: 700; }
+    .f-ink { fill: #20242B; }
+    .f-mut { fill: #5D6470; }
+    .f-surf { fill: #FFFFFF; }
+    .f-sv { fill: #F3F0ED; }
+    .f-bg { fill: #FFF8F2; }
+    .f-out { fill: #D8D4D0; }
+    .f-pri { fill: #1867C0; }
+    .f-onpri { fill: #FFFFFF; }
+    .f-priC { fill: #DCEAFF; }
+    .f-onpriC { fill: #0C2D4D; }
+    .f-secC { fill: #FFE7D6; }
+    .f-onsecC { fill: #571E04; }
+    .f-err { fill: #BA1A1A; }
+    .f-suc { fill: #217A46; }
+    .f-war { fill: #8A5A00; }
+    .f-tok { fill: #1867C0; }
+    .s-div { stroke: #20242B; stroke-opacity: 0.12; stroke-width: 1; }
+    .s-sub { stroke: #20242B; stroke-opacity: 0.16; stroke-width: 1; }
+    .s-out { stroke: #D8D4D0; stroke-width: 1; }
+    .s-pri { stroke: #1867C0; stroke-width: 1; }
+    .s-dash { stroke: #D8D4D0; stroke-width: 1; stroke-dasharray: 4 4; }
+    .d-bg { fill: #111418; }
+    .d-surf { fill: #1B1E23; }
+    .d-sv { fill: #2A2E35; }
+    .d-ink { fill: #F4F5F7; }
+    .d-mut { fill: #BBC2CC; }
+    .d-out { stroke: #4A515B; stroke-width: 1; }
+    .d-pri { fill: #FF9B66; }
+    .d-onpri { fill: #351505; }
+    .d-priC { fill: #5B2A12; }
+    .d-onpriC { fill: #FFE8DB; }
+    .d-secC { fill: #173C63; }
+    .d-onsecC { fill: #DCEAFF; }
+    .d-war { fill: #F4C860; }
+    .d-div { stroke: #F4F5F7; stroke-opacity: 0.12; stroke-width: 1; }
+  </style>
+
+  <rect class="f-bg" width="1680" height="3700"/>
+  <circle cx="1610" cy="40" r="90" fill="#DCEAFF"/>
+  <circle cx="1650" cy="88" r="44" fill="#FFE7D6"/>
+  <rect x="40" y="34" width="8" height="62" rx="4" fill="#C2410C"/>
+  <text class="f-ink f30 w7" x="68" y="64">笔记域整合 · 样式系统前端设计稿</text>
+  <text class="f-mut f13" x="68" y="92">Step 4 设计评审稿 · 样式设计子页面（全局绑定多选）/ 样式设置对话框（本层多选 + 继承区只读禁选）/ 树行仅显示自身启用（继承不上树）/ 共享笔记集成入口 · 桌面端与移动端 · 浅色与暗黑</text>
+  <text class="f-mut f11" x="68" y="116">图内色值全部取自 docs/design/theme-styles.md 既有 token；半透明档（divider / subtle）用 on-surface 加 opacity 表达，落地写 var(--v-style-border-divider) 等变量，不新增色值。</text>
+
+  <!-- ================= 01 样式设计子页面 ================= -->
+  <rect class="f-surf s-out" x="40" y="150" width="1600" height="1290" rx="12"/>
+  <text class="f-pri f12 w7" x="64" y="184" letter-spacing="1.5">01 · STYLE DESIGN SUBPAGE</text>
+  <text class="f-ink f20 w7" x="64" y="212">样式设计子页面 /notes/styles · 模板列表 + CSS 编辑区 + 全局绑定（多选，开关互不互斥）</text>
+  <text class="f-mut f11" x="1616" y="184" text-anchor="end">复用 DefaultLayout · 笔记页同款宽容器 · 卡片与对话框 rounded=lg · 移动端全屏 rounded=0</text>
+
+  <!-- 1A 桌面主态 -->
+  <g transform="translate(64,240)">
+    <rect class="f-surf s-out" width="980" height="580" rx="12"/>
+    <text class="f-mut f11" x="24" y="28" letter-spacing="2">笔记 · 样式</text>
+    <text class="f-ink f24 w7" x="24" y="58">样式设计</text>
+    <text class="f-mut f12" x="24" y="80">编写可复用的 CSS 样式模板，绑定到全局 / 文件夹 / 笔记（每个作用域可绑定多份）；预览时经净化与 @scope 隔离后注入。</text>
+    <rect class="f-pri" x="838" y="32" width="118" height="36" rx="8"/>
+    <text class="f-onpri f13 w6" x="897" y="55" text-anchor="middle">＋ 新建样式</text>
+    <line class="s-div" x1="0" y1="96" x2="980" y2="96"/>
+
+    <!-- 工作区 -->
+    <rect class="f-surf s-sub" x="24" y="112" width="932" height="444" rx="12"/>
+    <line class="s-div" x1="324" y1="112" x2="324" y2="556"/>
+
+    <!-- 左：模板列表 -->
+    <text class="f-ink f13 w6" x="40" y="137">样式模板</text>
+    <rect class="f-sv" x="104" y="124" width="24" height="18" rx="9"/>
+    <text class="f-mut f11" x="116" y="137" text-anchor="middle">4</text>
+    <rect class="s-sub" x="290" y="121" width="26" height="26" rx="6" fill="none"/>
+    <text class="f-mut f14" x="303" y="139" text-anchor="middle">⇅</text>
+    <line class="s-div" x1="24" y1="152" x2="324" y2="152"/>
+
+    <!-- 行 1：选中 + 全局绑定 -->
+    <rect class="f-priC" x="24" y="152" width="300" height="60"/>
+    <text class="f-onpriC f14 w6" x="44" y="176">基础排版</text>
+    <rect class="f-secC" x="44" y="184" width="64" height="18" rx="9"/>
+    <text class="f-onsecC f10 w6" x="76" y="197" text-anchor="middle">全局绑定</text>
+    <text class="f-mut f11" x="116" y="197">· 更新于 12-20</text>
+    <rect class="f-pri" x="274" y="172" width="36" height="20" rx="10"/>
+    <circle cx="300" cy="182" r="8" fill="#FFFFFF"/>
+    <line class="s-div" x1="24" y1="212" x2="324" y2="212"/>
+    <!-- 行 2：同为全局绑定（多选，互不互斥） -->
+    <text class="f-ink f14" x="44" y="236">论文排版</text>
+    <rect class="f-secC" x="44" y="244" width="64" height="18" rx="9"/>
+    <text class="f-onsecC f10 w6" x="76" y="257" text-anchor="middle">全局绑定</text>
+    <text class="f-mut f11" x="116" y="257">· 已绑定 2 个文件夹</text>
+    <rect class="f-pri" x="274" y="232" width="36" height="20" rx="10"/>
+    <circle cx="300" cy="242" r="8" fill="#FFFFFF"/>
+    <line class="s-div" x1="24" y1="272" x2="324" y2="272"/>
+    <!-- 行 3 -->
+    <text class="f-ink f14" x="44" y="296">读书摘录</text>
+    <text class="f-mut f11" x="44" y="316">更新于 12-11 · 已绑定 1 篇笔记</text>
+    <rect class="f-out" x="274" y="292" width="36" height="20" rx="10"/>
+    <circle cx="284" cy="302" r="8" fill="#FFFFFF"/>
+    <line class="s-div" x1="24" y1="332" x2="324" y2="332"/>
+    <!-- 行 4 -->
+    <text class="f-ink f14" x="44" y="356">演示文稿</text>
+    <text class="f-mut f11" x="44" y="376">更新于 12-02 · 未绑定</text>
+    <rect class="f-out" x="274" y="352" width="36" height="20" rx="10"/>
+    <circle cx="284" cy="362" r="8" fill="#FFFFFF"/>
+
+    <!-- 全局绑定说明卡 -->
+    <rect class="f-sv" x="36" y="400" width="276" height="140" rx="8"/>
+    <text class="f-ink f12 w6" x="48" y="422">全局绑定样式</text>
+    <text class="f-mut f11" x="48" y="442">可同时绑定多份，开关互不互斥；</text>
+    <text class="f-mut f11" x="48" y="458">同层多份按固定顺序叠加生效。</text>
+    <text class="f-mut f11" x="48" y="478">仅在笔记与文件夹都未绑定样式时生效。</text>
+    <text class="f-ink f11" x="48" y="502">当前：2 份（基础排版、论文排版）</text>
+    <text class="f-pri f11" x="48" y="524">查看绑定关系</text>
+
+    <!-- 右：编辑区头部 -->
+    <text class="f-mut f10" x="340" y="124">名称</text>
+    <rect class="f-surf s-out" x="340" y="130" width="240" height="32" rx="8"/>
+    <text class="f-ink f13" x="352" y="151">基础排版</text>
+    <text class="f-ink f12" x="892" y="149" text-anchor="end">全局绑定</text>
+    <rect class="f-pri" x="902" y="134" width="36" height="20" rx="10"/>
+    <circle cx="928" cy="144" r="8" fill="#FFFFFF"/>
+    <line class="s-div" x1="324" y1="172" x2="956" y2="172"/>
+
+    <!-- 编辑区工具条 -->
+    <rect class="f-sv" x="340" y="181" width="34" height="18" rx="9"/>
+    <text class="f-mut f10 w6" x="357" y="194" text-anchor="middle">CSS</text>
+    <text class="f-mut f11" x="384" y="194">24 行 · 612 B · UTF-8</text>
+    <text class="f-mut f14" x="880" y="195" text-anchor="middle">↶</text>
+    <text class="f-mut f14" x="908" y="195" text-anchor="middle">↷</text>
+    <text class="f-mut f14" x="936" y="195" text-anchor="middle">⧉</text>
+    <line class="s-div" x1="324" y1="208" x2="956" y2="208"/>
+
+    <!-- 代码区 -->
+    <rect class="f-sv" x="324" y="208" width="632" height="292"/>
+    <rect fill="#FFFFFF" fill-opacity="0.45" x="324" y="208" width="44" height="292"/>
+    <line class="s-div" x1="368" y1="208" x2="368" y2="500"/>
+    <rect fill="#20242B" fill-opacity="0.06" x="324" y="264" width="632" height="24"/>
+    <text class="f-mut f11 mono" x="360" y="232" text-anchor="end">1</text>
+    <text class="f-mut f11 mono" x="360" y="256" text-anchor="end">2</text>
+    <text class="f-mut f11 mono" x="360" y="280" text-anchor="end">3</text>
+    <text class="f-mut f11 mono" x="360" y="304" text-anchor="end">4</text>
+    <text class="f-mut f11 mono" x="360" y="328" text-anchor="end">5</text>
+    <text class="f-mut f11 mono" x="360" y="352" text-anchor="end">6</text>
+    <text class="f-mut f11 mono" x="360" y="376" text-anchor="end">7</text>
+    <text class="f-mut f11 mono" x="360" y="400" text-anchor="end">8</text>
+    <text class="f-mut f11 mono" x="360" y="424" text-anchor="end">9</text>
+    <text class="f-mut f11 mono" x="360" y="448" text-anchor="end">10</text>
+    <text class="f-ink f12 mono" x="380" y="232">/* 标题与正文排版 */</text>
+    <text class="f-ink f12 mono" x="380" y="256">.note-body h1 {</text>
+    <text class="f-ink f12 mono" x="396" y="280">font-weight: 750;</text>
+    <text class="f-ink f12 mono" x="396" y="304">letter-spacing: 0.02em;</text>
+    <text class="f-ink f12 mono" x="380" y="328">}</text>
+    <text class="f-ink f12 mono" x="380" y="376">.callout {</text>
+    <text class="f-ink f12 mono" x="396" y="400">border-inline-start: 3px solid currentColor;</text>
+    <text class="f-ink f12 mono" x="396" y="424">padding-inline-start: 12px;</text>
+    <text class="f-ink f12 mono" x="380" y="448">}</text>
+
+    <!-- 编辑区底部 -->
+    <line class="s-div" x1="324" y1="500" x2="956" y2="500"/>
+    <circle class="f-war" cx="344" cy="528" r="4"/>
+    <text class="f-ink f12" x="356" y="532">有未保存的修改</text>
+    <text class="f-mut f13" x="752" y="533" text-anchor="middle">重置</text>
+    <text class="f-err f13" x="812" y="533" text-anchor="middle">删除</text>
+    <rect class="f-pri" x="862" y="512" width="80" height="32" rx="8"/>
+    <text class="f-onpri f13 w6" x="902" y="533" text-anchor="middle">保存</text>
+
+    <!-- token 标记 -->
+    <circle class="f-pri" cx="14" cy="124" r="8"/>
+    <text class="f-onpri f10 w7" x="14" y="128" text-anchor="middle">1</text>
+    <circle class="f-pri" cx="332" cy="166" r="8"/>
+    <text class="f-onpri f10 w7" x="332" y="170" text-anchor="middle">2</text>
+    <circle class="f-pri" cx="122" cy="193" r="8"/>
+    <text class="f-onpri f10 w7" x="122" y="197" text-anchor="middle">3</text>
+    <circle class="f-pri" cx="338" cy="222" r="8"/>
+    <text class="f-onpri f10 w7" x="338" y="226" text-anchor="middle">4</text>
+    <circle class="f-pri" cx="352" cy="484" r="8"/>
+    <text class="f-onpri f10 w7" x="352" y="488" text-anchor="middle">5</text>
+    <circle class="f-pri" cx="946" cy="172" r="8"/>
+    <text class="f-onpri f10 w7" x="946" y="176" text-anchor="middle">6</text>
+    <circle class="f-pri" cx="968" cy="528" r="8"/>
+    <text class="f-onpri f10 w7" x="968" y="532" text-anchor="middle">7</text>
+  </g>
+  <text class="f-tok f11 mono" x="64" y="838">① 工作区容器 surface + var(--v-style-border-subtle) + rounded=lg　② 选中行 primary-container / on-primary-container　③ 全局绑定徽标 secondary-container / on-secondary-container（多份可同时出现）</text>
+  <text class="f-tok f11 mono" x="64" y="856">④ CSS 编辑区 surface-variant（对齐 NoteSourceEditor）　⑤ 行号槽 color-mix(surface 45%, surface-variant)　⑥ 分隔线 var(--v-style-border-divider)　⑦ 主操作 primary / on-primary，危险操作 error</text>
+
+  <!-- 1B 空态 -->
+  <g transform="translate(1064,240)">
+    <rect class="f-surf s-out" width="536" height="196" rx="12"/>
+    <text class="f-ink f12 w6" x="16" y="24">空态 · 还没有样式模板</text>
+    <rect class="f-surf s-sub" x="16" y="36" width="504" height="144" rx="12"/>
+    <line class="s-div" x1="176" y1="36" x2="176" y2="180"/>
+    <rect class="f-sv" x="76" y="52" width="40" height="40" rx="8"/>
+    <text class="f-mut f11 w7" x="96" y="76" text-anchor="middle">CSS</text>
+    <text class="f-ink f13 w6" x="96" y="112" text-anchor="middle">还没有样式模板</text>
+    <text class="f-mut f11" x="96" y="130" text-anchor="middle">新建一份样式，再绑定到全局、</text>
+    <text class="f-mut f11" x="96" y="144" text-anchor="middle">文件夹或笔记（可多份）。</text>
+    <rect class="f-pri" x="40" y="152" width="112" height="24" rx="8"/>
+    <text class="f-onpri f11 w6" x="96" y="168" text-anchor="middle">新建第一份样式</text>
+    <rect class="s-dash" x="196" y="56" width="304" height="104" rx="8" fill="none"/>
+    <text class="f-mut f13" x="348" y="102" text-anchor="middle">从左侧选择一份样式</text>
+    <text class="f-mut f11" x="348" y="122" text-anchor="middle">或新建样式开始编写 CSS</text>
+  </g>
+
+  <!-- 1C 加载态 / 错误态 -->
+  <g transform="translate(1064,452)">
+    <rect class="f-surf s-out" width="258" height="180" rx="12"/>
+    <text class="f-ink f12 w6" x="16" y="24">加载态</text>
+    <rect class="f-sv" x="16" y="36" width="226" height="4" rx="2"/>
+    <rect class="f-pri" x="16" y="36" width="92" height="4" rx="2"/>
+    <rect class="f-sv" x="16" y="52" width="226" height="20" rx="6"/>
+    <rect class="f-sv" x="16" y="80" width="226" height="20" rx="6"/>
+    <rect class="f-sv" x="16" y="108" width="226" height="20" rx="6"/>
+    <rect class="f-sv" x="16" y="136" width="160" height="20" rx="6"/>
+    <text class="f-mut f10" x="16" y="168">列表骨架 + 顶部进度条，aria-label 用 state.loading</text>
+
+    <rect class="f-surf s-out" x="278" width="258" height="180" rx="12"/>
+    <text class="f-ink f12 w6" x="294" y="24">错误态</text>
+    <rect fill="#BA1A1A" fill-opacity="0.12" x="294" y="36" width="226" height="52" rx="8"/>
+    <text class="f-ink f12" x="306" y="58">加载样式失败：网络异常</text>
+    <text class="f-pri f12 w6" x="508" y="78" text-anchor="end">重试</text>
+    <text class="f-mut f10" x="294" y="110">首次失败 → 整页错误态（AppErrorState + 重试）</text>
+    <text class="f-mut f10" x="294" y="126">已有列表刷新失败 → 内联错误条，保留旧数据</text>
+    <text class="f-mut f10" x="294" y="142">保存失败 → 保留未保存修改 + 底部内联错误</text>
+    <text class="f-mut f10" x="294" y="158">删除失败 → 列表不变 + snackbar 回滚提示</text>
+  </g>
+
+  <!-- 1D 反馈 -->
+  <g transform="translate(1064,648)">
+    <rect class="f-surf s-out" width="536" height="172" rx="12"/>
+    <text class="f-ink f12 w6" x="16" y="24">反馈 · snackbar 与内联状态</text>
+    <rect class="f-surf" x="16" y="36" width="504" height="36" rx="8" filter="url(#shadow-floating)"/>
+    <circle class="f-suc" cx="36" cy="54" r="8"/>
+    <text class="f-ink f12" x="54" y="58">样式已保存</text>
+    <text class="f-mut f10 mono" x="508" y="58" text-anchor="end">tone=success · 3s</text>
+    <rect class="f-surf" x="16" y="80" width="504" height="36" rx="8" filter="url(#shadow-floating)"/>
+    <circle class="f-err" cx="36" cy="98" r="8"/>
+    <text class="f-ink f12" x="54" y="102">保存失败：样式名称已存在</text>
+    <text class="f-mut f10 mono" x="508" y="102" text-anchor="end">tone=error · 6s · 保留修改</text>
+    <rect class="f-surf" x="16" y="124" width="504" height="36" rx="8" filter="url(#shadow-floating)"/>
+    <circle class="f-pri" cx="36" cy="142" r="8"/>
+    <text class="f-ink f12" x="54" y="146">已加入全局绑定：论文排版（其它全局绑定不受影响）</text>
+    <text class="f-pri f12 w6" x="508" y="146" text-anchor="end">撤销</text>
+  </g>
+
+  <!-- 1E 确认弹窗 -->
+  <g transform="translate(64,880)">
+    <!-- 删除普通样式 -->
+    <rect class="f-surf" x="0" y="0" width="300" height="280" rx="12" filter="url(#shadow-overlay)"/>
+    <text class="f-ink f14 w6" x="20" y="34">删除样式「演示文稿」？</text>
+    <text class="f-mut f12" x="20" y="62">该样式当前没有任何绑定，</text>
+    <text class="f-mut f12" x="20" y="80">删除后不影响任何笔记或文件夹。</text>
+    <text class="f-mut f12" x="20" y="98">此操作不可撤销。</text>
+    <text class="f-mut f13" x="190" y="256" text-anchor="middle">取消</text>
+    <rect class="f-err" x="224" y="236" width="56" height="30" rx="8"/>
+    <text class="f-onpri f12 w6" x="252" y="256" text-anchor="middle">删除</text>
+    <text class="f-ink f11 w6" x="0" y="300">普通样式删除确认</text>
+    <text class="f-mut f10 mono" x="0" y="316">AppConfirmDialog · confirmColor=error</text>
+
+    <!-- 删除已绑定样式 -->
+    <rect class="f-surf" x="320" y="0" width="320" height="280" rx="12" filter="url(#shadow-overlay)"/>
+    <text class="f-ink f14 w6" x="340" y="34">删除已绑定样式？</text>
+    <rect fill="#8A5A00" fill-opacity="0.12" x="340" y="48" width="280" height="112" rx="8"/>
+    <circle class="f-war" cx="358" cy="68" r="8"/>
+    <text class="f-onpri f11 w7" x="358" y="72" text-anchor="middle">!</text>
+    <text class="f-ink f11 w6" x="374" y="72">「基础排版」当前绑定在：全局、</text>
+    <text class="f-ink f11" x="374" y="90">2 个文件夹、1 篇笔记上。</text>
+    <text class="f-ink f11" x="374" y="108">删除后这些绑定一并清理：全局少一份，</text>
+    <text class="f-ink f11" x="374" y="126">文件夹与笔记回退到上层来源</text>
+    <text class="f-ink f11" x="374" y="144">（父文件夹 / 其它全局绑定 / 无）。</text>
+    <text class="f-mut f13" x="490" y="256" text-anchor="middle">取消</text>
+    <rect class="f-err" x="520" y="236" width="100" height="30" rx="8"/>
+    <text class="f-onpri f12 w6" x="570" y="256" text-anchor="middle">删除并清理</text>
+    <text class="f-ink f11 w6" x="320" y="300">删除已绑定样式 · 清理与回退提示（不可静默）</text>
+    <text class="f-mut f10" x="320" y="316">回退目标：上层来源；该作用域无其它绑定时为无样式</text>
+
+    <!-- 停用全局绑定 -->
+    <rect class="f-surf" x="660" y="0" width="320" height="280" rx="12" filter="url(#shadow-overlay)"/>
+    <text class="f-ink f14 w6" x="680" y="34">停用全局绑定？</text>
+    <rect class="f-sv" x="680" y="48" width="280" height="36" rx="8"/>
+    <text class="f-ink f12" x="692" y="71">基础排版</text>
+    <text class="f-mut f10" x="948" y="71" text-anchor="end">将移出全局绑定</text>
+    <text class="f-mut f11" x="680" y="110">停用后，未单独绑定样式的笔记不再注入</text>
+    <text class="f-mut f11" x="680" y="128">该样式；其它全局绑定样式仍照常生效。</text>
+    <text class="f-mut f11" x="680" y="152">已单独绑定样式或文件夹的笔记不受影响。</text>
+    <text class="f-mut f11" x="680" y="178">开启全局绑定无需确认，立即生效并可撤销；</text>
+    <text class="f-mut f11" x="680" y="196">本框只用于「停用」这类减少生效样式的动作。</text>
+    <text class="f-mut f13" x="830" y="256" text-anchor="middle">取消</text>
+    <rect class="f-pri" x="860" y="236" width="100" height="30" rx="8"/>
+    <text class="f-onpri f12 w6" x="910" y="256" text-anchor="middle">停用</text>
+    <text class="f-ink f11 w6" x="660" y="300">全局绑定 · 停用确认（多选语义，无单选切换框）</text>
+    <text class="f-mut f10" x="660" y="316">列表行开关与编辑区开关共用同一状态源</text>
+  </g>
+
+  <!-- 1G 暗黑对照 -->
+  <g transform="translate(64,1200)">
+    <rect class="d-bg d-out" width="980" height="220" rx="12"/>
+    <text class="d-mut f12 w6" x="20" y="26">暗黑模式对照 · 同一结构只换 token</text>
+    <text class="d-mut f10" x="960" y="26" text-anchor="end">选中行与徽标都取暗色 container 档，不新增色值</text>
+    <rect class="d-surf" x="20" y="40" width="940" height="160" rx="12" fill-opacity="1"/>
+    <rect fill="none" stroke="#F4F5F7" stroke-opacity="0.16" x="20" y="40" width="940" height="160" rx="12"/>
+    <line class="d-div" x1="320" y1="40" x2="320" y2="200"/>
+    <rect class="d-priC" x="20" y="48" width="300" height="40"/>
+    <text class="d-onpriC f13 w6" x="36" y="73">基础排版</text>
+    <rect class="d-secC" x="120" y="58" width="58" height="18" rx="9"/>
+    <text class="d-onsecC f10 w6" x="149" y="71" text-anchor="middle">全局绑定</text>
+    <rect class="d-pri" x="270" y="58" width="34" height="18" rx="9"/>
+    <circle class="d-onpri" cx="295" cy="67" r="7"/>
+    <text class="d-ink f13" x="36" y="113">论文排版</text>
+    <rect class="d-secC" x="96" y="100" width="58" height="18" rx="9"/>
+    <text class="d-onsecC f10 w6" x="125" y="113" text-anchor="middle">全局绑定</text>
+    <text class="d-mut f10" x="36" y="129">更新于 12-18 · 已绑定 2 个文件夹</text>
+    <rect class="d-pri" x="270" y="98" width="34" height="18" rx="9"/>
+    <circle class="d-onpri" cx="295" cy="107" r="7"/>
+    <text class="d-ink f13" x="36" y="153">读书摘录</text>
+    <text class="d-mut f10" x="36" y="167">更新于 12-11 · 已绑定 1 篇笔记</text>
+    <rect class="d-out" x="270" y="138" width="34" height="18" rx="9" fill="#4A515B"/>
+    <circle class="d-mut" cx="279" cy="147" r="7"/>
+    <text class="d-mut f10" x="336" y="48">名称</text>
+    <rect class="d-surf d-out" x="336" y="52" width="180" height="28" rx="8"/>
+    <text class="d-ink f12" x="348" y="70">基础排版</text>
+    <text class="d-ink f11" x="880" y="70" text-anchor="end">全局绑定</text>
+    <rect class="d-pri" x="890" y="58" width="34" height="18" rx="9"/>
+    <circle class="d-onpri" cx="915" cy="67" r="7"/>
+    <line class="d-div" x1="320" y1="88" x2="960" y2="88"/>
+    <rect class="d-sv" x="320" y="88" width="640" height="72"/>
+    <rect fill="#1B1E23" fill-opacity="0.45" x="320" y="88" width="36" height="72"/>
+    <text class="d-mut f10 mono" x="350" y="108" text-anchor="end">1</text>
+    <text class="d-mut f10 mono" x="350" y="126" text-anchor="end">2</text>
+    <text class="d-ink f11 mono" x="368" y="108">.note-body h1 {</text>
+    <text class="d-ink f11 mono" x="384" y="126">font-weight: 750;</text>
+    <line class="d-div" x1="320" y1="160" x2="960" y2="160"/>
+    <circle class="d-war" cx="340" cy="180" r="4"/>
+    <text class="d-ink f11" x="352" y="184">有未保存的修改</text>
+    <rect class="d-pri" x="880" y="168" width="64" height="26" rx="8"/>
+    <text class="d-onpri f12 w6" x="912" y="186" text-anchor="middle">保存</text>
+  </g>
+
+  <!-- 1F 移动端 -->
+  <g transform="translate(1064,880)">
+    <text class="f-ink f11 w6" x="0" y="-10">移动端 · 列表态（断点沿用 smAndDown）</text>
+    <text class="f-ink f11 w6" x="286" y="-10">移动端 · 编辑态</text>
+    <!-- 手机 1 -->
+    <rect class="f-bg s-out" x="0" y="0" width="250" height="540" rx="20"/>
+    <rect class="f-surf s-sub" x="8" y="8" width="234" height="524" rx="0"/>
+    <text class="f-ink f16" x="24" y="36">←</text>
+    <text class="f-ink f14 w6" x="48" y="36">样式设计</text>
+    <text class="f-pri f16" x="226" y="36" text-anchor="middle">＋</text>
+    <line class="s-div" x1="8" y1="52" x2="242" y2="52"/>
+    <rect class="f-priC" x="8" y="52" width="234" height="64"/>
+    <text class="f-onpriC f14 w6" x="24" y="76">基础排版</text>
+    <rect class="f-secC" x="24" y="86" width="58" height="18" rx="9"/>
+    <text class="f-onsecC f10 w6" x="53" y="99" text-anchor="middle">全局绑定</text>
+    <text class="f-mut f10" x="90" y="99">更新于 12-20</text>
+    <rect class="f-pri" x="196" y="70" width="34" height="18" rx="9"/>
+    <circle cx="221" cy="79" r="7" fill="#FFFFFF"/>
+    <line class="s-div" x1="8" y1="116" x2="242" y2="116"/>
+    <text class="f-ink f14" x="24" y="140">论文排版</text>
+    <rect class="f-secC" x="24" y="148" width="58" height="18" rx="9"/>
+    <text class="f-onsecC f10 w6" x="53" y="161" text-anchor="middle">全局绑定</text>
+    <text class="f-mut f10" x="90" y="161">已绑定 2 个文件夹</text>
+    <rect class="f-pri" x="196" y="134" width="34" height="18" rx="9"/>
+    <circle cx="221" cy="143" r="7" fill="#FFFFFF"/>
+    <line class="s-div" x1="8" y1="180" x2="242" y2="180"/>
+    <text class="f-ink f14" x="24" y="204">读书摘录</text>
+    <text class="f-mut f10" x="24" y="222">已绑定 1 篇笔记</text>
+    <rect class="f-out" x="196" y="198" width="34" height="18" rx="9"/>
+    <circle cx="205" cy="207" r="7" fill="#FFFFFF"/>
+    <line class="s-div" x1="8" y1="244" x2="242" y2="244"/>
+    <text class="f-ink f14" x="24" y="268">演示文稿</text>
+    <text class="f-mut f10" x="24" y="286">未绑定</text>
+    <rect class="f-out" x="196" y="262" width="34" height="18" rx="9"/>
+    <circle cx="205" cy="271" r="7" fill="#FFFFFF"/>
+    <rect class="f-sv" x="20" y="312" width="210" height="104" rx="8"/>
+    <text class="f-ink f12 w6" x="32" y="334">全局绑定样式</text>
+    <text class="f-mut f10" x="32" y="352">可同时绑定多份，开关互不互斥；</text>
+    <text class="f-mut f10" x="32" y="366">同层多份按固定顺序叠加。</text>
+    <text class="f-ink f10" x="32" y="386">当前：2 份</text>
+    <text class="f-pri f10" x="32" y="404">查看绑定关系</text>
+    <text class="f-mut f10" x="125" y="452" text-anchor="middle">点选样式进入编辑，右上角新建</text>
+    <text class="f-tok f10 mono" x="125" y="474" text-anchor="middle">全屏面板 rounded=0</text>
+    <text class="f-mut f10" x="125" y="496" text-anchor="middle">行内开关 = 全局绑定（多选，互不互斥）</text>
+
+    <!-- 手机 2 -->
+    <rect class="f-bg s-out" x="286" y="0" width="250" height="540" rx="20"/>
+    <rect class="f-surf s-sub" x="294" y="8" width="234" height="524" rx="0"/>
+    <text class="f-ink f16" x="310" y="36">←</text>
+    <text class="f-ink f14 w6" x="334" y="36">基础排版</text>
+    <text class="f-mut f16" x="512" y="36" text-anchor="middle">⋯</text>
+    <line class="s-div" x1="294" y1="52" x2="528" y2="52"/>
+    <text class="f-ink f12" x="310" y="76">全局绑定</text>
+    <rect class="f-pri" x="482" y="62" width="34" height="18" rx="9"/>
+    <circle cx="507" cy="71" r="7" fill="#FFFFFF"/>
+    <line class="s-div" x1="294" y1="92" x2="528" y2="92"/>
+    <rect class="f-sv" x="306" y="100" width="32" height="18" rx="9"/>
+    <text class="f-mut f10 w6" x="322" y="113" text-anchor="middle">CSS</text>
+    <text class="f-mut f10" x="346" y="113">24 行 · 612 B</text>
+    <text class="f-mut f13" x="486" y="114" text-anchor="middle">↶</text>
+    <text class="f-mut f13" x="512" y="114" text-anchor="middle">↷</text>
+    <line class="s-div" x1="294" y1="124" x2="528" y2="124"/>
+    <rect class="f-sv" x="294" y="124" width="234" height="306"/>
+    <rect fill="#FFFFFF" fill-opacity="0.45" x="294" y="124" width="32" height="306"/>
+    <text class="f-mut f10 mono" x="320" y="146" text-anchor="end">1</text>
+    <text class="f-mut f10 mono" x="320" y="168" text-anchor="end">2</text>
+    <text class="f-mut f10 mono" x="320" y="190" text-anchor="end">3</text>
+    <text class="f-mut f10 mono" x="320" y="212" text-anchor="end">4</text>
+    <text class="f-mut f10 mono" x="320" y="234" text-anchor="end">5</text>
+    <text class="f-mut f10 mono" x="320" y="256" text-anchor="end">6</text>
+    <text class="f-mut f10 mono" x="320" y="278" text-anchor="end">7</text>
+    <text class="f-mut f10 mono" x="320" y="300" text-anchor="end">8</text>
+    <text class="f-mut f10 mono" x="320" y="322" text-anchor="end">9</text>
+    <text class="f-mut f10 mono" x="320" y="344" text-anchor="end">10</text>
+    <text class="f-ink f10 mono" x="334" y="146">/* 标题与正文排版 */</text>
+    <text class="f-ink f10 mono" x="334" y="168">.note-body h1 {</text>
+    <text class="f-ink f10 mono" x="350" y="190">font-weight: 750;</text>
+    <text class="f-ink f10 mono" x="350" y="212">letter-spacing: 0.02em;</text>
+    <text class="f-ink f10 mono" x="334" y="234">}</text>
+    <text class="f-ink f10 mono" x="334" y="278">.callout {</text>
+    <text class="f-ink f10 mono" x="350" y="300">border-inline-start:</text>
+    <text class="f-ink f10 mono" x="362" y="322">3px solid currentColor;</text>
+    <text class="f-ink f10 mono" x="334" y="344">}</text>
+    <line class="s-div" x1="294" y1="430" x2="528" y2="430"/>
+    <circle class="f-war" cx="312" cy="450" r="4"/>
+    <text class="f-ink f11" x="322" y="454">有未保存的修改</text>
+    <text class="f-mut f12" x="330" y="494" text-anchor="middle">重置</text>
+    <text class="f-err f12" x="386" y="494" text-anchor="middle">删除</text>
+    <rect class="f-pri" x="430" y="474" width="82" height="32" rx="8"/>
+    <text class="f-onpri f12 w6" x="471" y="495" text-anchor="middle">保存</text>
+    <text class="f-tok f10 mono" x="411" y="522" text-anchor="middle">底部操作栏吸底 · 面板 rounded=0</text>
+  </g>
+
+  <!-- ================= 02 样式设置对话框 ================= -->
+  <rect class="f-surf s-out" x="40" y="1470" width="1600" height="620" rx="12"/>
+  <text class="f-pri f12 w7" x="64" y="1504" letter-spacing="1.5">02 · STYLE BINDING DIALOG</text>
+  <text class="f-ink f20 w7" x="64" y="1532">文件夹 / 笔记「样式设置」· 右键菜单入口 + 轻量多选对话框 + 继承区只读禁选（来源标记）+ 就近覆盖提示</text>
+  <text class="f-mut f11" x="1616" y="1504" text-anchor="end">替换原「插件设置」菜单项 · 对话框 rounded=lg · 移动端全屏 rounded=0</text>
+
+  <g transform="translate(64,1560)">
+    <rect class="f-surf s-out" width="980" height="500" rx="12"/>
+    <!-- 树片段 -->
+    <text class="f-ink f13 w6" x="20" y="30">笔记</text>
+    <rect class="f-sv" x="52" y="17" width="28" height="18" rx="9"/>
+    <text class="f-mut f11" x="66" y="30" text-anchor="middle">128</text>
+    <line class="s-div" x1="0" y1="44" x2="360" y2="44"/>
+    <text class="f-mut f12" x="24" y="69">▾</text>
+    <text class="f-ink f13 w6" x="44" y="69">工作</text>
+    <circle class="f-suc" cx="96" cy="64" r="7"/>
+    <ellipse cx="96" cy="64" rx="3" ry="7" fill="none" stroke="#FFFFFF" stroke-width="1"/>
+    <line x1="89" y1="64" x2="103" y2="64" stroke="#FFFFFF" stroke-width="1"/>
+    <rect class="f-pri" x="110" y="57" width="14" height="14" rx="4"/>
+    <circle cx="117" cy="64" r="3" fill="#FFFFFF"/>
+    <line class="s-div" x1="0" y1="84" x2="360" y2="84"/>
+    <text class="f-mut f12" x="40" y="109">▸</text>
+    <text class="f-ink f13" x="60" y="109">2026 春季</text>
+    <line class="s-div" x1="0" y1="124" x2="360" y2="124"/>
+    <text class="f-ink f13" x="60" y="149">周会纪要</text>
+    <circle class="f-suc" cx="112" cy="144" r="7"/>
+    <ellipse cx="112" cy="144" rx="3" ry="7" fill="none" stroke="#FFFFFF" stroke-width="1"/>
+    <line x1="105" y1="144" x2="119" y2="144" stroke="#FFFFFF" stroke-width="1"/>
+    <line class="s-div" x1="0" y1="164" x2="360" y2="164"/>
+    <text class="f-ink f13" x="44" y="189">读书笔记</text>
+    <rect class="f-pri" x="110" y="177" width="14" height="14" rx="4"/>
+    <circle cx="117" cy="184" r="3" fill="#FFFFFF"/>
+    <line class="s-div" x1="0" y1="204" x2="360" y2="204"/>
+    <text class="f-mut f12" x="24" y="229">▸</text>
+    <text class="f-ink f13" x="44" y="229">个人</text>
+    <line class="s-div" x1="0" y1="244" x2="360" y2="244"/>
+
+    <!-- 右键菜单 -->
+    <rect class="f-surf" x="150" y="130" width="200" height="236" rx="8" filter="url(#shadow-overlay)"/>
+    <text class="f-ink f12" x="170" y="157">新建笔记</text>
+    <text class="f-ink f12" x="170" y="185">新建子文件夹</text>
+    <text class="f-ink f12" x="170" y="213">重命名</text>
+    <text class="f-ink f12" x="170" y="241">移动到</text>
+    <text class="f-mut f12" x="330" y="241" text-anchor="end">›</text>
+    <rect class="f-priC" x="156" y="250" width="188" height="28" rx="6"/>
+    <text class="f-onpriC f12 w6" x="170" y="269">样式设置</text>
+    <text class="f-ink f12" x="170" y="297">公开分享</text>
+    <text class="f-ink f12" x="170" y="325">导出</text>
+    <text class="f-err f12" x="170" y="353">删除</text>
+    <text class="f-tok f10" x="20" y="400">菜单项「样式设置」替换原「插件设置」</text>
+    <text class="f-mut f10 mono" x="20" y="416">data-test: folder-menu-style-{id} / note-menu-style-{id}</text>
+    <text class="f-mut f10" x="20" y="432">树行只显示自身启用：自身绑定实心 / 公开 success</text>
+    <text class="f-mut f10" x="20" y="448">继承一律不上树，只在样式设置弹窗展示</text>
+
+    <!-- 对话框 -->
+    <rect class="f-surf s-sub" x="420" y="14" width="520" height="470" rx="12" filter="url(#shadow-overlay)"/>
+    <text class="f-ink f15 w7" x="444" y="46">样式设置 · 笔记「周会纪要」</text>
+    <text class="f-mut f14" x="916" y="46" text-anchor="middle">✕</text>
+    <line class="s-div" x1="420" y1="62" x2="940" y2="62"/>
+    <text class="f-mut f11" x="444" y="80">就近覆盖（优先级从高到低，每层可绑定多份）</text>
+    <rect class="f-surf s-out" x="444" y="88" width="76" height="28" rx="8"/>
+    <text class="f-mut f12" x="482" y="107" text-anchor="middle">笔记</text>
+    <text class="f-mut f14" x="532" y="107" text-anchor="middle">›</text>
+    <rect class="f-priC" x="544" y="88" width="88" height="28" rx="8"/>
+    <text class="f-onpriC f12 w6" x="588" y="107" text-anchor="middle">文件夹</text>
+    <text class="f-mut f14" x="644" y="107" text-anchor="middle">›</text>
+    <rect class="f-surf s-out" x="656" y="88" width="96" height="28" rx="8"/>
+    <text class="f-mut f12" x="704" y="107" text-anchor="middle">全局绑定</text>
+    <text class="f-mut f14" x="764" y="107" text-anchor="middle">›</text>
+    <rect class="f-surf s-out" x="776" y="88" width="60" height="28" rx="8"/>
+    <text class="f-mut f12" x="806" y="107" text-anchor="middle">无</text>
+    <text class="f-ink f12" x="444" y="138">当前生效：文件夹「工作」（2 份样式）</text>
+    <text class="f-mut f12" x="444" y="156">清除后回退：文件夹「工作」（2 份样式）</text>
+    <line class="s-div" x1="420" y1="168" x2="940" y2="168"/>
+    <!-- 继承区：只读禁选 + 来源标签 -->
+    <text class="f-ink f12 w6" x="444" y="188">上层继承 · 当前生效（只读，随上层变化）</text>
+    <text class="f-mut f11" x="912" y="188" text-anchor="end">2 份 · 不可选择</text>
+    <rect class="f-sv" x="436" y="196" width="488" height="40" rx="8"/>
+    <rect class="f-mut" x="448" y="208" width="16" height="16" rx="3"/>
+    <path d="M452 216 l3.5 3.5 l6 -7" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="474" y="216" width="10" height="8" rx="2" fill="#5D6470"/>
+    <path d="M476 216 v-3 a3 3 0 0 1 6 0 v3" fill="none" stroke="#5D6470" stroke-width="1.4"/>
+    <text class="f-mut f13" x="494" y="221">论文排版</text>
+    <text class="f-mut f11" x="912" y="221" text-anchor="end">继承自文件夹「工作」</text>
+    <rect class="f-sv" x="436" y="240" width="488" height="40" rx="8"/>
+    <rect class="f-mut" x="448" y="252" width="16" height="16" rx="3"/>
+    <path d="M452 260 l3.5 3.5 l6 -7" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="474" y="260" width="10" height="8" rx="2" fill="#5D6470"/>
+    <path d="M476 260 v-3 a3 3 0 0 1 6 0 v3" fill="none" stroke="#5D6470" stroke-width="1.4"/>
+    <text class="f-mut f13" x="494" y="265">读书摘录</text>
+    <text class="f-mut f11" x="912" y="265" text-anchor="end">继承自文件夹「工作」</text>
+    <line class="s-div" x1="420" y1="292" x2="940" y2="292"/>
+
+    <!-- 本层绑定区：可多选 -->
+    <text class="f-ink f12 w6" x="444" y="312">本层绑定（可多选）</text>
+    <text class="f-mut f11" x="912" y="312" text-anchor="end">列出全部模板 · 同名可再次勾选</text>
+    <rect class="s-out" x="448" y="332" width="16" height="16" rx="3" fill="none"/>
+    <text class="f-ink f13" x="476" y="345">基础排版</text>
+    <rect class="f-secC" x="838" y="331" width="64" height="18" rx="9"/>
+    <text class="f-onsecC f10 w6" x="870" y="344" text-anchor="middle">全局绑定</text>
+    <line class="s-div" x1="436" y1="360" x2="924" y2="360"/>
+    <rect class="s-out" x="448" y="376" width="16" height="16" rx="3" fill="none"/>
+    <text class="f-ink f13" x="476" y="389">演示文稿</text>
+    <text class="f-mut f10" x="912" y="389" text-anchor="end">未绑定</text>
+    <text class="f-mut f12" x="444" y="424">本层已选 0 份</text>
+    <text class="f-pri f13" x="548" y="424">＋ 新建样式…</text>
+    <line class="s-div" x1="420" y1="436" x2="940" y2="436"/>
+    <text class="f-mut f13" x="444" y="464">清除样式</text>
+    <text class="f-pri f13" x="520" y="464">管理样式</text>
+    <text class="f-mut f13" x="820" y="464" text-anchor="middle">取消</text>
+    <rect class="f-out" x="860" y="446" width="64" height="30" rx="8"/>
+    <text class="f-mut f12 w6" x="892" y="466" text-anchor="middle">应用</text>
+    <text class="f-mut f11" x="0" y="520">继承区只读禁选（disabled + 锁图标 + 来源文字标签），不参与提交；PATCH style_ids 只提交本层勾选（整组覆盖，[] 清空）；本层勾选 ≥1 份 → 继承区切「已被本层覆盖」；不改全局绑定；「新建样式 / 管理样式」跳转 /notes/styles。</text>
+  </g>
+
+  <!-- 2B 移动端对话框 -->
+  <g transform="translate(1064,1560)">
+    <text class="f-ink f11 w6" x="0" y="-10">移动端 · 全屏对话框（rounded=0）</text>
+    <rect class="f-bg s-out" x="0" y="0" width="300" height="500" rx="20"/>
+    <rect class="f-surf s-sub" x="8" y="8" width="284" height="484" rx="0"/>
+    <text class="f-mut f14" x="28" y="34">✕</text>
+    <text class="f-ink f14 w6" x="52" y="34">样式设置</text>
+    <text class="f-mut f11" x="276" y="34" text-anchor="end">文件夹「个人」</text>
+    <line class="s-div" x1="8" y1="48" x2="292" y2="48"/>
+    <text class="f-mut f11" x="24" y="66">就近覆盖（每层可绑定多份）</text>
+    <text class="f-mut f12" x="32" y="84">1 · 笔记</text>
+    <text class="f-mut f12" x="32" y="102">2 · 文件夹「个人」（0 份）</text>
+    <rect class="f-priC" x="20" y="108" width="260" height="24" rx="8"/>
+    <text class="f-onpriC f12 w6" x="32" y="125">3 · 全局绑定 · 当前生效（2 份）</text>
+    <text class="f-mut f12" x="32" y="150">4 · 无</text>
+    <line class="s-div" x1="8" y1="160" x2="292" y2="160"/>
+
+    <!-- 继承区：只读禁选 -->
+    <text class="f-ink f11 w6" x="24" y="178">上层继承 · 当前生效（只读）</text>
+    <text class="f-mut f10" x="276" y="178" text-anchor="end">2 份 · 不可选择</text>
+    <rect class="f-sv" x="16" y="186" width="268" height="44" rx="8"/>
+    <rect class="f-mut" x="28" y="200" width="16" height="16" rx="3"/>
+    <path d="M32 208 l3.5 3.5 l6 -7" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="52" y="208" width="10" height="8" rx="2" fill="#5D6470"/>
+    <path d="M54 208 v-3 a3 3 0 0 1 6 0 v3" fill="none" stroke="#5D6470" stroke-width="1.4"/>
+    <text class="f-mut f13" x="70" y="213">基础排版</text>
+    <text class="f-mut f10" x="272" y="213" text-anchor="end">继承自全局</text>
+    <rect class="f-sv" x="16" y="234" width="268" height="44" rx="8"/>
+    <rect class="f-mut" x="28" y="248" width="16" height="16" rx="3"/>
+    <path d="M32 256 l3.5 3.5 l6 -7" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="52" y="256" width="10" height="8" rx="2" fill="#5D6470"/>
+    <path d="M54 256 v-3 a3 3 0 0 1 6 0 v3" fill="none" stroke="#5D6470" stroke-width="1.4"/>
+    <text class="f-mut f13" x="70" y="261">论文排版</text>
+    <text class="f-mut f10" x="272" y="261" text-anchor="end">继承自全局</text>
+    <line class="s-div" x1="8" y1="288" x2="292" y2="288"/>
+
+    <!-- 本层绑定区：可多选 -->
+    <text class="f-ink f11 w6" x="24" y="306">本层绑定（可多选）</text>
+    <text class="f-mut f10" x="276" y="306" text-anchor="end">已选 0 份</text>
+    <rect class="s-out" x="28" y="328" width="16" height="16" rx="3" fill="none"/>
+    <text class="f-ink f13" x="56" y="341">读书摘录</text>
+    <text class="f-mut f10" x="272" y="341" text-anchor="end">未绑定</text>
+    <rect class="s-out" x="28" y="376" width="16" height="16" rx="3" fill="none"/>
+    <text class="f-ink f13" x="56" y="389">演示文稿</text>
+    <text class="f-mut f10" x="272" y="389" text-anchor="end">未绑定</text>
+    <line class="s-div" x1="8" y1="416" x2="292" y2="416"/>
+    <text class="f-mut f12" x="24" y="434">本层已选 0 份</text>
+    <text class="f-pri f13" x="118" y="434">＋ 新建样式…</text>
+    <text class="f-mut f13" x="24" y="466">清除样式</text>
+    <text class="f-pri f13" x="96" y="466">管理样式</text>
+    <rect class="f-out" x="212" y="448" width="68" height="32" rx="8"/>
+    <text class="f-mut f12 w6" x="246" y="469" text-anchor="middle">应用</text>
+
+    <text class="f-ink f12 w6" x="320" y="24">继承区规则（与公开文件夹同一逻辑）</text>
+    <text class="f-mut f11" x="320" y="46">树行不显示继承；继承内容只在弹窗展示。</text>
+    <text class="f-mut f11" x="320" y="62">来源：最近祖先文件夹 → 继承自文件夹「X」；</text>
+    <text class="f-mut f11" x="320" y="78">否则全局 → 继承自全局；都无 → 不渲染继承区。</text>
+    <text class="f-mut f11" x="320" y="98">继承行禁选：checkbox disabled + 锁图标 +</text>
+    <text class="f-mut f11" x="320" y="114">来源文字标签；恒与父级同样启用，不提交。</text>
+    <text class="f-mut f11" x="320" y="134">本层勾选 ≥1 份 → 继承区切「已被本层覆盖」</text>
+    <text class="f-mut f11" x="320" y="150">（仍显示来源，便于判断清除后的回退）；</text>
+    <text class="f-mut f11" x="320" y="166">勾选归零 → 回到「当前生效」。</text>
+    <text class="f-ink f12 w6" x="320" y="196">状态与反馈</text>
+    <text class="f-mut f11" x="320" y="218">加载态：列表与继承区骨架 + 顶部进度条，</text>
+    <text class="f-mut f11" x="320" y="234">应用与清除按钮禁用。</text>
+    <text class="f-mut f11" x="320" y="254">空态：「还没有样式模板」+ CTA，不渲染继承区。</text>
+    <text class="f-mut f11" x="320" y="274">应用成功：snackbar「已应用到文件夹「个人」</text>
+    <text class="f-mut f11" x="320" y="290">（N 份）」并刷新树行标记。</text>
+    <text class="f-mut f11" x="320" y="310">应用失败：勾选回滚到打开时快照 + rollback。</text>
+    <text class="f-mut f11" x="320" y="330">清除成功：snackbar 说明回退来源与份数。</text>
+    <text class="f-ink f12 w6" x="320" y="360">无障碍</text>
+    <text class="f-mut f11" x="320" y="382">继承区 role=group（只读，不可选择）；继承行</text>
+    <text class="f-mut f11" x="320" y="398">disabled + aria-disabled；行名称含来源与</text>
+    <text class="f-mut f11" x="320" y="414">「只读，不可选择」；来源用文字而非颜色。</text>
+    <text class="f-mut f11" x="320" y="434">本层多选 role=group + 原生 checkbox；</text>
+    <text class="f-mut f11" x="320" y="450">「本层已选 N 份」aria-live；Esc 关闭。</text>
+    <text class="f-tok f10 mono" x="320" y="476">fullscreen + rounded=0 · 底部操作栏吸底</text>
+  </g>
+
+  <!-- ================= 03 共享笔记集成入口 ================= -->
+  <rect class="f-surf s-out" x="40" y="2120" width="1600" height="560" rx="12"/>
+  <text class="f-pri f12 w7" x="64" y="2154" letter-spacing="1.5">03 · SHARED NOTES ENTRY</text>
+  <text class="f-ink f20 w7" x="64" y="2182">共享笔记集成入口 · 树面板头部 segmented + 共享页返回「我的笔记」</text>
+  <text class="f-mut f11" x="1616" y="2154" text-anchor="end">保留 /notes/shared 与 /notes/shared/:id 子路由与深链 · 全局导航移除独立项</text>
+
+  <g transform="translate(64,2210)">
+    <rect class="f-surf s-out" width="980" height="440" rx="12"/>
+    <!-- 树面板 -->
+    <rect class="f-surf s-sub" x="16" y="14" width="200" height="32" rx="12"/>
+    <rect class="f-priC" x="18" y="16" width="96" height="28" rx="10"/>
+    <text class="f-onpriC f12 w6" x="66" y="35" text-anchor="middle">我的笔记</text>
+    <text class="f-mut f12" x="164" y="35" text-anchor="middle">共享笔记</text>
+    <text class="f-mut f11" x="324" y="35" text-anchor="end">128 篇</text>
+    <rect class="f-pri" x="228" y="22" width="16" height="16" rx="4"/>
+    <circle cx="236" cy="30" r="3.5" fill="#FFFFFF"/>
+    <line class="s-div" x1="0" y1="56" x2="340" y2="56"/>
+    <rect class="f-sv" x="16" y="68" width="308" height="32" rx="8"/>
+    <text class="f-mut f13" x="32" y="89">⌕</text>
+    <text class="f-mut f12" x="52" y="89">搜索笔记</text>
+    <text class="f-mut f10 mono" x="316" y="89" text-anchor="end">Ctrl+Shift+F</text>
+    <rect class="f-sv" x="16" y="108" width="150" height="32" rx="8"/>
+    <text class="f-ink f12" x="91" y="129" text-anchor="middle">＋ 新建笔记</text>
+    <rect class="f-sv" x="174" y="108" width="150" height="32" rx="8"/>
+    <text class="f-ink f12" x="249" y="129" text-anchor="middle">＋ 新建文件夹</text>
+    <text class="f-ink f13" x="44" y="173">全部笔记</text>
+    <text class="f-mut f12" x="24" y="209">▾</text>
+    <text class="f-ink f13" x="44" y="209">工作</text>
+    <circle class="f-suc" cx="86" cy="204" r="7"/>
+    <ellipse cx="86" cy="204" rx="3" ry="7" fill="none" stroke="#FFFFFF" stroke-width="1"/>
+    <line x1="79" y1="204" x2="93" y2="204" stroke="#FFFFFF" stroke-width="1"/>
+    <rect class="f-pri" x="100" y="197" width="14" height="14" rx="4"/>
+    <circle cx="107" cy="204" r="3" fill="#FFFFFF"/>
+    <text class="f-ink f13" x="60" y="245">周会纪要</text>
+    <text class="f-mut f12" x="24" y="281">▸</text>
+    <text class="f-ink f13" x="44" y="281">个人</text>
+    <text class="f-ink f13" x="60" y="317">读书笔记</text>
+    <circle class="f-suc" cx="118" cy="312" r="7"/>
+    <ellipse cx="118" cy="312" rx="3" ry="7" fill="none" stroke="#FFFFFF" stroke-width="1"/>
+    <line x1="111" y1="312" x2="125" y2="312" stroke="#FFFFFF" stroke-width="1"/>
+    <rect class="f-pri" x="132" y="305" width="14" height="14" rx="4"/>
+    <circle cx="139" cy="312" r="3" fill="#FFFFFF"/>
+    <text class="f-tok f11" x="16" y="362">入口形态：树面板头部 segmented（我的笔记 | 共享笔记）</text>
+    <text class="f-mut f10" x="16" y="380">桌面端常驻可见，无需额外点击；共享段复用同一面板宽度与滚动区。</text>
+    <text class="f-mut f10" x="16" y="396">计数、搜索与新建入口随当前段切换（共享段隐藏新建）。</text>
+    <text class="f-mut f10" x="16" y="412">全局绑定标记在 segmented 之后、计数之前，仅「我的笔记」段显示。</text>
+    <line class="s-div" x1="340" y1="0" x2="340" y2="440"/>
+
+    <!-- 共享列表页 -->
+    <rect class="f-surf s-out" x="352" y="16" width="136" height="32" rx="8"/>
+    <text class="f-pri f12 w6" x="420" y="37" text-anchor="middle">← 返回我的笔记</text>
+    <text class="f-ink f16 w7" x="504" y="34">共享笔记</text>
+    <text class="f-mut f11" x="504" y="52">同一实例内已登录用户公开的笔记</text>
+    <line class="s-div" x1="340" y1="64" x2="980" y2="64"/>
+    <rect class="f-surf s-out" x="356" y="76" width="200" height="32" rx="8"/>
+    <text class="f-mut f11" x="368" y="96">搜索标题或正文</text>
+    <rect class="f-surf s-out" x="568" y="76" width="180" height="32" rx="8"/>
+    <text class="f-mut f11" x="580" y="96">作者</text>
+    <rect class="f-surf s-out" x="760" y="76" width="200" height="32" rx="8"/>
+    <text class="f-mut f11" x="772" y="96">标题</text>
+    <rect class="f-surf s-sub" x="356" y="120" width="604" height="84" rx="12"/>
+    <text class="f-ink f14 w6" x="376" y="150">2026 春季课程大纲</text>
+    <text class="f-mut f11" x="376" y="172">作者 alice · 更新于 12-19 · 3 处引用</text>
+    <text class="f-pri f12" x="940" y="166" text-anchor="end">复制为我的笔记</text>
+    <rect class="f-surf s-sub" x="356" y="216" width="604" height="84" rx="12"/>
+    <text class="f-ink f14 w6" x="376" y="246">家庭预算模板</text>
+    <rect class="f-priC" x="494" y="232" width="40" height="18" rx="9"/>
+    <text class="f-onpriC f10 w6" x="514" y="245" text-anchor="middle">我的</text>
+    <text class="f-mut f11" x="376" y="268">作者 bob · 更新于 12-15</text>
+    <text class="f-pri f12" x="940" y="262" text-anchor="end">复制为我的笔记</text>
+    <rect class="f-surf s-sub" x="356" y="312" width="604" height="84" rx="12"/>
+    <text class="f-ink f14 w6" x="376" y="342">读书摘录：深度工作</text>
+    <text class="f-mut f11" x="376" y="364">作者 carol · 更新于 12-08</text>
+    <text class="f-pri f12" x="940" y="358" text-anchor="end">复制为我的笔记</text>
+    <text class="f-mut f11" x="356" y="418">共享列表与详情顶部统一提供「返回我的笔记」→ /notes；详情页保留「返回共享列表」。</text>
+    <text class="f-mut f11" x="356" y="434">共享详情只读渲染作者生效样式（resolved_styles，可能多份），不暴露样式模板 id 与名称。</text>
+  </g>
+
+  <g transform="translate(1064,2210)">
+    <text class="f-ink f11 w6" x="0" y="-10">移动端 · 文档头菜单 → 全屏浏览面板 → segmented</text>
+    <rect class="f-bg s-out" x="0" y="0" width="300" height="440" rx="20"/>
+    <text class="f-ink f16" x="28" y="36">☰</text>
+    <text class="f-mut f11" x="52" y="36">工作 / 周会纪要</text>
+    <rect class="f-pri" x="224" y="20" width="60" height="28" rx="8"/>
+    <text class="f-onpri f12 w6" x="254" y="38" text-anchor="middle">保存</text>
+    <line class="s-div" x1="8" y1="56" x2="292" y2="56"/>
+    <rect class="f-sv" x="20" y="66" width="24" height="24" rx="6"/>
+    <rect class="f-sv" x="50" y="66" width="24" height="24" rx="6"/>
+    <rect class="f-sv" x="80" y="66" width="24" height="24" rx="6"/>
+    <rect class="f-sv" x="110" y="66" width="24" height="24" rx="6"/>
+    <rect class="f-sv" x="140" y="66" width="24" height="24" rx="6"/>
+    <rect class="f-sv" x="20" y="104" width="260" height="14" rx="4"/>
+    <rect class="f-sv" x="20" y="126" width="220" height="14" rx="4"/>
+    <rect class="f-sv" x="20" y="148" width="240" height="14" rx="4"/>
+    <rect class="f-sv" x="20" y="170" width="160" height="14" rx="4"/>
+    <rect class="f-surf s-sub" x="8" y="206" width="284" height="226" rx="0"/>
+    <text class="f-ink f14 w6" x="24" y="234">笔记</text>
+    <text class="f-mut f14" x="276" y="234" text-anchor="middle">✕</text>
+    <line class="s-div" x1="8" y1="250" x2="292" y2="250"/>
+    <rect class="f-surf s-sub" x="16" y="260" width="200" height="32" rx="12"/>
+    <text class="f-mut f12" x="66" y="281" text-anchor="middle">我的笔记</text>
+    <rect class="f-priC" x="118" y="262" width="96" height="28" rx="10"/>
+    <text class="f-onpriC f12 w6" x="166" y="281" text-anchor="middle">共享笔记</text>
+    <rect class="f-sv" x="16" y="300" width="268" height="30" rx="8"/>
+    <text class="f-mut f12" x="32" y="320">⌕</text>
+    <text class="f-mut f11" x="50" y="320">搜索共享笔记</text>
+    <text class="f-ink f13" x="24" y="356">2026 春季课程大纲</text>
+    <text class="f-mut f10" x="24" y="372">作者 alice · 12-19</text>
+    <line class="s-div" x1="16" y1="384" x2="284" y2="384"/>
+    <text class="f-ink f13" x="24" y="404">家庭预算模板</text>
+    <text class="f-mut f10" x="24" y="420">作者 bob · 12-15</text>
+
+    <text class="f-ink f12 w6" x="320" y="24">移动端差异</text>
+    <text class="f-mut f11" x="320" y="48">文档头不放共享入口，避免与</text>
+    <text class="f-mut f11" x="320" y="62">编辑器工具栏拥挤。</text>
+    <text class="f-mut f11" x="320" y="82">入口 = 文档头菜单 → 全屏浏览面板</text>
+    <text class="f-mut f11" x="320" y="96">→ segmented 切到「共享笔记」。</text>
+    <text class="f-mut f11" x="320" y="116">共享列表与详情顶部保留</text>
+    <text class="f-mut f11" x="320" y="130">「返回我的笔记」。</text>
+    <text class="f-mut f11" x="320" y="150">深链 /notes/shared/:id 可直接访问，</text>
+    <text class="f-mut f11" x="320" y="164">不依赖页内入口。</text>
+    <text class="f-mut f11" x="320" y="184">全屏面板 rounded=0；</text>
+    <text class="f-mut f11" x="320" y="198">segmented 保持 rounded=lg。</text>
+    <text class="f-ink f12 w6" x="320" y="230">路由与导航</text>
+    <text class="f-mut f11" x="320" y="254">全局抽屉与底部导航移除</text>
+    <text class="f-mut f11" x="320" y="268">「共享笔记」独立项。</text>
+    <text class="f-mut f11" x="320" y="288">router meta 去掉 showInNav，</text>
+    <text class="f-mut f11" x="320" y="302">保留 title 与深链。</text>
+    <text class="f-mut f11" x="320" y="322">切换 = router.push('/notes/shared')，</text>
+    <text class="f-mut f11" x="320" y="336">不把共享列表内嵌进笔记页渲染。</text>
+  </g>
+
+  <!-- ================= 04 token 与状态机 ================= -->
+  <rect class="f-surf s-out" x="40" y="2710" width="1600" height="500" rx="12"/>
+  <text class="f-pri f12 w7" x="64" y="2744" letter-spacing="1.5">04 · TOKENS AND STATES</text>
+  <text class="f-ink f20 w7" x="64" y="2772">设计 token 落点 · 交互状态机 · 无障碍要点</text>
+
+  <text class="f-mut f11 w6" x="64" y="2804">元素</text>
+  <text class="f-mut f11 w6" x="300" y="2804">Token 与写法</text>
+  <text class="f-ink f11" x="64" y="2826">页面底色</text>
+  <text class="f-mut f11 mono" x="300" y="2826">rgb(var(--v-theme-background))</text>
+  <text class="f-ink f11" x="64" y="2846">工作区 / 卡片 / 对话框</text>
+  <text class="f-mut f11 mono" x="300" y="2846">surface + rounded="lg" + var(--v-style-border-subtle)</text>
+  <text class="f-ink f11" x="64" y="2866">列表选中行</text>
+  <text class="f-mut f11 mono" x="300" y="2866">primary-container / on-primary-container</text>
+  <text class="f-ink f11" x="64" y="2886">全局绑定徽标</text>
+  <text class="f-mut f11 mono" x="300" y="2886">secondary-container / on-secondary-container</text>
+  <text class="f-ink f11" x="64" y="2906">CSS 编辑区底色</text>
+  <text class="f-mut f11 mono" x="300" y="2906">surface-variant（对齐 NoteSourceEditor）</text>
+  <text class="f-ink f11" x="64" y="2926">行号槽</text>
+  <text class="f-mut f11 mono" x="300" y="2926">color-mix(in srgb, surface 45%, surface-variant)（既有做法）</text>
+  <text class="f-ink f11" x="64" y="2946">分隔线</text>
+  <text class="f-mut f11 mono" x="300" y="2946">var(--v-style-border-divider)</text>
+  <text class="f-ink f11" x="64" y="2966">浮层（菜单 / 对话框 / snackbar）</text>
+  <text class="f-mut f11 mono" x="300" y="2966">elevation overlay + var(--v-style-shadow-overlay)</text>
+  <text class="f-ink f11" x="64" y="2986">主操作 / 危险操作</text>
+  <text class="f-mut f11 mono" x="300" y="2986">primary + on-primary / error + on-error</text>
+  <text class="f-ink f11" x="64" y="3006">状态色</text>
+  <text class="f-mut f11 mono" x="300" y="3006">success 保存成功 · warning 回退提示 · info 绑定变更提示</text>
+  <text class="f-ink f11" x="64" y="3026">间距</text>
+  <text class="f-mut f11 mono" x="300" y="3026">var(--v-style-spacing-2 / 3 / 4 / 6)（4px 基准）</text>
+  <text class="f-ink f11" x="64" y="3046">移动端全屏面板</text>
+  <text class="f-mut f11 mono" x="300" y="3046">rounded="0"（var(--v-style-radius-none)）</text>
+  <text class="f-ink f11" x="64" y="3066">徽标与芯片</text>
+  <text class="f-mut f11 mono" x="300" y="3066">rounded="pill"（var(--v-style-radius-full)）</text>
+  <text class="f-ink f11" x="64" y="3086">焦点环</text>
+  <text class="f-mut f11 mono" x="300" y="3086">var(--v-style-ring-focus-outline)（secondary）</text>
+  <text class="f-ink f11" x="64" y="3106">树行标记 · 自身绑定</text>
+  <text class="f-mut f11 mono" x="300" y="3106">mdi-palette 实心 + color="primary"（面板标题处全局标记尺寸 18）</text>
+  <text class="f-ink f11" x="64" y="3126">树行标记 · 继承</text>
+  <text class="f-mut f11 mono" x="300" y="3126">不显示（继承不上树，只在样式设置弹窗展示）</text>
+  <text class="f-ink f11" x="64" y="3146">弹窗继承行（只读）</text>
+  <text class="f-mut f11 mono" x="300" y="3146">surface-variant 底 + mdi-lock-outline + 来源文字标签 + disabled</text>
+  <text class="f-ink f11" x="64" y="3166">树行标记 · 公开</text>
+  <text class="f-mut f11 mono" x="300" y="3166">mdi-earth + color="success"（文件夹现状 + 笔记独立公开补齐）</text>
+  <text class="f-ink f12 w6" x="880" y="2804">交互状态机</text>
+  <text class="f-ink f11" x="880" y="2826">样式列表：loading → ready（空态 | 列表）→ error（重试）</text>
+  <text class="f-ink f11" x="880" y="2848">选中编辑：idle → dirty（未保存）→ saving → saved | saveError（保留修改）</text>
+  <text class="f-ink f11" x="880" y="2870">全局绑定（每份独立）：off → 开启（立即生效）→ on；开关互不互斥</text>
+  <text class="f-ink f11" x="880" y="2892">　　　　　on → 关闭（确认）→ off；失败 → 该开关回滚 + snackbar rollback</text>
+  <text class="f-ink f11" x="880" y="2914">删除：确认 → deleting → deleted；已绑定样式 → 列出绑定 + 清理与回退提示</text>
+  <text class="f-ink f11" x="880" y="2936">应用（对话框多选）：勾选 → 应用中 → 已应用（整组覆盖 style_ids）</text>
+  <text class="f-ink f11" x="880" y="2958">　　　　　失败 → 勾选回滚到打开时快照 + snackbar rollback</text>
+  <text class="f-ink f11" x="880" y="2980">清除：确认 → 已清除 → snackbar 说明回退来源（父文件夹 / 全局绑定 / 无）</text>
+  <text class="f-ink f11" x="880" y="3002">树行标记：self / none（无继承态）；只看自身 style_ids</text>
+  <text class="f-ink f11" x="880" y="3024">弹窗继承区：none / active（继承生效）/ overridden（本层覆盖）</text>
+  <text class="f-ink f12 w6" x="880" y="3048">无障碍要点</text>
+  <text class="f-mut f11" x="880" y="3070">列表行：role=button + aria-current；全局绑定开关：role=switch + aria-checked + aria-label</text>
+  <text class="f-mut f11" x="880" y="3090">样式选择：本层 role=group + 原生 checkbox；继承行 disabled + aria-disabled + 来源文字标签；计数 aria-live</text>
+  <text class="f-mut f11" x="880" y="3110">树行标记：图标 aria-hidden；状态写入行可访问名称；不暴露样式名、份数与继承来源</text>
+  <text class="f-mut f11" x="880" y="3130">保存状态：role=status + aria-live=polite；错误：role=alert</text>
+  <text class="f-mut f11" x="880" y="3150">对话框与菜单：Esc 关闭并把焦点还给触发行；快捷键复用 useShortcut（page / overlay）</text>
+  <!-- ================= 05 树行标记 ================= -->
+  <rect class="f-surf s-out" x="40" y="3250" width="1600" height="420" rx="12"/>
+  <text class="f-pri f12 w7" x="64" y="3284" letter-spacing="1.5">05 · TREE ROW MARKERS</text>
+  <text class="f-ink f20 w7" x="64" y="3312">树行标记 · 只显示当前层级自身启用（继承不上树）</text>
+  <text class="f-mut f11" x="1616" y="3284" text-anchor="end">顺序 = 标题 → 公开 → 样式 · 标记在行选择按钮内 · aria-hidden + 行可访问名称</text>
+
+  <!-- 图例 -->
+  <g transform="translate(64,3340)">
+    <rect class="f-pri" x="0" y="0" width="16" height="16" rx="4"/>
+    <circle cx="8" cy="8" r="3.5" fill="#FFFFFF"/>
+    <text class="f-ink f12 w6" x="26" y="13">样式 · 自身绑定</text>
+    <text class="f-mut f11 mono" x="128" y="13">mdi-palette 实心 · color=primary · 16</text>
+
+    <circle class="f-suc" cx="8" cy="38" r="8"/>
+    <ellipse cx="8" cy="38" rx="3.5" ry="8" fill="none" stroke="#FFFFFF" stroke-width="1"/>
+    <line x1="0" y1="38" x2="16" y2="38" stroke="#FFFFFF" stroke-width="1"/>
+    <text class="f-ink f12 w6" x="26" y="43">公开 · 自身公开</text>
+    <text class="f-mut f11 mono" x="128" y="43">mdi-earth · color=success · 16（文件夹现状 + 笔记补齐）</text>
+
+    <text class="f-mut f11" x="0" y="76">树行只显示「当前层级自身启用」的状态：多份样式只显示一个标记，</text>
+    <text class="f-mut f11" x="0" y="94">不显示份数、不堆叠图标、不显示样式名。</text>
+    <text class="f-mut f11" x="0" y="118">继承一律不上树（与公开文件夹图标逻辑一致）：继承内容</text>
+    <text class="f-mut f11" x="0" y="136">（继承自全局 / 继承自文件夹「X」）只在「样式设置」弹窗的</text>
+    <text class="f-mut f11" x="0" y="154">继承区以只读行展示：禁选 + 来源文字标签。</text>
+    <text class="f-mut f11" x="0" y="178">全局绑定标记只出现一次：面板标题「笔记 / 全部笔记」处，</text>
+    <text class="f-mut f11" x="0" y="196">实心 primary、尺寸 18；共享段不显示。</text>
+    <text class="f-mut f11" x="0" y="220">判定：自身 style_ids 非空 → 实心；自身为空 → 不显示任何样式</text>
+    <text class="f-mut f11" x="0" y="238">标记（不再判定祖先链与全局继承）。</text>
+  </g>
+
+  <!-- 树示例 -->
+  <g transform="translate(520,3330)">
+    <rect class="f-surf s-sub" width="480" height="310" rx="12"/>
+    <rect class="f-surf s-out" x="16" y="14" width="200" height="32" rx="12"/>
+    <rect class="f-priC" x="18" y="16" width="96" height="28" rx="10"/>
+    <text class="f-onpriC f12 w6" x="66" y="35" text-anchor="middle">我的笔记</text>
+    <text class="f-mut f12" x="164" y="35" text-anchor="middle">共享笔记</text>
+    <rect class="f-pri" x="226" y="22" width="16" height="16" rx="4"/>
+    <circle cx="234" cy="30" r="3.5" fill="#FFFFFF"/>
+    <text class="f-mut f10" x="248" y="35">全局已绑定样式</text>
+    <text class="f-mut f11" x="464" y="35" text-anchor="end">128 篇</text>
+    <line class="s-div" x1="0" y1="56" x2="480" y2="56"/>
+
+    <text class="f-mut f12" x="24" y="84">▾</text>
+    <text class="f-ink f13 w6" x="44" y="84">工作</text>
+    <circle class="f-suc" cx="88" cy="79" r="7"/>
+    <ellipse cx="88" cy="79" rx="3" ry="7" fill="none" stroke="#FFFFFF" stroke-width="1"/>
+    <line x1="81" y1="79" x2="95" y2="79" stroke="#FFFFFF" stroke-width="1"/>
+    <rect class="f-pri" x="102" y="72" width="14" height="14" rx="4"/>
+    <circle cx="109" cy="79" r="3" fill="#FFFFFF"/>
+    <text class="f-mut f10" x="300" y="84">文件夹公开 + 自身绑定</text>
+    <line class="s-div" x1="0" y1="100" x2="480" y2="100"/>
+
+    <text class="f-mut f12" x="40" y="120">▸</text>
+    <text class="f-ink f13" x="60" y="120">2026 春季</text>
+    <text class="f-mut f10" x="300" y="120">继承上级文件夹（树行不显示标记）</text>
+    <line class="s-div" x1="0" y1="136" x2="480" y2="136"/>
+
+    <text class="f-ink f13" x="60" y="156">周会纪要</text>
+    <circle class="f-suc" cx="118" cy="151" r="7"/>
+    <ellipse cx="118" cy="151" rx="3" ry="7" fill="none" stroke="#FFFFFF" stroke-width="1"/>
+    <line x1="111" y1="151" x2="125" y2="151" stroke="#FFFFFF" stroke-width="1"/>
+    <text class="f-mut f10" x="300" y="156">笔记独立公开（继承不显示）</text>
+    <line class="s-div" x1="0" y1="172" x2="480" y2="172"/>
+
+    <text class="f-ink f13" x="60" y="192">读书笔记</text>
+    <rect class="f-pri" x="118" y="180" width="14" height="14" rx="4"/>
+    <circle cx="125" cy="187" r="3" fill="#FFFFFF"/>
+    <text class="f-mut f10" x="300" y="192">笔记自身绑定（多份也只一个标记）</text>
+    <line class="s-div" x1="0" y1="208" x2="480" y2="208"/>
+
+    <text class="f-mut f12" x="24" y="228">▸</text>
+    <text class="f-ink f13" x="44" y="228">个人</text>
+    <text class="f-mut f10" x="300" y="228">继承全局绑定（树行不显示标记）</text>
+    <line class="s-div" x1="0" y1="244" x2="480" y2="244"/>
+
+    <text class="f-ink f13" x="44" y="264">归档</text>
+    <text class="f-mut f10" x="300" y="264">自身无绑定 → 不显示任何样式标记</text>
+    <text class="f-mut f10" x="16" y="292">标记在行选择按钮内、标题之后；与笔记行保存状态圆点互不遮挡。</text>
+  </g>
+
+  <!-- 说明 -->
+  <g transform="translate(1080,3330)">
+    <text class="f-ink f12 w6" x="0" y="16">无障碍与移动端</text>
+    <text class="f-mut f11" x="0" y="38">图标 aria-hidden=true，状态写入行按钮可访问名称：</text>
+    <text class="f-mut f11 mono" x="0" y="56">「周会纪要 · 已公开 · 已绑定样式」</text>
+    <text class="f-mut f11" x="0" y="78">不暴露样式名、份数与继承来源；title 与行名称共用 i18n key。</text>
+    <text class="f-mut f11" x="0" y="100">标记不可聚焦、不拦截点击；不依赖颜色（图标形态 + 文本）。</text>
+    <text class="f-mut f11" x="0" y="122">移动端：标记不隐藏，标题省略时标记不压缩；无 hover，</text>
+    <text class="f-mut f11" x="0" y="140">靠实心图标 + 颜色 + 行名称传达。</text>
+
+    <text class="f-ink f12 w6" x="0" y="172">数据依赖</text>
+    <text class="f-mut f11" x="0" y="194">自身绑定：行数据 style_ids（只需判断是否非空）。</text>
+    <text class="f-mut f11" x="0" y="212">继承：树行不需要；判定移到样式设置弹窗（沿 parent 链取</text>
+    <text class="f-mut f11" x="0" y="230">最近有绑定的祖先 / 全局绑定，再按 id 取样式名）。</text>
+    <text class="f-mut f11" x="0" y="248">公开：folder.is_public / note.is_public（笔记本期补齐）。</text>
+
+    <text class="f-ink f12 w6" x="0" y="280">已确认</text>
+    <text class="f-mut f11" x="0" y="302">继承公开取方案 A（仅文件夹行显示）；继承标记不上树，</text>
+    <text class="f-mut f11" x="0" y="320">继承内容只在样式设置弹窗只读展示并标记来源。</text>
+  </g>
+</svg>

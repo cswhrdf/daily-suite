@@ -107,6 +107,7 @@ const sharedDetail: SharedNoteDetail = {
   is_public: true,
   content_md: '# 正文\n\n[[其他]]',
   resolved_plugins: { mermaid: false, math_katex: true, html_style: true },
+  resolved_styles: ['.shared{color:green}'],
 }
 
 interface Mounted {
@@ -167,10 +168,14 @@ describe('SharedNoteDetailView', () => {
     expect(wrapper.get('.shared-note-panel').classes()).toContain('rounded-lg')
     const preview = wrapper.findComponent(NotePreviewStub)
     expect(preview.props('pluginKeys')).toEqual(['html_style', 'math_katex'])
+    expect(preview.props('resolvedStyleCssList')).toEqual(['.shared{color:green}'])
     expect((preview.props('noteIndex') as Map<string, readonly number[]>).size).toBe(0)
 
     await wrapper.get('[data-test="shared-detail-back"]').trigger('click')
     expect(navigation.push).toHaveBeenCalledWith({ name: 'notes-shared' })
+
+    await wrapper.get('[data-test="shared-detail-back-mine"]').trigger('click')
+    expect(navigation.push).toHaveBeenCalledWith('/notes')
 
     const copyRequest = deferred<Note>()
     mocks.copyShared.mockReturnValueOnce(copyRequest.promise)
@@ -204,6 +209,7 @@ describe('SharedNoteDetailView', () => {
     await flushPromises()
     expect(wrapper.get('.shared-note-panel').classes()).toContain('rounded-0')
     expect(wrapper.find('[data-test="shared-detail-open-mine"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="shared-detail-copy"]').exists()).toBe(false)
 
     await wrapper.get('[data-test="shared-detail-open-mine"]').trigger('click')
     expect(navigation.push).toHaveBeenCalledWith({ path: '/notes', query: { note: '11' } })

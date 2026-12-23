@@ -13,6 +13,8 @@ from django.db import models
 
 from core.models.base import OwnedModel, owner_field
 from notes.models.note import Note
+from notes.models.style import NoteStyleBinding
+from plugins.models.plugin import SCOPE_TYPE_FOLDER
 
 # 名称留空时 ``__str__`` 的兜底展示名。
 FOLDER_UNTITLED = "未命名文件夹"
@@ -46,6 +48,11 @@ class FolderQuerySet(models.QuerySet["Folder"]):
             )
         # 显式把笔记移回根目录：查询集删除不会走模型级的 SET_NULL 收集逻辑。
         Note.objects.filter(folder_id__in=deleted_ids).update(folder=None)
+        # 被删文件夹自身的样式绑定随作用域消失一并清理，避免留下悬挂绑定。
+        NoteStyleBinding.objects.filter(
+            scope_type=SCOPE_TYPE_FOLDER,
+            scope_id__in=deleted_ids,
+        ).delete()
         return super().delete()
 
 

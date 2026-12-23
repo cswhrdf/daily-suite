@@ -46,11 +46,16 @@ const routes: RouteRecordRaw[] = [
         path: 'notes/shared',
         name: 'notes-shared',
         component: () => import('../views/SharedNotesView.vue'),
+        meta: { requiresAuth: true, title: 'nav.sharedNotes' },
+      },
+      {
+        path: 'notes/styles',
+        name: 'notes-styles',
+        component: () => import('../views/NoteStylesView.vue'),
         meta: {
           requiresAuth: true,
-          title: 'nav.sharedNotes',
-          showInNav: true,
-          icon: 'mdi-share-variant-outline',
+          title: 'nav.noteStyles',
+          wideContent: true,
         },
       },
       {

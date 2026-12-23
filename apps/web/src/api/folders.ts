@@ -12,9 +12,9 @@ type FolderReadFields = 'parent_id'
 export type Folder = Omit<FolderSchema, FolderReadFields> &
   Required<Pick<FolderSchema, FolderReadFields>>
 
-// 写请求只开放名称、父级与公开状态，位置和时间戳均由服务端维护。
+// 写请求只开放名称、父级、公开状态与样式绑定快照，位置和时间戳均由服务端维护。
 export type FolderInput = Pick<FolderSchema, 'name'> &
-  Partial<Pick<FolderSchema, 'parent_id' | 'is_public'>>
+  Partial<Pick<FolderSchema, 'parent_id' | 'is_public' | 'style_ids'>>
 
 export type FolderPatch = Partial<FolderInput>
 

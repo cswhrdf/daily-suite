@@ -942,6 +942,7 @@ describe('InsertNoteLinkDialog', () => {
       ...sharedNote,
       content_md: '## 公开小节\n\n内容 ^pb',
       resolved_plugins: {},
+      resolved_styles: [],
     })
     await flushPromises()
     expect(
@@ -1471,7 +1472,12 @@ describe('InsertNoteLinkDialog', () => {
     await nextTick()
     element('[data-test="insert-link-item-own-1"]').click()
     await flushPromises()
-    pendingSuccess.resolve({ ...sharedNote, content_md: '## 迟到小节', resolved_plugins: {} })
+    pendingSuccess.resolve({
+      ...sharedNote,
+      content_md: '## 迟到小节',
+      resolved_plugins: {},
+      resolved_styles: [],
+    })
     await flushPromises()
     expect(wrapper.emitted('insert')).toBeUndefined()
     wrapper.unmount()

@@ -3,6 +3,7 @@ import http from '@/api/http'
 import { fetchAllPages } from '@/api/pagination'
 import { compactParams } from '@/api/params'
 import type { components, operations } from '@/api/schema'
+import type { NoteStyle } from '@/api/styles'
 import { getAccessToken } from '@/api/token'
 
 // 类型直接取自 OpenAPI 生成结果，避免手写 DTO 与后端契约漂移。
@@ -42,15 +43,19 @@ export type SharedNotePage = Omit<
 
 export type Note = Omit<NoteSchema, NoteReadFields> & Required<Pick<NoteSchema, NoteReadFields>>
 
-export type NoteDetail = Omit<NoteDetailSchema, NoteReadFields | 'resolved_plugins'> &
+export type NoteDetail = Omit<
+  NoteDetailSchema,
+  NoteReadFields | 'resolved_plugins' | 'resolved_styles'
+> &
   Required<Pick<NoteDetailSchema, NoteReadFields>> & {
     readonly resolved_plugins: Record<string, boolean>
+    readonly resolved_styles: readonly NoteStyle[]
   }
 
-// 写请求只开放标题、Markdown 源、所属文件夹与公开状态，纯文本索引由服务端生成；
-// 新建时正文可为空或省略。
+// 写请求只开放标题、Markdown 源、所属文件夹、公开状态与样式绑定快照，
+// 纯文本索引由服务端生成；新建时正文可为空或省略。
 export type NoteInput = Required<Pick<NoteSchema, 'title'>> &
-  Partial<Pick<NoteSchema, 'content_md' | 'folder_id' | 'is_public'>>
+  Partial<Pick<NoteSchema, 'content_md' | 'folder_id' | 'is_public' | 'style_ids'>>
 
 // 局部更新额外支持 expected_version 乐观锁前置条件；省略时保持旧调用语义。
 export type NotePatch = Partial<NoteInput> & Pick<NoteSchema, 'expected_version'>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 
 import type { ApiError } from '@/api/errors'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
@@ -15,6 +15,7 @@ import { formatDateTime } from '@/utils/format'
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
 const store = useNotesStore()
 const snackbar = useSnackbar()
@@ -98,6 +99,10 @@ function isMine(authorId: number): boolean {
   return auth.me !== null && auth.me.id === authorId
 }
 
+function backToMine(): void {
+  void router.push('/notes')
+}
+
 watch([search, author, filterTitle], scheduleRefresh)
 onMounted(() => {
   void refresh()
@@ -118,6 +123,16 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <v-spacer />
+      <v-btn
+        color="primary"
+        data-test="shared-back-mine"
+        prepend-icon="mdi-arrow-left"
+        size="small"
+        variant="text"
+        @click="backToMine"
+      >
+        {{ t('notes.sharing.entry.backToMine') }}
+      </v-btn>
       <span class="shared-notes-count" data-test="shared-notes-count">
         {{ t('notes.sharing.list.loaded', { count: store.sharedNotes.length }) }}
       </span>

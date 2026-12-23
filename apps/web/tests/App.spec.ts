@@ -65,7 +65,7 @@ describe('App', () => {
     const navigationLabels = wrapper
       .findAll('[aria-label="主导航"] .v-btn')
       .map((item) => item.attributes('aria-label') ?? item.text())
-    expect(navigationLabels).toEqual(['首页', '待办', '笔记', '共享笔记', '日历'])
+    expect(navigationLabels).toEqual(['首页', '待办', '笔记', '日历'])
     await wrapper.get('[data-test="app-header-sticky-notes"]').trigger('click')
     expect(useUiStore().stickyNoteDrawerOpen).toBe(true)
     useUiStore().closeStickyNotes()

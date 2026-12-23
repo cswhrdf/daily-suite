@@ -175,8 +175,17 @@ describe('应用路由 meta', () => {
         name: 'notes-shared',
         path: 'notes/shared',
         title: 'nav.sharedNotes',
-        icon: 'mdi-share-variant-outline',
-        showInNav: true,
+        icon: undefined,
+        showInNav: undefined,
+        requiresAuth: true,
+        dynamicImport: true,
+      },
+      {
+        name: 'notes-styles',
+        path: 'notes/styles',
+        title: 'nav.noteStyles',
+        icon: undefined,
+        showInNav: undefined,
         requiresAuth: true,
         dynamicImport: true,
       },
@@ -224,7 +233,6 @@ describe('应用路由 meta', () => {
       { title: 'nav.home', to: '/', icon: 'mdi-home-outline' },
       { title: 'nav.todos', to: '/todos', icon: 'mdi-format-list-checks' },
       { title: 'nav.notes', to: '/notes', icon: 'mdi-notebook-outline' },
-      { title: 'nav.sharedNotes', to: '/notes/shared', icon: 'mdi-share-variant-outline' },
       { title: 'nav.calendar', to: '/calendar', icon: 'mdi-calendar-outline' },
     ])
     expect(router.hasRoute('sticky-notes')).toBe(false)
@@ -240,6 +248,7 @@ describe('应用路由 meta', () => {
       'notes-graph',
       'notes-shared',
       'notes-shared-detail',
+      'notes-styles',
     ].map((name) => {
       const route = layout?.children?.find((child) => child.name === name)
       expect(route?.component).toBeTypeOf('function')
@@ -248,7 +257,7 @@ describe('应用路由 meta', () => {
 
     const modules = await Promise.all(lazyRoutes.map((load) => load()))
 
-    expect(modules).toHaveLength(7)
+    expect(modules).toHaveLength(8)
     for (const module of modules) {
       expect(module.default).toBeTypeOf('object')
     }

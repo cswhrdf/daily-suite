@@ -186,6 +186,38 @@ describe('NotePreview', () => {
     wrapper.unmount()
   })
 
+  it('绑定样式经净化与作用域隔离后注入，清空列表后移除', async () => {
+    const wrapper = mount(NotePreview, {
+      attachTo: document.body,
+      props: {
+        content: '# 标题',
+        resolvedStyleCssList: [
+          '.note-card{color:red}',
+          'p{background-image:url(x.png);position:fixed}',
+          '   ',
+        ],
+      },
+    })
+    await flushPromises()
+    const host = wrapper.find('[data-test="note-preview"]').element
+    const shadow = host.shadowRoot
+    const boundStyles = [...(shadow?.querySelectorAll('style[data-bound-style]') ?? [])]
+    expect(boundStyles).toHaveLength(1)
+    const styleText = boundStyles[0]?.textContent ?? ''
+    const root = shadow?.querySelector<HTMLElement>('[data-note-preview-content]')
+    const scopeId = root?.dataset['noteScope'] ?? ''
+    expect(styleText).toContain('@scope')
+    expect(styleText).toContain(`[data-note-scope="${scopeId}"]`)
+    expect(styleText).toContain('.note-card{color:red}')
+    expect(styleText).not.toContain('url')
+    expect(styleText).not.toContain('fixed')
+
+    await wrapper.setProps({ resolvedStyleCssList: [] })
+    await flushPromises()
+    expect(host.shadowRoot?.querySelector('style[data-bound-style]')).toBeNull()
+    wrapper.unmount()
+  })
+
   it('html_style 的 style 块经净化后注入影子树，内容不再落于 light DOM', async () => {
     const wrapper = await mountPreview(
       '<style>h1 { color: red; }</style>\n\n# 标题\n\n<style>p { background-image: url(x.png); position: fixed; }</style>',

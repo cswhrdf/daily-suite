@@ -5,6 +5,7 @@ export const NotePreviewStub = defineComponent({
   props: {
     content: { type: String, required: true },
     pluginKeys: { type: Array, default: () => [] },
+    resolvedStyleCssList: { type: Array, default: () => [] },
     noteIndex: { type: Map, default: () => new Map<string, readonly number[]>() },
     sharedIndex: { type: Map, default: () => new Map<string, readonly number[]>() },
     selfIndex: { type: Map, default: () => new Map<string, readonly number[]>() },

@@ -76,10 +76,10 @@ const emit = defineEmits<{
   'note-draft-edit': []
   'note-draft-input': []
   'note-renamed': [note: Note]
-  'plugins-folder': [folder: Folder]
-  'plugins-note': [note: Note]
   'select-folder': [id: number]
   'select-note': [id: number]
+  'style-folder': [folder: Folder]
+  'style-note': [note: Note]
   'toggle-folder': [id: number]
 }>()
 
@@ -258,8 +258,8 @@ defineExpose({ canMove, finishMove, targetParent })
           @delete-folder="emit('delete-folder', $event)"
           @export-folder="emit('export-folder', $event)"
           @move-folder-to="emit('move-folder-to', $event)"
-          @plugins-folder="emit('plugins-folder', $event)"
           @select="emit('select-folder', $event)"
+          @style-folder="emit('style-folder', $event)"
           @toggle="emit('toggle-folder', $event)"
         />
         <notes-tree-level
@@ -303,10 +303,10 @@ defineExpose({ canMove, finishMove, targetParent })
           @note-draft-edit="emit('note-draft-edit')"
           @note-draft-input="emit('note-draft-input')"
           @note-renamed="emit('note-renamed', $event)"
-          @plugins-folder="emit('plugins-folder', $event)"
-          @plugins-note="emit('plugins-note', $event)"
           @select-folder="emit('select-folder', $event)"
           @select-note="emit('select-note', $event)"
+          @style-folder="emit('style-folder', $event)"
+          @style-note="emit('style-note', $event)"
           @toggle-folder="emit('toggle-folder', $event)"
         />
       </template>
@@ -322,9 +322,9 @@ defineExpose({ canMove, finishMove, targetParent })
         @export-note="emit('export-note', $event)"
         @graph-note="emit('graph-note', $event)"
         @move-note-to="emit('move-note-to', $event)"
-        @plugins-note="emit('plugins-note', $event)"
         @rename-saved="emit('note-renamed', $event)"
         @select="emit('select-note', $event)"
+        @style-note="emit('style-note', $event)"
       />
     </div>
   </vue-draggable>

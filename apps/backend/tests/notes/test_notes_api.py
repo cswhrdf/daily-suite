@@ -42,6 +42,7 @@ NOTE_FIELDS = {
     "content_text",
     "position",
     "is_public",
+    "style_ids",
     "version",
     "created_at",
     "updated_at",
@@ -304,7 +305,7 @@ def test_retrieve_resolves_plugins_across_four_scopes(
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == NOTE_FIELDS | {"resolved_plugins"}
+    assert set(body) == NOTE_FIELDS | {"resolved_plugins", "resolved_styles"}
     assert body["resolved_plugins"] == {"toc": False, "math": True, "chart": True}
 
 
@@ -514,7 +515,7 @@ def test_note_response_shape_has_no_extra_fields(auth_client: APIClient, auth_us
     note = create_note(auth_user)
     payload: dict[str, Any] = auth_client.get(reverse("note-detail", args=[note.pk])).json()
 
-    assert set(payload) == NOTE_FIELDS | {"resolved_plugins"}
+    assert set(payload) == NOTE_FIELDS | {"resolved_plugins", "resolved_styles"}
 
 
 @pytest.mark.django_db

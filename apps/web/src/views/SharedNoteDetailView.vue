@@ -105,6 +105,10 @@ function backToList(): void {
   void router.push({ name: 'notes-shared' })
 }
 
+function backToMine(): void {
+  void router.push('/notes')
+}
+
 function openMine(): void {
   void router.push({ path: '/notes', query: { note: String(noteId.value) } })
 }
@@ -228,6 +232,16 @@ watch(
         </v-chip>
         <v-spacer />
         <v-btn
+          color="primary"
+          data-test="shared-detail-back-mine"
+          prepend-icon="mdi-arrow-left"
+          size="small"
+          variant="text"
+          @click="backToMine"
+        >
+          {{ t('notes.sharing.entry.backToMine') }}
+        </v-btn>
+        <v-btn
           v-if="isMine"
           data-test="shared-detail-open-mine"
           prepend-icon="mdi-notebook-outline"
@@ -238,6 +252,7 @@ watch(
           {{ t('notes.sharing.detail.openMine') }}
         </v-btn>
         <v-btn
+          v-if="!isMine"
           color="primary"
           data-test="shared-detail-copy"
           :loading="copying"
@@ -273,6 +288,7 @@ watch(
           :own-notes="store.ordered"
           :own-path-index="store.ownPathIndex"
           :plugin-keys="enabledPluginKeysOf(detail.resolved_plugins)"
+          :resolved-style-css-list="detail.resolved_styles"
           :self-index="store.titleIndex"
           :shared-block-count="store.cachedSharedBlockCount"
           :shared-index="store.sharedIndex"

@@ -30,9 +30,9 @@ const emit = defineEmits<{
   'export-note': [note: Note]
   'graph-note': [note: Note]
   'move-note-to': [payload: NotesTreeMoveTarget]
-  'plugins-note': [note: Note]
   'rename-saved': [note: Note]
   select: [id: number]
+  'style-note': [note: Note]
 }>()
 
 const { t } = useI18n()
@@ -43,6 +43,7 @@ const editing = ref(false)
 const menuOpen = ref(false)
 const renaming = ref(false)
 const editorRef = ref<InstanceType<typeof NotesTreeInlineTitle> | null>(null)
+const hasStyleBinding = computed(() => (props.note.style_ids ?? []).length > 0)
 
 /** 移动目标：根目录加文件夹树，当前所在文件夹不可再选。 */
 const moveTargets = computed(() => [
@@ -85,9 +86,9 @@ function openNote(): void {
   emit('select', props.note.id)
 }
 
-function requestPlugins(): void {
+function requestStyle(): void {
   closeMenu()
-  emit('plugins-note', props.note)
+  emit('style-note', props.note)
 }
 
 function requestBacklinks(): void {
@@ -235,6 +236,30 @@ onBeforeUnmount(() => {
         >
           <v-icon aria-hidden="true" icon="mdi-note-text-outline" size="19" />
           <span>{{ note.title }}</span>
+          <v-icon
+            v-if="note.is_public"
+            aria-hidden="true"
+            class="notes-tree-share-icon"
+            color="success"
+            icon="mdi-earth"
+            size="16"
+            :title="t('notes.sharing.toggle.notePublicTitle', { title: note.title })"
+          />
+          <v-icon
+            v-if="hasStyleBinding"
+            aria-hidden="true"
+            class="notes-tree-style-icon"
+            color="primary"
+            icon="mdi-palette"
+            size="16"
+            :title="t('notes.styles.tree.boundTitle')"
+          />
+          <span v-if="note.is_public" class="notes-tree-sr-only">
+            {{ t('notes.styles.tree.publicTitle') }}
+          </span>
+          <span v-if="hasStyleBinding" class="notes-tree-sr-only">
+            {{ t('notes.styles.tree.boundAria') }}
+          </span>
         </button>
         <span
           v-if="active"
@@ -336,11 +361,11 @@ onBeforeUnmount(() => {
       />
       <v-divider />
       <v-list-item
-        :data-test="`note-menu-plugins-${note.id}`"
-        prepend-icon="mdi-tune-variant"
+        :data-test="`note-menu-style-${note.id}`"
+        prepend-icon="mdi-palette-outline"
         role="menuitem"
-        :title="t('notes.contextMenu.plugins')"
-        @click="requestPlugins"
+        :title="t('notes.contextMenu.styles')"
+        @click="requestStyle"
       />
       <v-list-item
         :data-test="`note-menu-export-${note.id}`"
@@ -414,6 +439,20 @@ onBeforeUnmount(() => {
   width: var(--v-style-spacing-4);
 }
 
+.notes-tree-share-icon,
+.notes-tree-style-icon {
+  flex-shrink: 0;
+}
+
+.notes-tree-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .notes-tree-select {
   display: flex;
   flex: 1;
@@ -436,9 +475,10 @@ onBeforeUnmount(() => {
     white-space: nowrap;
   }
 
+  /* 笔记行用 Space 打开时浏览器会按键盘激活加 focus-visible 边框，
+     与整行选中高亮叠加显得突兀，这里去掉；选中态由行高亮体现。 */
   &:focus-visible {
-    outline: 2px solid rgb(var(--v-theme-primary));
-    outline-offset: -2px;
+    outline: none;
   }
 }
 

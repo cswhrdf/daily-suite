@@ -219,6 +219,8 @@ export interface paths {
          *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
          *     ``is_public`` 可局部更新切换公开状态，公开采用递归语义：为真时该文件夹及其
          *     全部子孙文件夹下的笔记都会对其他已登录用户只读可见，判定实时进行。
+         *     ``style_ids`` 是文件夹自身样式绑定的完整快照（可多份，``[]`` 表示清空，
+         *     未传不改动），只能引用当前用户自己的样式模板；响应同样返回该列表。
          *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
          *     同级内整体重排与跨父级移动走 ``move`` 动作。
          */
@@ -245,6 +247,8 @@ export interface paths {
          *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
          *     ``is_public`` 可局部更新切换公开状态，公开采用递归语义：为真时该文件夹及其
          *     全部子孙文件夹下的笔记都会对其他已登录用户只读可见，判定实时进行。
+         *     ``style_ids`` 是文件夹自身样式绑定的完整快照（可多份，``[]`` 表示清空，
+         *     未传不改动），只能引用当前用户自己的样式模板；响应同样返回该列表。
          *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
          *     同级内整体重排与跨父级移动走 ``move`` 动作。
          */
@@ -271,6 +275,8 @@ export interface paths {
          *     且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。
          *     ``is_public`` 可局部更新切换公开状态，公开采用递归语义：为真时该文件夹及其
          *     全部子孙文件夹下的笔记都会对其他已登录用户只读可见，判定实时进行。
+         *     ``style_ids`` 是文件夹自身样式绑定的完整快照（可多份，``[]`` 表示清空，
+         *     未传不改动），只能引用当前用户自己的样式模板；响应同样返回该列表。
          *     ``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，
          *     同级内整体重排与跨父级移动走 ``move`` 动作。
          */
@@ -303,6 +309,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/note-styles/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出样式模板
+         * @description 笔记样式模板的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人样式在取对象阶段即返回 404；
+         *     样式模板是每用户独立的数据，其他用户不可见。条目数量与用户自建模板同量级，
+         *     因此列表不分页，直接返回完整数组，默认按更新时间倒序；``is_global`` 表示该
+         *     样式当前是否处于当前用户的全局绑定（可同时绑定多份，互不影响）。
+         */
+        get: operations["note_styles_list"];
+        put?: never;
+        /**
+         * 新建样式模板
+         * @description 笔记样式模板的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人样式在取对象阶段即返回 404；
+         *     ``name`` 在同一用户下唯一，冲突时错误定位到 ``name``；``css`` 原样落库，
+         *     不做后端校验或清洗，净化完全交给前端预览层；``is_global`` 只读，切换全局
+         *     绑定请走 ``global-bind`` 动作。
+         */
+        post: operations["note_styles_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/note-styles/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取样式模板详情
+         * @description 笔记样式模板的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人样式在取对象阶段即返回 404；
+         *     ``name`` 在同一用户下唯一，冲突时错误定位到 ``name``；``css`` 原样落库，
+         *     不做后端校验或清洗，净化完全交给前端预览层；``is_global`` 只读，切换全局
+         *     绑定请走 ``global-bind`` 动作。
+         */
+        get: operations["note_styles_retrieve"];
+        put?: never;
+        post?: never;
+        /**
+         * 删除样式模板
+         * @description 笔记样式模板的增删改查视图集。
+         *
+         *     删除样式模板时，全局 / 文件夹 / 笔记三级作用域上的绑定随外键级联一并清理，
+         *     被绑定笔记与文件夹回退到上层来源或不再注入样式。
+         */
+        delete: operations["note_styles_destroy"];
+        options?: never;
+        head?: never;
+        /**
+         * 局部更新样式模板
+         * @description 笔记样式模板的增删改查视图集。
+         *
+         *     查询集始终按当前登录用户过滤，访问他人样式在取对象阶段即返回 404；
+         *     ``name`` 在同一用户下唯一，冲突时错误定位到 ``name``；``css`` 原样落库，
+         *     不做后端校验或清洗，净化完全交给前端预览层；``is_global`` 只读，切换全局
+         *     绑定请走 ``global-bind`` 动作。
+         */
+        patch: operations["note_styles_partial_update"];
+        trace?: never;
+    };
+    "/api/note-styles/{id}/global-bind/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 切换样式模板的全局绑定
+         * @description 切换样式模板是否处于当前用户的全局绑定。
+         *
+         *     ``bound=true`` 幂等新增用户作用域绑定，``bound=false`` 幂等删除该绑定；
+         *     全局绑定允许同时绑定多份样式，操作某一分不影响其它样式的全局绑定状态，
+         *     也不影响文件夹与笔记作用域的绑定。返回切换后的样式模板。
+         */
+        post: operations["note_styles_global_bind_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notes/": {
         parameters: {
             query?: never;
@@ -326,10 +431,11 @@ export interface paths {
          * @description 笔记的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
-         *     请求体只接收 ``title``、``content_md``、``folder_id`` 与 ``is_public``，
-         *     ``title`` 必填，``content_md`` 可为空或省略，允许先创建仅含标题的空笔记；
-         *     ``folder_id`` 可空，为空表示笔记位于根目录；``is_public`` 默认 false，
-         *     所属文件夹或祖先文件夹公开时笔记也会对他人只读可见。
+         *     请求体只接收 ``title``、``content_md``、``folder_id``、``is_public`` 与
+         *     ``style_ids``，``title`` 必填，``content_md`` 可为空或省略，允许先创建仅含
+         *     标题的空笔记；``folder_id`` 可空，为空表示笔记位于根目录；``is_public``
+         *     默认 false，所属文件夹或祖先文件夹公开时笔记也会对他人只读可见；
+         *     ``style_ids`` 是笔记自身样式绑定的完整快照（可多份，只能引用当前用户的样式）。
          *     新建时 ``position`` 追加到目标文件夹末尾，``content_text``、``position``
          *     与时间戳由服务端生成，客户端传入一律忽略。
          */
@@ -352,9 +458,10 @@ export interface paths {
          * @description 笔记的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
-         *     详情在列表字段之外额外返回 ``resolved_plugins``，即按就近覆盖规则解析后的
-         *     最终插件开关字典；``is_public`` 表示笔记自身是否公开，所属祖先文件夹公开时
-         *     笔记同样会对其他已登录用户只读可见。
+         *     详情在列表字段之外额外返回 ``resolved_plugins``（按就近覆盖规则解析后的
+         *     最终插件开关字典）与 ``resolved_styles``（按「笔记 → 最近祖先文件夹 →
+         *     用户全局」解析出的生效样式模板数组，可能多份）；``is_public`` 表示笔记
+         *     自身是否公开，所属祖先文件夹公开时笔记同样会对其他已登录用户只读可见。
          */
         get: operations["notes_retrieve"];
         put?: never;
@@ -374,9 +481,10 @@ export interface paths {
          * @description 笔记的增删改查视图集。
          *
          *     查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；
-         *     局部更新只写 ``title``、``content_md``、``folder_id`` 与 ``is_public``，
-         *     ``content_text`` 由服务端按新的 Markdown 源重新提取，客户端传入一律忽略；
-         *     ``is_public`` 在线切换笔记的公开状态，未传时保持原值。
+         *     局部更新只写 ``title``、``content_md``、``folder_id``、``is_public`` 与
+         *     ``style_ids``，``content_text`` 由服务端按新的 Markdown 源重新提取，客户端
+         *     传入一律忽略；``is_public`` 在线切换笔记的公开状态，未传时保持原值；
+         *     ``style_ids`` 以完整快照覆盖笔记自身的样式绑定（``[]`` 清空，未传不改动）。
          *     ``version`` 是响应中的只读版本号，新建时为 0；可选传 ``expected_version``
          *     做乐观锁校验，与当前版本一致时更新并把 ``version`` 递增，不一致时返回 409
          *     并在响应体附带服务端当前 ``current_version``；省略 ``expected_version``
@@ -447,9 +555,10 @@ export interface paths {
          * 获取共享笔记详情
          * @description 共享笔记只读详情。
          *
-         *     返回正文源与按作者插件配置解析后的 ``resolved_plugins``，不暴露作者的
-         *     ``folder_id`` 与 ``position``；作者本人也可经此路径读取自己的笔记。
-         *     其他用户访问私有笔记或不可见的记录一律返回 404。
+         *     返回正文源、按作者插件配置解析后的 ``resolved_plugins`` 与按作者样式
+         *     绑定解析后的 ``resolved_styles``（仅 CSS 文本数组，不暴露样式主键与名称），
+         *     不暴露作者的 ``folder_id`` 与 ``position``；作者本人也可经此路径读取
+         *     自己的笔记。其他用户访问私有笔记或不可见的记录一律返回 404。
          */
         get: operations["notes_shared_retrieve"];
         put?: never;
@@ -471,10 +580,11 @@ export interface paths {
         put?: never;
         /**
          * 复制共享笔记为我的笔记
-         * @description 把可见的公开笔记复制成当前用户的笔记。
+         * @description 把其他用户公开可见的笔记复制成当前用户的笔记。
          *
-         *     目标文件夹可选且必须是当前用户自己的文件夹；源笔记的 Markdown 源逐字
-         *     复制，搜索索引文本与排序位置由服务端重新计算。
+         *     目标文件夹可选且必须是当前用户自己的文件夹；源笔记的 Markdown 源追加
+         *     作者生效样式对应的 ``<style>`` 块后写入副本，搜索索引文本与排序位置由
+         *     服务端重新计算；当前用户的样式模板与绑定不做改动。
          */
         post: operations["notes_shared_copy_create"];
         delete?: never;
@@ -1011,6 +1121,7 @@ export interface components {
             readonly position: number;
             /** 公开 */
             is_public?: boolean;
+            style_ids?: number[];
             /**
              * 创建时间
              * Format: date-time
@@ -1082,6 +1193,7 @@ export interface components {
             readonly position: number;
             /** 公开 */
             is_public?: boolean;
+            style_ids?: number[];
             /** 版本号 */
             readonly version: number;
             expected_version?: number;
@@ -1102,11 +1214,12 @@ export interface components {
             readonly current_version: number;
         };
         /**
-         * @description 笔记详情序列化器：在列表字段之外附带插件开关的解析结果。
+         * @description 笔记详情序列化器：在列表字段之外附带插件与样式的解析结果。
          *
          *     ``resolved_plugins`` 是「笔记 → 文件夹逐级向上 → 用户 → 全局默认」就近覆盖后的
          *     最终开关字典，键为插件 ``key``，值为该插件在当前笔记上是否开启；
-         *     解析结果只读，逐层覆盖在服务端完成，客户端不需要自行合并。
+         *     ``resolved_styles`` 是按「笔记 → 最近祖先文件夹 → 用户全局」解析出的生效
+         *     样式模板数组（可能多份），解析结果只读，逐层覆盖在服务端完成。
          */
         NoteDetail: {
             readonly id: number;
@@ -1121,6 +1234,7 @@ export interface components {
             readonly position: number;
             /** 公开 */
             is_public?: boolean;
+            style_ids?: number[];
             /** 版本号 */
             readonly version: number;
             expected_version?: number;
@@ -1138,6 +1252,10 @@ export interface components {
             readonly resolved_plugins: {
                 [key: string]: boolean;
             };
+            /** @description 按就近覆盖规则解析当前笔记生效的样式模板数组（可能多份）。 */
+            readonly resolved_styles: {
+                [key: string]: unknown;
+            }[];
         };
         /** @description 笔记移动的请求体：目标文件夹与该文件夹下全部笔记主键的有序列表。 */
         NoteMove: {
@@ -1149,6 +1267,29 @@ export interface components {
             items: components["schemas"]["Note"][];
             /** @description 笔记的完整匹配总数，不受 items 上限影响。 */
             total: number;
+        };
+        /**
+         * @description 样式模板的读写序列化器。
+         *
+         *     ``name`` 与 ``css`` 可写；``is_global`` 由当前用户是否存在该样式的用户级
+         *     绑定派生，只读；同一用户下名称唯一，冲突时错误定位到 ``name``。
+         */
+        NoteStyle: {
+            readonly id: number;
+            name: string;
+            /** CSS 样式 */
+            css?: string;
+            /** @description 返回该样式当前是否处于当前用户的全局绑定。 */
+            readonly is_global: boolean;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+        };
+        /** @description 全局绑定切换的请求体：``bound`` 为真时绑定、为假时解绑。 */
+        NoteStyleGlobalBind: {
+            bound: boolean;
         };
         PaginatedEventList: {
             /** @example 123 */
@@ -1309,6 +1450,7 @@ export interface components {
             readonly position?: number;
             /** 公开 */
             is_public?: boolean;
+            style_ids?: number[];
             /**
              * 创建时间
              * Format: date-time
@@ -1345,6 +1487,7 @@ export interface components {
             readonly position?: number;
             /** 公开 */
             is_public?: boolean;
+            style_ids?: number[];
             /** 版本号 */
             readonly version?: number;
             expected_version?: number;
@@ -1353,6 +1496,25 @@ export interface components {
              * Format: date-time
              */
             readonly created_at?: string;
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at?: string;
+        };
+        /**
+         * @description 样式模板的读写序列化器。
+         *
+         *     ``name`` 与 ``css`` 可写；``is_global`` 由当前用户是否存在该样式的用户级
+         *     绑定派生，只读；同一用户下名称唯一，冲突时错误定位到 ``name``。
+         */
+        PatchedNoteStyle: {
+            readonly id?: number;
+            name?: string;
+            /** CSS 样式 */
+            css?: string;
+            /** @description 返回该样式当前是否处于当前用户的全局绑定。 */
+            readonly is_global?: boolean;
             /**
              * 更新时间
              * Format: date-time
@@ -1557,7 +1719,7 @@ export interface components {
         SharedNoteCopy: {
             folder_id?: number | null;
         };
-        /** @description 共享笔记详情：在列表字段上补充正文源与按作者配置解析的插件开关。 */
+        /** @description 共享笔记详情：在列表字段上补充正文源、作者插件开关与作者样式 CSS。 */
         SharedNoteDetail: {
             readonly id: number;
             /** 标题 */
@@ -1578,6 +1740,12 @@ export interface components {
             readonly resolved_plugins: {
                 [key: string]: boolean;
             };
+            /**
+             * @description 按作者自己的样式配置解析生效样式，只返回 CSS 文本数组。
+             *
+             *     不暴露样式模板的主键与名称，避免向其他用户泄露作者的样式库信息。
+             */
+            readonly resolved_styles: string[];
         };
         /**
          * @description 共享路径索引项：只暴露主键、作者、标题与公开文件夹路径。
@@ -2243,6 +2411,154 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaginatedFolderList"];
+                };
+            };
+        };
+    };
+    note_styles_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 不分页返回当前用户的全部样式模板。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteStyle"][];
+                };
+            };
+        };
+    };
+    note_styles_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteStyle"];
+                "application/x-www-form-urlencoded": components["schemas"]["NoteStyle"];
+                "multipart/form-data": components["schemas"]["NoteStyle"];
+            };
+        };
+        responses: {
+            /** @description 返回新建的样式模板。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteStyle"];
+                };
+            };
+        };
+    };
+    note_styles_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 笔记样式模板 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回指定样式模板。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteStyle"];
+                };
+            };
+        };
+    };
+    note_styles_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 笔记样式模板 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 样式模板已删除，其全部作用域绑定一并清理。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    note_styles_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 笔记样式模板 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedNoteStyle"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedNoteStyle"];
+                "multipart/form-data": components["schemas"]["PatchedNoteStyle"];
+            };
+        };
+        responses: {
+            /** @description 返回更新后的样式模板。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteStyle"];
+                };
+            };
+        };
+    };
+    note_styles_global_bind_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 标识此 笔记样式模板 的 唯一整数值。 */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteStyleGlobalBind"];
+                "application/x-www-form-urlencoded": components["schemas"]["NoteStyleGlobalBind"];
+                "multipart/form-data": components["schemas"]["NoteStyleGlobalBind"];
+            };
+        };
+        responses: {
+            /** @description 返回切换全局绑定后的样式模板。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteStyle"];
                 };
             };
         };

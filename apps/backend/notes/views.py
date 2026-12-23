@@ -30,6 +30,7 @@ from core.views.base import OwnerScopedModelViewSet
 from notes.filters import NoteFilterSet, SharedNoteFilterSet
 from notes.models.folder import Folder
 from notes.models.note import Note
+from notes.models.style import NoteStyle, NoteStyleBinding
 from notes.serializers import (
     FolderMoveSerializer,
     FolderSerializer,
@@ -37,6 +38,8 @@ from notes.serializers import (
     NoteDetailSerializer,
     NoteMoveSerializer,
     NoteSerializer,
+    NoteStyleGlobalBindSerializer,
+    NoteStyleSerializer,
     PluginConfigBulkUpdateSerializer,
     PluginConfigQuerySerializer,
     PluginConfigSerializer,
@@ -47,12 +50,17 @@ from notes.serializers import (
     SharedNoteListSerializer,
 )
 from notes.services.folder import validate_folder_parent
+from notes.services.style import (
+    clear_scope_bindings,
+    inject_styles_into_markdown,
+    resolve_note_styles,
+)
 from notes.services.visibility import (
     public_folder_paths,
     public_note_queryset,
     visible_shared_queryset,
 )
-from plugins.models.plugin import PluginConfig
+from plugins.models.plugin import SCOPE_TYPE_NOTE, SCOPE_TYPE_USER, PluginConfig
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
@@ -134,6 +142,8 @@ FOLDER_WRITE_DESCRIPTION = (
     "且不能指向自身或自身的任意后代，违反时错误定位到 ``parent_id``。\n"
     "``is_public`` 可局部更新切换公开状态，公开采用递归语义：为真时该文件夹及其\n"
     "全部子孙文件夹下的笔记都会对其他已登录用户只读可见，判定实时进行。\n"
+    "``style_ids`` 是文件夹自身样式绑定的完整快照（可多份，``[]`` 表示清空，\n"
+    "未传不改动），只能引用当前用户自己的样式模板；响应同样返回该列表。\n"
     "``position`` 与时间戳由服务端维护，客户端传入一律忽略；新建时追加到同级末尾，\n"
     "同级内整体重排与跨父级移动走 ``move`` 动作。"
 )
@@ -159,10 +169,11 @@ NOTE_CREATE_DESCRIPTION = (
     "笔记的增删改查视图集。\n"
     "\n"
     "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
-    "请求体只接收 ``title``、``content_md``、``folder_id`` 与 ``is_public``，\n"
-    "``title`` 必填，``content_md`` 可为空或省略，允许先创建仅含标题的空笔记；\n"
-    "``folder_id`` 可空，为空表示笔记位于根目录；``is_public`` 默认 false，\n"
-    "所属文件夹或祖先文件夹公开时笔记也会对他人只读可见。\n"
+    "请求体只接收 ``title``、``content_md``、``folder_id``、``is_public`` 与\n"
+    "``style_ids``，``title`` 必填，``content_md`` 可为空或省略，允许先创建仅含\n"
+    "标题的空笔记；``folder_id`` 可空，为空表示笔记位于根目录；``is_public``\n"
+    "默认 false，所属文件夹或祖先文件夹公开时笔记也会对他人只读可见；\n"
+    "``style_ids`` 是笔记自身样式绑定的完整快照（可多份，只能引用当前用户的样式）。\n"
     "新建时 ``position`` 追加到目标文件夹末尾，``content_text``、``position``\n"
     "与时间戳由服务端生成，客户端传入一律忽略。"
 )
@@ -170,17 +181,19 @@ NOTE_RETRIEVE_DESCRIPTION = (
     "笔记的增删改查视图集。\n"
     "\n"
     "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
-    "详情在列表字段之外额外返回 ``resolved_plugins``，即按就近覆盖规则解析后的\n"
-    "最终插件开关字典；``is_public`` 表示笔记自身是否公开，所属祖先文件夹公开时\n"
-    "笔记同样会对其他已登录用户只读可见。"
+    "详情在列表字段之外额外返回 ``resolved_plugins``（按就近覆盖规则解析后的\n"
+    "最终插件开关字典）与 ``resolved_styles``（按「笔记 → 最近祖先文件夹 →\n"
+    "用户全局」解析出的生效样式模板数组，可能多份）；``is_public`` 表示笔记\n"
+    "自身是否公开，所属祖先文件夹公开时笔记同样会对其他已登录用户只读可见。"
 )
 NOTE_PARTIAL_UPDATE_DESCRIPTION = (
     "笔记的增删改查视图集。\n"
     "\n"
     "查询集始终按当前登录用户过滤，访问他人笔记在取对象阶段即返回 404；\n"
-    "局部更新只写 ``title``、``content_md``、``folder_id`` 与 ``is_public``，\n"
-    "``content_text`` 由服务端按新的 Markdown 源重新提取，客户端传入一律忽略；\n"
-    "``is_public`` 在线切换笔记的公开状态，未传时保持原值。\n"
+    "局部更新只写 ``title``、``content_md``、``folder_id``、``is_public`` 与\n"
+    "``style_ids``，``content_text`` 由服务端按新的 Markdown 源重新提取，客户端\n"
+    "传入一律忽略；``is_public`` 在线切换笔记的公开状态，未传时保持原值；\n"
+    "``style_ids`` 以完整快照覆盖笔记自身的样式绑定（``[]`` 清空，未传不改动）。\n"
     "``version`` 是响应中的只读版本号，新建时为 0；可选传 ``expected_version``\n"
     "做乐观锁校验，与当前版本一致时更新并把 ``version`` 递增，不一致时返回 409\n"
     "并在响应体附带服务端当前 ``current_version``；省略 ``expected_version``\n"
@@ -414,6 +427,12 @@ class NoteViewSet(OwnerScopedModelViewSet[Note]):
             lock_owner_row(owner)
             serializer.save(owner=owner, position=next_position(queryset))
 
+    def perform_destroy(self, instance: Note) -> None:
+        """删除笔记时一并清理其作用域的样式绑定，避免留下悬挂绑定。"""
+        with transaction.atomic():
+            clear_scope_bindings(SCOPE_TYPE_NOTE, [instance.pk])
+            super().perform_destroy(instance)
+
     @extend_schema(
         summary="移动笔记到目标文件夹",
         request=NoteMoveSerializer,
@@ -475,16 +494,19 @@ SHARED_LIST_DESCRIPTION = (
 SHARED_RETRIEVE_DESCRIPTION = (
     "共享笔记只读详情。\n"
     "\n"
-    "返回正文源与按作者插件配置解析后的 ``resolved_plugins``，不暴露作者的\n"
-    "``folder_id`` 与 ``position``；作者本人也可经此路径读取自己的笔记。\n"
-    "其他用户访问私有笔记或不可见的记录一律返回 404。"
+    "返回正文源、按作者插件配置解析后的 ``resolved_plugins`` 与按作者样式\n"
+    "绑定解析后的 ``resolved_styles``（仅 CSS 文本数组，不暴露样式主键与名称），\n"
+    "不暴露作者的 ``folder_id`` 与 ``position``；作者本人也可经此路径读取\n"
+    "自己的笔记。其他用户访问私有笔记或不可见的记录一律返回 404。"
 )
 SHARED_COPY_DESCRIPTION = (
-    "把公开笔记复制为当前用户自己的笔记。\n"
+    "把其他用户的公开笔记复制为当前用户自己的笔记。\n"
     "\n"
-    "``content_md`` 逐字复制、不重解析正文引用，服务端只重算 ``content_text``\n"
-    "与 ``position``；标题追加「副本」后缀；可选 ``folder_id`` 必须是当前用户\n"
-    "自己的文件夹。非公开笔记或不可见记录返回 404。"
+    "``content_md`` 原文复制、不重解析正文引用；若源笔记按作者样式绑定解析出\n"
+    "生效样式，则把对应 CSS 以 ``<style>`` 块追加到副本正文末尾，不改动当前\n"
+    "用户的样式模板与绑定。服务端重算 ``content_text`` 与 ``position``；标题追加\n"
+    "「副本」后缀；可选 ``folder_id`` 必须是当前用户自己的文件夹。自己的笔记、\n"
+    "非公开笔记或不可见记录返回 404。"
 )
 SHARED_INDEX_DESCRIPTION = (
     "共享标题只读索引。\n"
@@ -526,9 +548,9 @@ SHARED_FOLDERS_DESCRIPTION = (
 class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
     """共享笔记只读视图集，附带复制为我的笔记动作。
 
-    列表与复制使用全部公开笔记（含自己公开的笔记，供前端渲染「我的」标记）；
-    索引只返回其他用户公开可见的笔记；详情额外允许作者读取自己的笔记；复制结果
-    归属当前用户并落到其文件夹。
+    列表使用全部公开笔记（含自己公开的笔记，供前端渲染「我的」标记）；索引、
+    路径与复制只返回其他用户公开可见的笔记；详情额外允许作者读取自己的笔记；
+    复制结果归属当前用户并落到其文件夹。
     """
 
     queryset = Note.objects.all()
@@ -538,11 +560,11 @@ class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
     http_method_names = ("get", "post", "head", "options")
 
     def get_queryset(self) -> QuerySet[Note]:
-        """按动作区分可见范围：列表与复制取公开笔记，索引不含自己，详情含自己。"""
+        """按动作区分可见范围：列表含自己公开的笔记，复制与索引仅他人笔记。"""
         user = cast("User", self.request.user)
-        if self.action in {"list", "copy"}:
+        if self.action == "list":
             return public_note_queryset()
-        if self.action in {"index", "folders"}:
+        if self.action in {"index", "folders", "copy"}:
             return visible_shared_queryset(user)
         visible_ids = visible_shared_queryset(user).values("pk")
         return Note.objects.filter(Q(owner=user) | Q(pk__in=visible_ids))
@@ -603,10 +625,11 @@ class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
     )
     @action(detail=True, methods=["post"], url_path="copy")
     def copy(self, request: Request, pk: str | None = None) -> Response:  # noqa: ARG002 - pk 由路由注入
-        """把可见的公开笔记复制成当前用户的笔记。
+        """把其他用户公开可见的笔记复制成当前用户的笔记。
 
-        目标文件夹可选且必须是当前用户自己的文件夹；源笔记的 Markdown 源逐字
-        复制，搜索索引文本与排序位置由服务端重新计算。
+        目标文件夹可选且必须是当前用户自己的文件夹；源笔记的 Markdown 源追加
+        作者生效样式对应的 ``<style>`` 块后写入副本，搜索索引文本与排序位置由
+        服务端重新计算；当前用户的样式模板与绑定不做改动。
         """
         source = self.get_object()
         owner = cast("User", request.user)
@@ -616,10 +639,12 @@ class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
         copy_title = f"{source.title}{SHARED_COPY_SUFFIX}"
         if len(copy_title) > NOTE_TITLE_MAX_LENGTH:
             copy_title = f"{source.title[:SHARED_COPY_TITLE_LIMIT]}{SHARED_COPY_SUFFIX}"
+        source_styles = resolve_note_styles(source.owner, source)
+        copy_content = inject_styles_into_markdown(source.content_md, source_styles)
         note_input = NoteSerializer(
             data={
                 "title": copy_title,
-                "content_md": source.content_md,
+                "content_md": copy_content,
                 "folder_id": folder.pk if folder is not None else None,
             },
             context={"request": request},
@@ -630,6 +655,132 @@ class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
             queryset = Note.objects.filter(owner=owner, folder=folder)
             created = note_input.save(owner=owner, position=next_position(queryset))
         return Response(NoteSerializer(created).data, status=201)
+
+
+# 样式模板六个操作的接口说明：列表强调不分页与全局绑定状态，写入强调名称唯一，
+# 删除强调绑定随 CASCADE 清理，全局绑定动作强调多份可同时绑定。
+NOTE_STYLE_LIST_DESCRIPTION = (
+    "笔记样式模板的增删改查视图集。\n"
+    "\n"
+    "查询集始终按当前登录用户过滤，访问他人样式在取对象阶段即返回 404；\n"
+    "样式模板是每用户独立的数据，其他用户不可见。条目数量与用户自建模板同量级，\n"
+    "因此列表不分页，直接返回完整数组，默认按更新时间倒序；``is_global`` 表示该\n"
+    "样式当前是否处于当前用户的全局绑定（可同时绑定多份，互不影响）。"
+)
+NOTE_STYLE_WRITE_DESCRIPTION = (
+    "笔记样式模板的增删改查视图集。\n"
+    "\n"
+    "查询集始终按当前登录用户过滤，访问他人样式在取对象阶段即返回 404；\n"
+    "``name`` 在同一用户下唯一，冲突时错误定位到 ``name``；``css`` 原样落库，\n"
+    "不做后端校验或清洗，净化完全交给前端预览层；``is_global`` 只读，切换全局\n"
+    "绑定请走 ``global-bind`` 动作。"
+)
+NOTE_STYLE_DESTROY_DESCRIPTION = (
+    "笔记样式模板的增删改查视图集。\n"
+    "\n"
+    "删除样式模板时，全局 / 文件夹 / 笔记三级作用域上的绑定随外键级联一并清理，\n"
+    "被绑定笔记与文件夹回退到上层来源或不再注入样式。"
+)
+NOTE_STYLE_GLOBAL_BIND_DESCRIPTION = (
+    "切换样式模板是否处于当前用户的全局绑定。\n"
+    "\n"
+    "``bound=true`` 幂等新增用户作用域绑定，``bound=false`` 幂等删除该绑定；\n"
+    "全局绑定允许同时绑定多份样式，操作某一分不影响其它样式的全局绑定状态，\n"
+    "也不影响文件夹与笔记作用域的绑定。返回切换后的样式模板。"
+)
+
+
+@extend_schema_view(
+    list=extend_schema(
+        summary="列出样式模板",
+        description=NOTE_STYLE_LIST_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=NoteStyleSerializer(many=True),
+            description="不分页返回当前用户的全部样式模板。",
+        ),
+    ),
+    create=extend_schema(
+        summary="新建样式模板",
+        description=NOTE_STYLE_WRITE_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=NoteStyleSerializer,
+            description="返回新建的样式模板。",
+        ),
+    ),
+    retrieve=extend_schema(
+        summary="获取样式模板详情",
+        description=NOTE_STYLE_WRITE_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=NoteStyleSerializer,
+            description="返回指定样式模板。",
+        ),
+    ),
+    partial_update=extend_schema(
+        summary="局部更新样式模板",
+        description=NOTE_STYLE_WRITE_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=NoteStyleSerializer,
+            description="返回更新后的样式模板。",
+        ),
+    ),
+    destroy=extend_schema(
+        summary="删除样式模板",
+        description=NOTE_STYLE_DESTROY_DESCRIPTION,
+        responses={
+            204: OpenApiResponse(
+                response=None,
+                description="样式模板已删除，其全部作用域绑定一并清理。",
+            ),
+        },
+    ),
+)
+class NoteStyleViewSet(OwnerScopedModelViewSet[NoteStyle]):
+    """样式模板的增删改查视图集，附带全局绑定切换动作。
+
+    查询集始终按当前登录用户过滤；列表不分页、按更新时间倒序；全局绑定可同时
+    绑定多份样式，删除样式时绑定随外键级联清理。
+    """
+
+    serializer_class = NoteStyleSerializer
+    queryset = NoteStyle.objects.all()
+    # 样式模板数量少，列表直接返回完整数组，与插件配置接口风格一致。
+    pagination_class = None
+    filter_backends = ()
+    http_method_names = ("get", "post", "patch", "delete", "head", "options")
+
+    @extend_schema(
+        summary="切换样式模板的全局绑定",
+        description=NOTE_STYLE_GLOBAL_BIND_DESCRIPTION,
+        request=NoteStyleGlobalBindSerializer,
+        responses=OpenApiResponse(
+            response=NoteStyleSerializer,
+            description="返回切换全局绑定后的样式模板。",
+        ),
+    )
+    @action(detail=True, methods=["post"], url_path="global-bind")
+    def global_bind(self, request: Request, pk: str | None = None) -> Response:  # noqa: ARG002 - pk 由路由注入
+        """切换当前样式是否处于当前用户的全局绑定，幂等且不影响其它样式。"""
+        style = self.get_object()
+        payload = NoteStyleGlobalBindSerializer(data=request.data)
+        payload.is_valid(raise_exception=True)
+        bound: bool = payload.validated_data["bound"]
+        owner = self.owner
+        with transaction.atomic():
+            if bound:
+                NoteStyleBinding.objects.get_or_create(
+                    owner=owner,
+                    style=style,
+                    scope_type=SCOPE_TYPE_USER,
+                    scope_id=None,
+                )
+            else:
+                NoteStyleBinding.objects.filter(
+                    owner=owner,
+                    style=style,
+                    scope_type=SCOPE_TYPE_USER,
+                    scope_id=None,
+                ).delete()
+        return Response(self.get_serializer(style).data)
 
 
 # 插件配置是集合级读写：GET 支持三个可选过滤条件，PUT 按单作用域整体覆盖。

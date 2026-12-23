@@ -87,6 +87,7 @@ async function makeRouter(path = '/notes/shared'): Promise<Router> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/notes', component: { template: '<div />' } },
       { path: '/notes/shared', name: 'notes-shared', component: { template: '<div />' } },
       {
         path: '/notes/shared/:id',
@@ -263,6 +264,16 @@ describe('SharedNotesView', () => {
     await flushPromises()
     expect(useSnackbarState().state.message).toContain('加载更多失败')
     expect(wrapper.find('[data-test="shared-load-more"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('顶部提供返回我的笔记入口', async () => {
+    mocks.listShared.mockResolvedValueOnce(pageOf([sharedFirst]))
+    const { wrapper, router } = await mountView()
+    await wrapper.get('[data-test="shared-back-mine"]').trigger('click')
+    await vi.waitFor(() => {
+      expect(router.currentRoute.value.path).toBe('/notes')
+    })
     wrapper.unmount()
   })
 

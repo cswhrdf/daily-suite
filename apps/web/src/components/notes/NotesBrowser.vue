@@ -13,6 +13,7 @@ import ShortcutKeys from '@/components/shared/ShortcutKeys.vue'
 import { useInitialStates, useSafeExecute } from '@/composables/useInitialStates'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
+import { useStylesStore } from '@/stores/styles'
 import {
   isFolderParentInvalid,
   type FolderTreeNode,
@@ -41,14 +42,16 @@ const emit = defineEmits<{
   'graph-note': [note: Note]
   'note-moved': [note: Note]
   'note-renamed': [note: Note]
-  'plugins-folder': [folder: Folder]
-  'plugins-note': [note: Note]
+  'open-shared': []
   'select-note': [id: number]
+  'style-folder': [folder: Folder]
+  'style-note': [note: Note]
   'update:draft-title': [value: string]
 }>()
 
 const { t } = useI18n()
 const store = useNotesStore()
+const stylesStore = useStylesStore()
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
 const collapsedFolderIds = ref<Set<number>>(new Set())
@@ -463,7 +466,40 @@ defineExpose({ createFolder, focusSearch })
     :class="{ 'notes-browser-dragging': dragging }"
   >
     <header class="notes-browser-header">
-      <h2 class="notes-browser-title">{{ t('notes.browser.title') }}</h2>
+      <div
+        :aria-label="t('notes.browser.viewsLabel')"
+        class="notes-browser-view-toggle"
+        role="group"
+      >
+        <button
+          aria-current="page"
+          :aria-pressed="true"
+          class="notes-browser-view-btn notes-browser-view-btn-active"
+          data-test="browser-view-mine"
+          type="button"
+        >
+          {{ t('notes.browser.mineTab') }}
+        </button>
+        <button
+          :aria-pressed="false"
+          class="notes-browser-view-btn"
+          data-test="browser-view-shared"
+          type="button"
+          @click="emit('open-shared')"
+        >
+          {{ t('notes.browser.sharedTab') }}
+        </button>
+      </div>
+      <v-icon
+        v-if="stylesStore.hasGlobalBinding"
+        aria-hidden="true"
+        class="notes-browser-global-icon"
+        color="primary"
+        data-test="browser-global-style"
+        icon="mdi-palette"
+        size="18"
+        :title="t('notes.styles.tree.globalBoundTitle')"
+      />
       <span class="notes-browser-count">{{
         t('notes.browser.count', { count: store.ordered.length })
       }}</span>
@@ -645,10 +681,10 @@ defineExpose({ createFolder, focusSearch })
           @note-draft-edit="draftEditing = true"
           @note-draft-input="draftInvalid = false"
           @note-renamed="emit('note-renamed', $event)"
-          @plugins-folder="emit('plugins-folder', $event)"
-          @plugins-note="emit('plugins-note', $event)"
           @select-folder="selectFolder"
           @select-note="emit('select-note', $event)"
+          @style-folder="emit('style-folder', $event)"
+          @style-note="emit('style-note', $event)"
           @toggle-folder="toggleFolder"
         />
       </template>
@@ -676,21 +712,53 @@ defineExpose({ createFolder, focusSearch })
   display: flex;
   flex-shrink: 0;
   gap: var(--v-style-spacing-2);
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   padding: var(--v-style-spacing-4);
 }
 
-.notes-browser-title {
-  margin: 0;
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.25;
+.notes-browser-view-toggle {
+  display: flex;
+  flex: 1;
+  gap: var(--v-style-spacing-1);
+  min-width: 0;
+  padding: 2px;
+  background: rgb(var(--v-theme-surface-variant));
+  border-radius: var(--v-style-radius-lg);
+}
+
+.notes-browser-view-btn {
+  flex: 1;
+  min-width: 0;
+  min-height: 32px;
+  padding-inline: var(--v-style-spacing-2);
+  font: inherit;
+  font-size: 13px;
+  color: rgb(var(--v-theme-on-surface-variant));
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--v-style-radius-md);
+}
+
+.notes-browser-view-btn-active {
+  color: rgb(var(--v-theme-on-primary-container));
+  background: rgb(var(--v-theme-primary-container));
+}
+
+.notes-browser-view-btn:focus-visible {
+  outline: 2px solid rgb(var(--v-theme-secondary));
+  outline-offset: 2px;
+}
+
+.notes-browser-global-icon {
+  flex-shrink: 0;
 }
 
 .notes-browser-count {
+  flex-shrink: 0;
   font-size: 12px;
   color: rgb(var(--v-theme-on-surface-variant));
+  white-space: nowrap;
 }
 
 .notes-browser-toolbar {
@@ -817,9 +885,10 @@ defineExpose({ createFolder, focusSearch })
   box-shadow: inset 3px 0 0 rgb(var(--v-theme-primary));
 }
 
+/* 「全部笔记」用 Space 选中时浏览器会按键盘激活加 focus-visible 边框，
+   与整行选中高亮叠加显得突兀，这里去掉；选中态由整行高亮体现。 */
 .notes-tree-all:focus-visible {
-  outline: 2px solid rgb(var(--v-theme-primary));
-  outline-offset: -2px;
+  outline: none;
 }
 
 .notes-tree-filter-empty {

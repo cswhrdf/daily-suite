@@ -17,6 +17,7 @@ import {
   PLUGIN_KEY_HTML_STYLE,
   PLUGIN_KEY_MATH,
   PLUGIN_KEY_MERMAID,
+  sanitizeNoteCss,
   sanitizeNoteHtml,
   type WikilinkResolvers,
 } from '@/components/notes/extensions'
@@ -56,6 +57,7 @@ const props = withDefaults(
     sourceKey?: string
     currentUsername?: string
     pluginKeys?: readonly string[]
+    resolvedStyleCssList?: readonly string[]
   }>(),
   {
     noteIndex: () => new Map<string, readonly number[]>(),
@@ -69,6 +71,7 @@ const props = withDefaults(
     sourceKey: '',
     currentUsername: '',
     pluginKeys: () => [],
+    resolvedStyleCssList: () => [],
   },
 )
 
@@ -754,6 +757,21 @@ async function renderMermaid(target: MermaidTarget, revision: number): Promise<v
   }
 }
 
+/** 注入绑定样式：每份样式单独净化并包进当前笔记作用域，置于笔记自带样式之前。 */
+function applyBoundStyles(shadow: ShadowRoot, scopeId: string): void {
+  const css = props.resolvedStyleCssList
+    .map((raw) => buildScopedNoteCss(sanitizeNoteCss(raw), scopeId))
+    .filter((item) => item !== '')
+    .join('\n')
+  if (css === '') {
+    return
+  }
+  const style = document.createElement('style')
+  style.dataset['boundStyle'] = ''
+  style.textContent = css
+  shadow.append(style)
+}
+
 function updatePreview(): void {
   const host = previewElement.value
   if (host === null) {
@@ -762,13 +780,16 @@ function updatePreview(): void {
   renderRevision += 1
   const revision = renderRevision
   const { shadow, content } = ensurePreviewShadow(host)
-  shadow.querySelectorAll('style[data-note-scope-style]').forEach((style) => {
-    style.remove()
-  })
+  shadow
+    .querySelectorAll('style[data-note-scope-style], style[data-bound-style]')
+    .forEach((style) => {
+      style.remove()
+    })
   const scopeId = createScopeId()
   content.dataset['noteScope'] = scopeId
   content.innerHTML = renderedHtml.value
   hydrateStaticPlugins(content)
+  applyBoundStyles(shadow, scopeId)
   applyNoteCss(content, scopeId)
   const mermaidTargets = prepareMermaidTargets(content, revision)
   hydrateEmbeds(
@@ -793,6 +814,7 @@ watch(
     () => props.ownPathIndex,
     () => props.sharedPathIndex,
     () => props.sourceKey,
+    () => props.resolvedStyleCssList,
   ],
   updatePreview,
   { flush: 'post' },

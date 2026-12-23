@@ -12,9 +12,12 @@ from rest_framework.test import APIClient
 
 from notes.models.folder import Folder
 from notes.models.note import Note
+from notes.models.style import NoteStyle
+from notes.services.style import replace_scope_bindings
 from plugins.models.plugin import (
     PLUGIN_CONFIG_STATE_DISABLED,
     PLUGIN_CONFIG_STATE_ENABLED,
+    SCOPE_TYPE_NOTE,
     SCOPE_TYPE_USER,
     PluginConfig,
     PluginDefinition,
@@ -246,7 +249,7 @@ def test_shared_detail_uses_author_plugin_config_and_hides_private_fields(
 
     assert response.status_code == 200
     body = response.json()
-    assert set(body) == SHARED_LIST_FIELDS | {"content_md", "resolved_plugins"}
+    assert set(body) == SHARED_LIST_FIELDS | {"content_md", "resolved_plugins", "resolved_styles"}
     assert body["content_md"] == "# 正文\n\n段落"
     assert body["resolved_plugins"] == {"toc": True}
     assert "folder_id" not in body
@@ -394,28 +397,35 @@ def test_copy_rejects_unknown_folder(
 
 
 @pytest.mark.django_db
-def test_copy_rejects_private_and_own_private_notes(
+def test_copy_rejects_private_and_own_notes(
     auth_client: APIClient,
     auth_user: User,
 ) -> None:
     owner = create_owner()
     foreign_private = create_note(owner, title="他人私有")
     own_private = create_note(auth_user, title="自己私有")
+    own_public = create_note(auth_user, title="自己公开", is_public=True)
 
     foreign_response = auth_client.post(
         reverse("shared-note-copy", args=[foreign_private.pk]),
         {},
         format="json",
     )
-    own_response = auth_client.post(
+    own_private_response = auth_client.post(
         reverse("shared-note-copy", args=[own_private.pk]),
+        {},
+        format="json",
+    )
+    own_public_response = auth_client.post(
+        reverse("shared-note-copy", args=[own_public.pk]),
         {},
         format="json",
     )
 
     assert foreign_response.status_code == 404
-    assert own_response.status_code == 404
-    assert auth_user.notes.count() == 1
+    assert own_private_response.status_code == 404
+    assert own_public_response.status_code == 404
+    assert auth_user.notes.count() == 2
 
 
 @pytest.mark.django_db
@@ -426,3 +436,58 @@ def test_copy_requires_authentication() -> None:
     response = APIClient().post(reverse("shared-note-copy", args=[source.pk]), {}, format="json")
 
     assert response.status_code == 401
+
+
+@pytest.mark.django_db
+def test_copy_injects_author_resolved_styles_into_content(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    owner = create_owner()
+    note_style = NoteStyle.objects.create(owner=owner, name="笔记排版", css=".note{color:red}")
+    blank_style = NoteStyle.objects.create(owner=owner, name="空样式", css="   ")
+    global_style = NoteStyle.objects.create(owner=owner, name="全局排版", css=".all{color:green}")
+    public_folder = create_folder(owner, name="公开目录", is_public=True)
+    source = create_note(
+        owner,
+        title="带样式",
+        content_md="# 正文\n\n段落",
+        folder=public_folder,
+    )
+    replace_scope_bindings(owner.pk, SCOPE_TYPE_USER, None, [global_style.pk])
+    replace_scope_bindings(owner.pk, SCOPE_TYPE_NOTE, source.pk, [blank_style.pk, note_style.pk])
+    existing_style = NoteStyle.objects.create(
+        owner=auth_user,
+        name="我的样式",
+        css=".mine{color:black}",
+    )
+
+    response = auth_client.post(reverse("shared-note-copy", args=[source.pk]), {}, format="json")
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["content_md"] == "# 正文\n\n段落\n\n<style>\n.note{color:red}\n</style>"
+    assert body["style_ids"] == []
+    assert "color:red" not in body["content_text"]
+    assert list(NoteStyle.objects.filter(owner=auth_user).values_list("pk", flat=True)) == [
+        existing_style.pk,
+    ]
+    detail = auth_client.get(reverse("note-detail", args=[body["id"]]))
+    assert detail.status_code == 200
+    assert detail.json()["resolved_styles"] == []
+
+
+@pytest.mark.django_db
+def test_copy_style_into_empty_content_writes_style_block_only(
+    auth_client: APIClient,
+    auth_user: User,  # noqa: ARG001 - 依赖夹具创建并认证当前用户
+) -> None:
+    owner = create_owner()
+    style = NoteStyle.objects.create(owner=owner, name="空正文样式", css=".empty{color:gray}")
+    source = create_note(owner, title="空正文", content_md="", is_public=True)
+    replace_scope_bindings(owner.pk, SCOPE_TYPE_NOTE, source.pk, [style.pk])
+
+    response = auth_client.post(reverse("shared-note-copy", args=[source.pk]), {}, format="json")
+
+    assert response.status_code == 201
+    assert response.json()["content_md"] == "<style>\n.empty{color:gray}\n</style>"

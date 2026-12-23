@@ -16,13 +16,13 @@ import NotePreview from '@/components/notes/NotePreview.vue'
 import NoteShareToggle from '@/components/notes/NoteShareToggle.vue'
 import NotesBrowser from '@/components/notes/NotesBrowser.vue'
 import NoteSourceEditor from '@/components/notes/NoteSourceEditor.vue'
+import StylePickerDialog from '@/components/notes/StylePickerDialog.vue'
 import {
   editorToolGroups,
   insertNoteLinkTool,
   type ToolbarCommand,
 } from '@/components/notes/editorToolbar'
 import { createInsertEdit, type MarkdownSelection } from '@/components/notes/markdownCommands'
-import PluginConfigPanel from '@/components/plugins/PluginConfigPanel.vue'
 import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
@@ -34,6 +34,7 @@ import { useShortcut } from '@/composables/useShortcut'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useAuthStore } from '@/stores/auth'
 import { useNotesStore } from '@/stores/notes'
+import { useStylesStore } from '@/stores/styles'
 import { useUiStore } from '@/stores/ui'
 import {
   clearNoteDraft,
@@ -60,6 +61,7 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const store = useNotesStore()
+const stylesStore = useStylesStore()
 const uiStore = useUiStore()
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
@@ -83,8 +85,7 @@ const deleting = ref(false)
 const noteDeleteTarget = ref<Note | null>(null)
 const folderDeleteTarget = ref<Folder | null>(null)
 const folderDeleting = ref(false)
-const folderPluginTarget = ref<Folder | null>(null)
-const notePluginTarget = ref<Note | null>(null)
+const styleTarget = ref<{ type: 'folder' | 'note'; id: number } | null>(null)
 const recoveryDraft = ref<NoteDraft | null>(null)
 const recoveryConflictVersion = ref<number | null>(null)
 const conflictDialogOpen = ref(false)
@@ -113,6 +114,44 @@ const enabledPluginKeys = computed(() =>
     .map(([key]) => key)
     .sort(),
 )
+/** 当前笔记生效的绑定样式 CSS 列表，按解析顺序叠加注入预览。 */
+const resolvedStyleCssList = computed(() =>
+  (store.activeDetail?.resolved_styles ?? []).map((style) => style.css ?? ''),
+)
+const stylePickerScope = computed<{
+  type: 'folder' | 'note'
+  id: number
+  name: string
+  parentFolderId: number | null
+  styleIds: number[]
+} | null>(() => {
+  const target = styleTarget.value
+  if (target === null) {
+    return null
+  }
+  if (target.type === 'folder') {
+    const folder = store.folders.find((item) => item.id === target.id)
+    return folder === undefined
+      ? null
+      : {
+          type: 'folder',
+          id: folder.id,
+          name: folder.name,
+          parentFolderId: folder.parent_id,
+          styleIds: folder.style_ids ?? [],
+        }
+  }
+  const note = store.byId(target.id)
+  return note === undefined
+    ? null
+    : {
+        type: 'note',
+        id: note.id,
+        name: note.title,
+        parentFolderId: note.folder_id,
+        styleIds: note.style_ids ?? [],
+      }
+})
 /** 沿文件夹父链找出最近的公开祖先文件夹，用于推导笔记的有效公开状态。 */
 function findPublicAncestorFolder(folderId: number | null): {
   inherited: boolean
@@ -349,6 +388,7 @@ async function loadInitial(): Promise<void> {
   await Promise.allSettled([
     store.fetchFolders(),
     store.fetchNotes(),
+    stylesStore.fetchStyles(),
     store.fetchSharedIndex(),
     store.fetchSharedFolders(),
   ])
@@ -357,7 +397,7 @@ async function loadInitial(): Promise<void> {
 function startCreate(folderId: number | null = store.filters.folder): void {
   store.clearDetail()
   browserOpen.value = false
-  notePluginTarget.value = null
+  styleTarget.value = null
   isCreating.value = true
   createRevision.value += 1
   draftTitle.value = ''
@@ -538,7 +578,7 @@ async function selectNote(id: number): Promise<void> {
   isCreating.value = false
   hasDraft.value = false
   browserOpen.value = false
-  notePluginTarget.value = null
+  styleTarget.value = null
   recoveryDraft.value = null
   recoveryConflictVersion.value = null
   const detail = await execute(() => store.fetchDetail(id))
@@ -954,23 +994,39 @@ function openBacklinks(noteId: number | null): void {
   backlinksOpen.value = true
 }
 
-async function handlePluginsSaved(): Promise<void> {
-  const noteTarget = notePluginTarget.value
-  folderPluginTarget.value = null
-  notePluginTarget.value = null
-  // 笔记级配置只影响目标笔记本身：配置的不是当前打开笔记时不刷新详情，避免切走当前笔记。
-  if (noteTarget !== null && (isCreating.value || noteTarget.id !== store.activeNoteId)) {
+/** 打开共享笔记子页面；移动端先关闭浏览面板再跳转。 */
+function openSharedPage(): void {
+  browserOpen.value = false
+  void router.push({ name: 'notes-shared' })
+}
+
+/** 样式对话框关闭时清空目标；应用成功后刷新当前笔记的样式解析结果。 */
+async function handleStyleApplied(): Promise<void> {
+  const target = styleTarget.value
+  styleTarget.value = null
+  if (target?.type !== 'folder') {
     return
   }
   const id = store.activeNoteId
-  if (id === null) {
+  if (id === null || isCreating.value) {
     return
   }
   try {
-    // 配置接口不返回解析结果；只刷新详情，不用响应覆盖当前未保存草稿。
+    // 文件夹绑定变更会改变其下笔记的生效样式；只刷新详情，不覆盖未保存草稿。
     await store.fetchDetail(id)
   } catch (error: unknown) {
     showFailure(error)
+  }
+}
+
+function handleStyleManage(): void {
+  styleTarget.value = null
+  void router.push('/notes/styles')
+}
+
+function handleStylePickerUpdate(open: boolean): void {
+  if (!open) {
+    styleTarget.value = null
   }
 }
 
@@ -1233,9 +1289,10 @@ onBeforeUnmount(() => {
         @graph-note="openGraphForNote"
         @note-moved="handleNoteMoved"
         @note-renamed="handleNoteRenamed"
-        @plugins-folder="folderPluginTarget = $event"
-        @plugins-note="notePluginTarget = $event"
+        @open-shared="openSharedPage"
         @select-note="selectNote"
+        @style-folder="styleTarget = { type: 'folder', id: $event.id }"
+        @style-note="styleTarget = { type: 'note', id: $event.id }"
         @update:draft-title="draftTitle = $event"
       />
       <v-sheet class="notes-editor-panel" flat :rounded="smAndDown ? '0' : 'lg'">
@@ -1498,6 +1555,7 @@ onBeforeUnmount(() => {
                       :own-notes="store.ordered"
                       :own-path-index="store.ownPathIndex"
                       :plugin-keys="enabledPluginKeys"
+                      :resolved-style-css-list="resolvedStyleCssList"
                       :self-index="store.titleIndex"
                       :shared-block-count="store.cachedSharedBlockCount"
                       :shared-index="store.sharedIndex"
@@ -1588,9 +1646,10 @@ onBeforeUnmount(() => {
           @graph-note="openGraphForNote"
           @note-moved="handleNoteMoved"
           @note-renamed="handleNoteRenamed"
-          @plugins-folder="folderPluginTarget = $event"
-          @plugins-note="notePluginTarget = $event"
+          @open-shared="openSharedPage"
           @select-note="selectNote"
+          @style-folder="styleTarget = { type: 'folder', id: $event.id }"
+          @style-note="styleTarget = { type: 'note', id: $event.id }"
           @update:draft-title="draftTitle = $event"
         />
       </v-card>
@@ -1622,55 +1681,17 @@ onBeforeUnmount(() => {
       @update:model-value="updateInsertDialogOpen"
     />
 
-    <v-dialog
-      :fullscreen="smAndDown"
-      max-width="720"
-      :model-value="folderPluginTarget !== null"
-      @update:model-value="folderPluginTarget = null"
-    >
-      <v-card v-if="folderPluginTarget !== null" :rounded="smAndDown ? '0' : 'lg'">
-        <v-card-title>
-          {{ t('plugins.folderTitle', { name: folderPluginTarget.name }) }}
-        </v-card-title>
-        <v-card-text>
-          <plugin-config-panel
-            :scope-id="folderPluginTarget.id"
-            scope-type="folder"
-            @saved="handlePluginsSaved"
-          />
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" @click="folderPluginTarget = null">
-            {{ t('plugins.close') }}
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
-
-    <v-dialog
-      :fullscreen="smAndDown"
-      max-width="720"
-      :model-value="notePluginTarget !== null"
-      @update:model-value="notePluginTarget = null"
-    >
-      <v-card v-if="notePluginTarget !== null" :rounded="smAndDown ? '0' : 'lg'">
-        <v-card-title>{{ t('plugins.noteTitle', { title: notePluginTarget.title }) }}</v-card-title>
-        <v-card-text>
-          <plugin-config-panel
-            :scope-id="notePluginTarget.id"
-            scope-type="note"
-            @saved="handlePluginsSaved"
-          />
-        </v-card-text>
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" @click="notePluginTarget = null">
-            {{ t('plugins.close') }}
-          </v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+    <style-picker-dialog
+      :current-style-ids="stylePickerScope?.styleIds ?? []"
+      :model-value="stylePickerScope !== null"
+      :parent-folder-id="stylePickerScope?.parentFolderId ?? null"
+      :scope-name="stylePickerScope?.name ?? ''"
+      :scope-type="stylePickerScope?.type ?? 'note'"
+      :target-id="stylePickerScope?.id ?? null"
+      @applied="handleStyleApplied"
+      @manage="handleStyleManage"
+      @update:model-value="handleStylePickerUpdate"
+    />
 
     <v-dialog
       :fullscreen="smAndDown"

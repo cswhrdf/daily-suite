@@ -15,9 +15,15 @@ from rest_framework.exceptions import APIException
 
 from notes.models.folder import Folder
 from notes.models.note import Note
+from notes.models.style import NoteStyle, NoteStyleBinding
 from notes.services.folder import validate_folder_parent
 from notes.services.markdown import extract_plain_text, sanitize_html
 from notes.services.plugin_config import resolve_plugin_config
+from notes.services.style import (
+    replace_scope_bindings,
+    resolve_note_styles,
+    scope_style_ids,
+)
 from plugins.models.plugin import (
     PLUGIN_CONFIG_STATE_CHOICES,
     SCOPE_TYPE_CHOICES,
@@ -30,6 +36,42 @@ from plugins.models.plugin import (
 
 if TYPE_CHECKING:
     from django.contrib.auth.models import User
+
+# 样式绑定写入时的三条校验文案：重复项、非本人样式与格式非法。
+STYLE_IDS_DUPLICATE_MESSAGE = "style_ids 不能包含重复的样式 ID。"
+STYLE_IDS_NOT_OWNED_MESSAGE = "style_ids 中存在不存在或不属于当前用户的样式。"
+
+
+def _build_style_ids_field() -> serializers.ListField:
+    """构造笔记与文件夹共用的 ``style_ids`` 可写字段。
+
+    写入语义是「该作用域样式绑定的完整快照」：空数组表示清空绑定，
+    未传表示不改动；校验逻辑统一交给 :func:`_validate_style_ids`。
+    """
+    return serializers.ListField(
+        child=serializers.IntegerField(
+            min_value=1,
+            error_messages={
+                "invalid": "样式 ID 必须是整数。",
+                "min_value": "样式 ID 必须是正整数。",
+            },
+        ),
+        allow_empty=True,
+        required=False,
+        error_messages={"not_a_list": "style_ids 必须是整数数组。"},
+    )
+
+
+def _validate_style_ids(style_ids: list[int], owner: User) -> list[int]:
+    """校验样式主键列表：不能重复且必须全部属于当前用户，否则抛出中文错误。"""
+    if len(set(style_ids)) != len(style_ids):
+        raise serializers.ValidationError(STYLE_IDS_DUPLICATE_MESSAGE)
+    known = set(
+        NoteStyle.objects.filter(owner=owner, pk__in=style_ids).values_list("pk", flat=True),
+    )
+    if len(known) != len(style_ids):
+        raise serializers.ValidationError(STYLE_IDS_NOT_OWNED_MESSAGE)
+    return style_ids
 
 
 class NoteMoveSerializer(serializers.Serializer[Any]):
@@ -90,6 +132,8 @@ class FolderSerializer(serializers.ModelSerializer[Folder]):
         allow_null=True,
         error_messages={"does_not_exist": "上级文件夹不存在。"},
     )
+    # 样式绑定快照：可写多值，读取时返回当前作用域绑定的样式主键列表。
+    style_ids = _build_style_ids_field()
 
     class Meta:
         """序列化器配置：暴露字段与只读约束。"""
@@ -101,10 +145,44 @@ class FolderSerializer(serializers.ModelSerializer[Folder]):
             "name",
             "position",
             "is_public",
+            "style_ids",
             "created_at",
             "updated_at",
         )
         read_only_fields = ("id", "position", "created_at", "updated_at")
+
+    def validate_style_ids(self, value: list[int]) -> list[int]:
+        """校验样式绑定快照只能引用当前用户自己的样式模板。"""
+        owner: User = self.context["request"].user
+        return _validate_style_ids(value, owner)
+
+    def to_representation(self, instance: Folder) -> dict[str, Any]:
+        """序列化时附带当前文件夹自身绑定的样式主键列表。"""
+        data = super().to_representation(instance)
+        data["style_ids"] = scope_style_ids(
+            instance.owner_id,
+            SCOPE_TYPE_FOLDER,
+            instance.pk,
+        )
+        return data
+
+    def create(self, validated_data: dict[str, Any]) -> Folder:
+        """创建文件夹，并在传入 ``style_ids`` 时写入文件夹作用域绑定。"""
+        style_ids: list[int] | None = validated_data.pop("style_ids", None)
+        with transaction.atomic():
+            folder = super().create(validated_data)
+            if style_ids is not None:
+                replace_scope_bindings(folder.owner_id, SCOPE_TYPE_FOLDER, folder.pk, style_ids)
+            return folder
+
+    def update(self, instance: Folder, validated_data: dict[str, Any]) -> Folder:
+        """更新文件夹，并在传入 ``style_ids`` 时以快照覆盖文件夹作用域绑定。"""
+        style_ids: list[int] | None = validated_data.pop("style_ids", None)
+        with transaction.atomic():
+            folder = super().update(instance, validated_data)
+            if style_ids is not None:
+                replace_scope_bindings(folder.owner_id, SCOPE_TYPE_FOLDER, folder.pk, style_ids)
+            return folder
 
     def validate_parent_id(self, value: Folder | None) -> Folder | None:
         """校验上级文件夹的归属与层级，违反时错误定位到 ``parent_id``。
@@ -196,6 +274,8 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
             "min_value": "期望版本号不能为负数。",
         },
     )
+    # 样式绑定快照：可写多值，读取时返回当前作用域绑定的样式主键列表。
+    style_ids = _build_style_ids_field()
 
     class Meta:
         """序列化器配置：``content_text``、``version`` 与时间戳一律由服务端维护。"""
@@ -209,6 +289,7 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
             "content_text",
             "position",
             "is_public",
+            "style_ids",
             "version",
             "expected_version",
             "created_at",
@@ -222,6 +303,17 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
             "created_at",
             "updated_at",
         )
+
+    def validate_style_ids(self, value: list[int]) -> list[int]:
+        """校验样式绑定快照只能引用当前用户自己的样式模板。"""
+        owner: User = self.context["request"].user
+        return _validate_style_ids(value, owner)
+
+    def to_representation(self, instance: Note) -> dict[str, Any]:
+        """序列化时附带当前笔记自身绑定的样式主键列表。"""
+        data = super().to_representation(instance)
+        data["style_ids"] = scope_style_ids(instance.owner_id, SCOPE_TYPE_NOTE, instance.pk)
+        return data
 
     def validate_folder_id(self, value: Folder | None) -> Folder | None:
         """只允许把笔记放进当前用户自己的文件夹。"""
@@ -234,12 +326,20 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
         return value
 
     def create(self, validated_data: dict[str, Any]) -> Note:
-        """创建笔记，并由 Markdown 源生成搜索索引文本；正文省略时按空字符串落库。"""
+        """创建笔记，并由 Markdown 源生成搜索索引文本；正文省略时按空字符串落库。
+
+        传入 ``style_ids`` 时在同一事务内写入笔记作用域的样式绑定。
+        """
+        style_ids: list[int] | None = validated_data.pop("style_ids", None)
         validated_data.pop("expected_version", None)
         content_md: str = validated_data.get("content_md", "")
         validated_data["content_md"] = content_md
         validated_data["content_text"] = _build_content_text(content_md)
-        return super().create(validated_data)
+        with transaction.atomic():
+            note = super().create(validated_data)
+            if style_ids is not None:
+                replace_scope_bindings(note.owner_id, SCOPE_TYPE_NOTE, note.pk, style_ids)
+            return note
 
     def update(self, instance: Note, validated_data: dict[str, Any]) -> Note:
         """更新笔记；无论本次是否改动 ``content_md`` 都重算索引文本。
@@ -247,13 +347,19 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
         携带 ``expected_version`` 时在行锁内比较版本：不一致抛出 409 冲突，
         一致则递增版本号后更新；省略时保持旧调用语义，不校验也不修改版本号。
         重算而非沿用旧值，可保证索引与 Markdown 源永远一致，部分更新只带
-        ``title`` 时也不会把旧索引留下。
+        ``title`` 时也不会把旧索引留下。传入 ``style_ids`` 时在同一事务内以
+        完整快照覆盖笔记作用域的样式绑定。
         """
+        style_ids: list[int] | None = validated_data.pop("style_ids", None)
         expected_version: int | None = validated_data.pop("expected_version", None)
         if expected_version is None:
             content_md: str = validated_data.get("content_md", instance.content_md)
             validated_data["content_text"] = _build_content_text(content_md)
-            return super().update(instance, validated_data)
+            with transaction.atomic():
+                note = super().update(instance, validated_data)
+                if style_ids is not None:
+                    replace_scope_bindings(note.owner_id, SCOPE_TYPE_NOTE, note.pk, style_ids)
+                return note
         with transaction.atomic():
             locked = Note.objects.select_for_update().get(pk=instance.pk)
             if locked.version != expected_version:
@@ -261,21 +367,26 @@ class NoteSerializer(serializers.ModelSerializer[Note]):
             content_md = validated_data.get("content_md", locked.content_md)
             validated_data["content_text"] = _build_content_text(content_md)
             validated_data["version"] = locked.version + 1
-            return super().update(locked, validated_data)
+            note = super().update(locked, validated_data)
+            if style_ids is not None:
+                replace_scope_bindings(note.owner_id, SCOPE_TYPE_NOTE, note.pk, style_ids)
+            return note
 
 
 class NoteDetailSerializer(NoteSerializer):
-    """笔记详情序列化器：在列表字段之外附带插件开关的解析结果。
+    """笔记详情序列化器：在列表字段之外附带插件与样式的解析结果。
 
     ``resolved_plugins`` 是「笔记 → 文件夹逐级向上 → 用户 → 全局默认」就近覆盖后的
     最终开关字典，键为插件 ``key``，值为该插件在当前笔记上是否开启；
-    解析结果只读，逐层覆盖在服务端完成，客户端不需要自行合并。
+    ``resolved_styles`` 是按「笔记 → 最近祖先文件夹 → 用户全局」解析出的生效
+    样式模板数组（可能多份），解析结果只读，逐层覆盖在服务端完成。
     """
 
     resolved_plugins = serializers.SerializerMethodField()
+    resolved_styles = serializers.SerializerMethodField()
 
     class Meta:
-        """序列化器配置：详情在列表字段之后追加 ``resolved_plugins``。"""
+        """序列化器配置：详情在列表字段之后追加 ``resolved_plugins`` 与 ``resolved_styles``。"""
 
         model = Note
         fields = (
@@ -286,11 +397,13 @@ class NoteDetailSerializer(NoteSerializer):
             "content_text",
             "position",
             "is_public",
+            "style_ids",
             "version",
             "expected_version",
             "created_at",
             "updated_at",
             "resolved_plugins",
+            "resolved_styles",
         )
         read_only_fields = (
             "id",
@@ -300,12 +413,22 @@ class NoteDetailSerializer(NoteSerializer):
             "created_at",
             "updated_at",
             "resolved_plugins",
+            "resolved_styles",
         )
 
     def get_resolved_plugins(self, note: Note) -> dict[str, bool]:
         """按就近覆盖规则解析当前笔记上每个插件的最终开关状态。"""
         user: User = self.context["request"].user
         return resolve_plugin_config(user, note)
+
+    def get_resolved_styles(self, note: Note) -> list[dict[str, Any]]:
+        """按就近覆盖规则解析当前笔记生效的样式模板数组（可能多份）。"""
+        user: User = self.context["request"].user
+        styles = resolve_note_styles(user, note)
+        return cast(
+            "list[dict[str, Any]]",
+            NoteStyleSerializer(styles, many=True, context=self.context).data,
+        )
 
 
 class SharedAuthorSerializer(serializers.Serializer[Any]):
@@ -329,13 +452,14 @@ class SharedNoteListSerializer(serializers.ModelSerializer[Note]):
 
 
 class SharedNoteDetailSerializer(serializers.ModelSerializer[Note]):
-    """共享笔记详情：在列表字段上补充正文源与按作者配置解析的插件开关。"""
+    """共享笔记详情：在列表字段上补充正文源、作者插件开关与作者样式 CSS。"""
 
     author = SharedAuthorSerializer(source="owner", read_only=True)
     resolved_plugins = serializers.SerializerMethodField()
+    resolved_styles = serializers.SerializerMethodField()
 
     class Meta:
-        """序列化器配置：详情追加 ``content_md`` 与 ``resolved_plugins``。"""
+        """序列化器配置：详情追加 ``content_md``、``resolved_plugins`` 与 ``resolved_styles``。"""
 
         model = Note
         fields = (
@@ -347,6 +471,7 @@ class SharedNoteDetailSerializer(serializers.ModelSerializer[Note]):
             "is_public",
             "content_md",
             "resolved_plugins",
+            "resolved_styles",
         )
         read_only_fields = (
             "id",
@@ -357,11 +482,19 @@ class SharedNoteDetailSerializer(serializers.ModelSerializer[Note]):
             "is_public",
             "content_md",
             "resolved_plugins",
+            "resolved_styles",
         )
 
     def get_resolved_plugins(self, note: Note) -> dict[str, bool]:
         """按作者自己的插件配置解析开关，保证只读预览与作者视角一致。"""
         return resolve_plugin_config(note.owner, note)
+
+    def get_resolved_styles(self, note: Note) -> list[str]:
+        """按作者自己的样式配置解析生效样式，只返回 CSS 文本数组。
+
+        不暴露样式模板的主键与名称，避免向其他用户泄露作者的样式库信息。
+        """
+        return [style.css for style in resolve_note_styles(note.owner, note)]
 
 
 class SharedNoteIndexSerializer(serializers.ModelSerializer[Note]):
@@ -420,6 +553,62 @@ class SharedNoteCopySerializer(serializers.Serializer[Any]):
             msg = "只能把笔记放到当前用户自己的文件夹下。"
             raise serializers.ValidationError(msg)
         return value
+
+
+class NoteStyleSerializer(serializers.ModelSerializer[NoteStyle]):
+    """样式模板的读写序列化器。
+
+    ``name`` 与 ``css`` 可写；``is_global`` 由当前用户是否存在该样式的用户级
+    绑定派生，只读；同一用户下名称唯一，冲突时错误定位到 ``name``。
+    """
+
+    name = serializers.CharField(
+        max_length=100,
+        error_messages={
+            "required": "请提供样式名称。",
+            "blank": "样式名称不能为空。",
+            "max_length": "样式名称不能超过 100 个字符。",
+        },
+    )
+    is_global = serializers.SerializerMethodField()
+
+    class Meta:
+        """序列化器配置：主键、全局绑定状态与更新时间只读。"""
+
+        model = NoteStyle
+        fields = ("id", "name", "css", "is_global", "updated_at")
+        read_only_fields = ("id", "is_global", "updated_at")
+
+    def validate_name(self, value: str) -> str:
+        """校验同一用户下样式名称唯一，冲突时错误定位到 ``name``。"""
+        owner: User = self.context["request"].user
+        existing = NoteStyle.objects.filter(owner=owner, name=value)
+        if self.instance is not None:
+            existing = existing.exclude(pk=self.instance.pk)
+        if existing.exists():
+            msg = "已存在同名样式。"
+            raise serializers.ValidationError(msg)
+        return value
+
+    def get_is_global(self, style: NoteStyle) -> bool:
+        """返回该样式当前是否处于当前用户的全局绑定。"""
+        return NoteStyleBinding.objects.filter(
+            owner_id=style.owner_id,
+            style=style,
+            scope_type=SCOPE_TYPE_USER,
+            scope_id=None,
+        ).exists()
+
+
+class NoteStyleGlobalBindSerializer(serializers.Serializer[Any]):
+    """全局绑定切换的请求体：``bound`` 为真时绑定、为假时解绑。"""
+
+    bound = serializers.BooleanField(
+        error_messages={
+            "required": "请提供 bound。",
+            "invalid": "bound 必须是布尔值。",
+        },
+    )
 
 
 class PluginConfigSerializer(serializers.ModelSerializer[PluginConfig]):

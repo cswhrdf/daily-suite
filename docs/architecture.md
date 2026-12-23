@@ -67,8 +67,8 @@ daily-suite/
 - **共享范围与权限**：仅同一实例内已登录用户可只读查看公开笔记，匿名/未登录不可见；公开笔记只允许只读与「复制为我的笔记」，不可直接编辑。共享列表包含自己公开的笔记（用于展示「我的」标记），共享索引排除当前用户自己的笔记；owner 仍可走共享详情路径读取自己的笔记。公开文件夹下笔记的抬头按有效可见性显示为「已公开（继承）」且禁用单独切换，不提供笔记级私有覆盖。
 - **共享接口**：
   - `GET /api/notes/shared/`：分页列出对当前用户可见的公开笔记（含自己公开的笔记，不含任何人的私有笔记），支持 `search`（标题/`content_text`）、`author`（`username`）、`title` 筛选；列表不返回 `content_md`/`folder_id`/`position`。
-  - `GET /api/notes/shared/<id>/`：共享只读详情，额外返回 `content_md` 与按作者配置解析的 `resolved_plugins`，不暴露作者 `folder_id`/`position`。
-  - `POST /api/notes/shared/<id>/copy/`：复制公开笔记为当前用户笔记，`content_md` 原文逐字复制并重算 `content_text`/`position`，可校验可选 `folder_id` 仅属于自己的文件夹。
+  - `GET /api/notes/shared/<id>/`：共享只读详情，额外返回 `content_md`、按作者配置解析的 `resolved_plugins` 与按作者样式绑定解析的 `resolved_styles`（仅 CSS 字符串数组，不暴露样式模板 id/name），不暴露作者 `folder_id`/`position`。
+  - `POST /api/notes/shared/<id>/copy/`：复制其他用户公开可见的笔记为当前用户笔记（自己的笔记与不可见记录返回 404），`content_md` 原文复制并重算 `content_text`/`position`，可校验可选 `folder_id` 仅属于自己的文件夹；源笔记按作者解析出的生效样式以 `<style>` 块追加到副本正文末尾，交由复制的用户自行决定如何处理，不改动当前用户的样式模板与绑定。
   - `GET /api/notes/shared/index/`：返回对当前用户可见的公开笔记精简数组 `{id, username, title}`，不含正文、不含自己与私有笔记；前端 `sharedIndex` 用它解析跨用户引用，自己的标题索引由 `notesStore.titleIndex` 提供。
   - `GET /api/notes/shared/folders/`：返回对当前用户可见的公开笔记路径精简数组 `{id, title, username, folder_path}`，不含正文、不含自己；`folder_path` 为从根到所属文件夹的名称数组，根目录笔记为空数组，文件夹链没有公开文件夹（或异常环、文件夹缺失）时为 `null`，不泄露私有文件夹名；前端 `sharedPathIndex` 用它解析 `[[@用户名/文件夹/标题]]`。
   - 共享接口复用全局 `IsAuthenticated`，匿名/未登录返回 401；不引入匿名分享入口。
@@ -80,6 +80,15 @@ daily-suite/
 - **CSS 黑名单净化**：`apps/web/src/components/notes/extensions/noteCss.ts` 基于 `css-tree` 解析并剔除会发起资源请求的 `url()`/`image-set()`/`@import`/`@font-face`、会浮出文档流的 `position: fixed`/`absolute`、自定义属性与 `behavior` 类旧式主动内容；无法解析或含 `Raw` 片段的 CSS 按失效关闭整段丢弃。
 - **作用域隔离**：预览正文由 `NotePreview.vue` 渲染进 host 的 Shadow DOM；每篇笔记（顶层与每条 L2 嵌入）分配独立 `data-note-scope`，净化 CSS 以 `@scope (...) to ([data-note-scope])` 包裹，互不串扰。样式隔离只解决选择器作用域，`url()` 网络请求与 `position: fixed` 仍靠黑名单拦截。
 - **安全边界与后端分工**：后端 `notes/services/markdown.py` 的 `nh3` 清洗仅用于生成搜索索引 `content_text`，`content_md` 原样落库返回；正文渲染安全完全由前端渲染层（DOMPurify + CSS 黑名单 + Shadow DOM）负责。
+
+### 笔记样式模板与作用域绑定
+
+- **数据模型**：`NoteStyle`（`owner` 归属当前用户，`name` 同用户唯一，`css` 原样落库不校验）与 `NoteStyleBinding`（`scope_type` 取 `user`/`folder`/`note`，`scope_id` 在 `user` 作用域为空，同一作用域同一份样式仅绑定一次、允许同一作用域绑定多份）由独立绑定表承载；删除样式模板随 `CASCADE` 清理绑定，删除文件夹/笔记时同步清理对应作用域绑定。
+- **接口**：`/api/note-styles/` 提供模板 CRUD 与 `POST /api/note-styles/<id>/global-bind/`（`{bound: bool}`，幂等增删该样式的 `user` 作用域绑定，可同时绑定多份）；`Note`/`Folder` 的 `style_ids`（可写整数数组）以完整快照覆盖该对象作用域绑定，`[]` 表示清空，指向他人样式返回 400 并定位到 `style_ids`；笔记详情返回 `resolved_styles`（`NoteStyle` 数组），共享详情返回作者解析结果的 CSS 字符串数组。
+- **就近覆盖解析**：`notes/services/style.py` 的 `resolve_note_styles(user, note)` 按「笔记自身绑定（可多份）→ 沿父链最近的已绑定祖先文件夹（该层绑定样式，可多份）→ 用户全局绑定（可多份）→ 空」解析；父链环与缺失文件夹兜底；同一层级多份样式按固定顺序全部生效叠加。
+- **入口与前端**：文件夹/笔记右键菜单只保留「样式设置」（`style-folder`/`style-note` 事件），原 `PluginConfigPanel` 的文件夹/笔记插件对话框移除，仅保留顶栏 `mdi-tune-variant` 用户级插件入口（后端 folder/note 作用域 PluginConfig API 保留给未来管理员页面）；样式设计子页面 `/notes/styles`（`NoteStylesView.vue`，meta `wideContent: true`）负责模板列表 CRUD、CSS 编辑（撤销/重做/复制/重置/离开未保存确认）、每份样式的独立「全局绑定」开关；`StylePickerDialog.vue` 提供本层多选勾选、应用/清除（PATCH `style_ids`）、跳转样式设计页，上层生效样式以只读禁选行展示并标注「继承自全局」/「继承自文件夹「X」」，本层有绑定时标记「已被本层覆盖（只读）」。
+- **树行标记与预览注入**：树行只显示当前层级自身启用的状态，不显示样式名/份数/继承——文件夹行 `style_ids` 非空显示实心样式图标并保留自身公开图标，笔记行同时支持自身公开图标（`mdi-earth`）与样式图标（标题 → 公开图标 → 样式图标），`NotesBrowser` 标题处存在全局绑定时显示全局样式图标；预览由 `NotePreview.vue` 把 `resolvedStyleCssList` 逐条经 `sanitizeNoteCss` + `buildScopedNoteCss` 注入 Shadow DOM 并以 `data-bound-style` 标记，更新时先移除旧标记；`NotesView.vue` 传入当前笔记详情 `resolved_styles`，`SharedNoteDetailView.vue` 传入共享详情作者 `resolved_styles`。
+- **共享笔记入口收敛**：共享列表/详情保留子路由 `/notes/shared`、`/notes/shared/:id` 与深链接，不再出现在全局侧栏/底部导航；入口收敛到笔记页顶部分段按钮（「我的笔记」/「共享笔记」，`NotesBrowser.vue`），共享列表与详情页顶部提供返回「我的笔记」（`/notes`）入口。
 
 ### 笔记互链语法（L1–L4）
 

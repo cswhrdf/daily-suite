@@ -90,6 +90,7 @@ export function toNoteDetail(note: Note): NoteDetail {
   return {
     ...note,
     resolved_plugins: { math_katex: false, mermaid: false, html_style: false },
+    resolved_styles: [],
   }
 }
 

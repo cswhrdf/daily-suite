@@ -123,7 +123,7 @@ describe('NotesTreeFolderRow', () => {
     wrapper.unmount()
   })
 
-  it('右键菜单提供九项六组，并按项抛出对应事件', async () => {
+  it('右键菜单提供九项五组，并按项抛出对应事件', async () => {
     const { wrapper, folder } = await mountRow()
     await openMenu(wrapper)
 
@@ -135,12 +135,12 @@ describe('NotesTreeFolderRow', () => {
       `folder-menu-create-folder-${id}`,
       `folder-menu-create-note-${id}`,
       `folder-menu-move-${id}`,
-      `folder-menu-plugins-${id}`,
+      `folder-menu-style-${id}`,
       `folder-menu-share-${id}`,
       `folder-menu-export-${id}`,
       `folder-menu-delete-${id}`,
     ])
-    expect(document.querySelectorAll('.notes-tree-menu .v-divider')).toHaveLength(5)
+    expect(document.querySelectorAll('.notes-tree-menu .v-divider')).toHaveLength(4)
     expect(document.querySelector(`[data-test="folder-menu-delete-${id}"]`)?.className).toContain(
       'text-error',
     )
@@ -157,8 +157,8 @@ describe('NotesTreeFolderRow', () => {
     expect(wrapper.emitted('create-note')).toEqual([[folder.id]])
 
     await openMenu(wrapper)
-    await clickDocument(`folder-menu-plugins-${id}`)
-    expect(wrapper.emitted('plugins-folder')).toEqual([[folder]])
+    await clickDocument(`folder-menu-style-${id}`)
+    expect(wrapper.emitted('style-folder')).toEqual([[folder]])
 
     await openMenu(wrapper)
     await clickDocument(`folder-menu-export-${id}`)
@@ -242,8 +242,11 @@ describe('NotesTreeFolderRow', () => {
       '设为公开',
     )
 
-    await wrapper.setProps({ folder: { ...folder, is_public: true } })
+    expect(wrapper.find('.notes-tree-style-icon').exists()).toBe(false)
+    await wrapper.setProps({ folder: { ...folder, is_public: true, style_ids: [2] } })
     expect(wrapper.find('.notes-tree-share-icon').exists()).toBe(true)
+    expect(wrapper.find('.notes-tree-style-icon').exists()).toBe(true)
+    expect(wrapper.get('.notes-tree-style-icon').attributes('title')).toBe('已绑定样式')
     await openMenu(wrapper)
     expect(document.querySelector(`[data-test="folder-menu-share-${id}"]`)?.textContent).toContain(
       '设为仅自己',

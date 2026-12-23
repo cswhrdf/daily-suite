@@ -9,6 +9,7 @@ import NotesBrowser from '@/components/notes/NotesBrowser.vue'
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import { useNotesStore } from '@/stores/notes'
+import { useStylesStore } from '@/stores/styles'
 
 import { copyMarkdownNoteFixtures, folderFixtures } from '../fixtures/entities'
 import { at } from '../utils/data'
@@ -295,6 +296,38 @@ describe('NotesBrowser', () => {
     expect(tree.props('folderDraftFocusToken')).toBe(1)
     expect(useSnackbarState().state.message).toContain('目录失败')
     createFolderSpy.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('树面板头部提供共享入口与全局绑定标记，并转发样式设置事件', async () => {
+    const { wrapper } = await mountBrowser()
+    const stylesStore = useStylesStore()
+    expect(wrapper.find('[data-test="browser-global-style"]').exists()).toBe(false)
+
+    stylesStore.styles = [
+      {
+        id: 1,
+        name: '全局样式',
+        css: '',
+        is_global: true,
+        updated_at: '2026-12-03T08:00:00Z',
+      },
+    ]
+    await flushPromises()
+    expect(wrapper.find('[data-test="browser-global-style"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="browser-view-mine"]').attributes('aria-pressed')).toBe('true')
+
+    await wrapper.get('[data-test="browser-view-shared"]').trigger('click')
+    expect(wrapper.emitted('open-shared')).toHaveLength(1)
+
+    const tree = wrapper.findComponent(NotesTreeLevel)
+    const folder = at(folderFixtures, 0)
+    const note = at(copyMarkdownNoteFixtures(), 0)
+    tree.vm.$emit('style-folder', folder)
+    tree.vm.$emit('style-note', note)
+    await flushPromises()
+    expect(wrapper.emitted('style-folder')).toEqual([[folder]])
+    expect(wrapper.emitted('style-note')).toEqual([[note]])
     wrapper.unmount()
   })
 
