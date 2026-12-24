@@ -533,6 +533,55 @@ class SharedNoteFolderIndexSerializer(serializers.ModelSerializer[Note]):
         return folder_paths.get(note.pk)
 
 
+class SharedAuthorSummarySerializer(serializers.Serializer[Any]):
+    """共享目录作者层节点：只暴露用户主键、用户名与可见公开笔记数量。"""
+
+    id = serializers.IntegerField(read_only=True)
+    username = serializers.CharField(read_only=True)
+    note_count = serializers.IntegerField(read_only=True)
+
+
+class SharedFolderNodeSerializer(serializers.Serializer[Any]):
+    """共享目录文件夹节点：公开路径与笔记数量。
+
+    ``path`` 为从根到该文件夹的公开名称数组；``null`` 表示未分组桶，
+    收纳根目录笔记与所属文件夹链没有公开文件夹的笔记。
+    """
+
+    path = serializers.ListField(
+        child=serializers.CharField(),
+        allow_null=True,
+        read_only=True,
+    )
+    note_count = serializers.IntegerField(read_only=True)
+
+
+class SharedAuthorNoteSerializer(serializers.ModelSerializer[Note]):
+    """共享目录某节点下的笔记行：轻量字段加公开文件夹路径。"""
+
+    author = SharedAuthorSerializer(source="owner", read_only=True)
+    folder_path = serializers.SerializerMethodField()
+
+    class Meta:
+        """序列化器配置：所有字段只读，不包含正文源与私有结构。"""
+
+        model = Note
+        fields = ("id", "title", "content_text", "author", "updated_at", "folder_path")
+        read_only_fields = (
+            "id",
+            "title",
+            "content_text",
+            "author",
+            "updated_at",
+            "folder_path",
+        )
+
+    def get_folder_path(self, note: Note) -> list[str] | None:
+        """读取视图预计算并注入的公开文件夹路径映射。"""
+        folder_paths: dict[int, list[str] | None] = self.context["folder_paths"]
+        return folder_paths.get(note.pk)
+
+
 class SharedNoteCopySerializer(serializers.Serializer[Any]):
     """复制共享笔记的请求体：可选目标文件夹，必须属于当前用户。"""
 

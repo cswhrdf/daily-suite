@@ -1,30 +1,53 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { VTextField } from 'vuetify/components'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError } from '@/api/errors'
-import type { SharedNote, SharedNotePage } from '@/api/notes'
+import type {
+  SharedAuthorNotePage,
+  SharedAuthorSummary,
+  SharedFolderNodePage,
+  SharedNotePage,
+} from '@/api/notes'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import { useAuthStore } from '@/stores/auth'
+import { useNotesStore } from '@/stores/notes'
+import { sharedNodeKey, useSharedNotesStore } from '@/stores/sharedNotes'
 import SharedNotesView from '@/views/SharedNotesView.vue'
 
 beforeEach(() => {
   void allure.epic('笔记')
   void allure.feature('views/SharedNotesView')
   void allure.layer('unit')
-  void allure.severity('normal')
+  void allure.severity('critical')
+})
+
+const display = vi.hoisted(() => ({ smAndDown: false }))
+
+vi.mock('vuetify', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vuetify')>()
+  return { ...actual, useDisplay: () => ({ smAndDown: display.smAndDown }) }
 })
 
 const mocks = vi.hoisted(() => ({
   listShared: vi.fn(),
   listSharedNext: vi.fn(),
+  listSharedAuthors: vi.fn(),
+  listSharedAuthorFolders: vi.fn(),
+  listSharedAuthorFoldersNext: vi.fn(),
+  listSharedAuthorNotes: vi.fn(),
+  listSharedAuthorNotesNext: vi.fn(),
 }))
 
 vi.mock('@/api/notes', () => ({
   listShared: mocks.listShared,
   listSharedNext: mocks.listSharedNext,
+  listSharedAuthors: mocks.listSharedAuthors,
+  listSharedAuthorFolders: mocks.listSharedAuthorFolders,
+  listSharedAuthorFoldersNext: mocks.listSharedAuthorFoldersNext,
+  listSharedAuthorNotes: mocks.listSharedAuthorNotes,
+  listSharedAuthorNotesNext: mocks.listSharedAuthorNotesNext,
   list: vi.fn(),
   get: vi.fn(),
   create: vi.fn(),
@@ -33,6 +56,7 @@ vi.mock('@/api/notes', () => ({
   remove: vi.fn(),
   getShared: vi.fn(),
   getSharedIndex: vi.fn(),
+  getSharedFolders: vi.fn(),
   copyShared: vi.fn(),
 }))
 vi.mock('@/api/folders', () => ({
@@ -43,45 +67,28 @@ vi.mock('@/api/folders', () => ({
   remove: vi.fn(),
 }))
 
-function deferred<T>(): {
-  promise: Promise<T>
-  resolve: (value: T | PromiseLike<T>) => void
-  reject: (reason?: unknown) => void
-} {
-  let resolve!: (value: T | PromiseLike<T>) => void
-  let reject!: (reason?: unknown) => void
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise
-    reject = rejectPromise
-  })
-  return { promise, resolve, reject }
-}
-
 function apiError(message: string): ApiError {
   return new ApiError('network', 'apiErrors.network', message, null)
 }
 
-const sharedFirst: SharedNote = {
-  id: 11,
-  title: '项目共享',
-  content_text: '共享摘要',
-  author: { id: 2, username: 'bob' },
-  updated_at: '2026-12-01T08:00:00Z',
-  is_public: true,
+const authors: SharedAuthorSummary[] = [
+  { id: 1, username: 'alice', note_count: 2 },
+  { id: 2, username: 'bob', note_count: 1 },
+]
+
+function sharedPage(next: string | null = null): SharedNotePage {
+  return { count: 0, next, previous: null, results: [] }
 }
 
-const sharedMine: SharedNote = {
-  id: 12,
-  title: '我的共享',
-  content_text: '',
-  author: { id: 1, username: 'alice' },
-  updated_at: '2026-12-02T08:00:00Z',
-  is_public: true,
+function folderPage(next: string | null = null): SharedFolderNodePage {
+  return { count: 1, next, previous: null, results: [{ path: ['工作'], note_count: 1 }] }
 }
 
-function pageOf(results: SharedNote[], next: string | null = null): SharedNotePage {
-  return { count: results.length, next, previous: null, results }
+function notePage(): SharedAuthorNotePage {
+  return { count: 0, next: null, previous: null, results: [] }
 }
+
+const detailStub = { template: '<div data-test="detail-stub" />' }
 
 async function makeRouter(path = '/notes/shared'): Promise<Router> {
   const router = createRouter({
@@ -89,11 +96,7 @@ async function makeRouter(path = '/notes/shared'): Promise<Router> {
     routes: [
       { path: '/notes', component: { template: '<div />' } },
       { path: '/notes/shared', name: 'notes-shared', component: { template: '<div />' } },
-      {
-        path: '/notes/shared/:id',
-        name: 'notes-shared-detail',
-        component: { template: '<div />' },
-      },
+      { path: '/notes/shared/:id', name: 'notes-shared-detail', component: detailStub },
     ],
   })
   await router.push(path)
@@ -104,34 +107,23 @@ async function makeRouter(path = '/notes/shared'): Promise<Router> {
 interface Mounted {
   wrapper: VueWrapper
   router: Router
+  notesStore: ReturnType<typeof useNotesStore>
+  treeStore: ReturnType<typeof useSharedNotesStore>
 }
 
 async function mountView(path?: string): Promise<Mounted> {
   const pinia = createPinia()
   setActivePinia(pinia)
-  const auth = useAuthStore()
-  auth.me = { id: 1, username: 'alice' }
+  useAuthStore().me = { id: 1, username: 'alice' }
+  const notesStore = useNotesStore()
+  const treeStore = useSharedNotesStore()
   const router = await makeRouter(path)
   const wrapper = mount(SharedNotesView, {
     attachTo: document.body,
     global: { plugins: [pinia, router] },
   })
   await flushPromises()
-  return { wrapper, router }
-}
-
-function field(wrapper: VueWrapper, testId: string): VueWrapper<VTextField> {
-  const component = wrapper
-    .findAllComponents(VTextField)
-    .find((item) => item.attributes('data-test') === testId)
-  if (component === undefined) {
-    throw new Error(`找不到输入框：${testId}`)
-  }
-  return component
-}
-
-async function setField(wrapper: VueWrapper, testId: string, value: string): Promise<void> {
-  await field(wrapper, testId).find('input').setValue(value)
+  return { wrapper, router, notesStore, treeStore }
 }
 
 async function waitDebounce(): Promise<void> {
@@ -139,8 +131,16 @@ async function waitDebounce(): Promise<void> {
   await flushPromises()
 }
 
+function inputValue(wrapper: VueWrapper): string {
+  const input = wrapper.get('[data-test="shared-search-input"] input').element
+  return input instanceof HTMLInputElement ? input.value : ''
+}
+
 beforeEach(() => {
+  display.smAndDown = false
   Object.values(mocks).forEach((mock) => mock.mockReset())
+  mocks.listSharedAuthors.mockResolvedValue(authors)
+  mocks.listShared.mockResolvedValue(sharedPage())
   useSnackbarState().dismiss()
 })
 
@@ -149,143 +149,191 @@ afterEach(() => {
 })
 
 describe('SharedNotesView', () => {
-  it('首次加载显示进度，加载后渲染卡片、我的徽标与全部加载提示', async () => {
-    const firstLoad = deferred<SharedNotePage>()
-    mocks.listShared.mockReturnValueOnce(firstLoad.promise)
+  it('挂载时读取作者层显示计数，并展示右侧未选中空态', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.find('.v-progress-circular').exists()).toBe(true)
-    expect(wrapper.find('[data-test="shared-note-11"]').exists()).toBe(false)
 
-    firstLoad.resolve(pageOf([sharedFirst, sharedMine]))
-    await flushPromises()
-    expect(mocks.listShared).toHaveBeenCalledWith({ search: '', author: '', title: '' })
-    expect(wrapper.get('[data-test="shared-notes-count"]').text()).toContain('2')
-    expect(wrapper.get('[data-test="shared-note-11"]').text()).toContain('项目共享')
-    expect(wrapper.get('[data-test="shared-note-11"]').text()).toContain('共享摘要')
-    expect(wrapper.get('[data-test="shared-note-11"]').text()).toContain('bob')
-    expect(wrapper.get('[data-test="shared-note-11"]').text()).not.toContain('我的')
-    expect(wrapper.get('[data-test="shared-note-12"]').text()).toContain('我的')
-    expect(wrapper.get('[data-test="shared-note-12"]').text()).toContain('（无正文）')
-    expect(wrapper.find('[data-test="shared-all-loaded"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="shared-load-more"]').exists()).toBe(false)
+    expect(mocks.listSharedAuthors).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-test="shared-author-count"]').text()).toContain('2 位作者')
+    expect(wrapper.get('[data-test="shared-detail-empty"]').text()).toContain(
+      '从左侧选择一篇共享笔记',
+    )
+    const topbar = wrapper.get('.shared-notes-topbar').element
+    expect(topbar.firstElementChild?.getAttribute('data-test')).toBe('shared-back-mine')
+    expect(wrapper.get('[data-test="shared-back-mine"]').text()).toContain('返回我的笔记')
     wrapper.unmount()
   })
 
-  it('从路由 query 预填作者、标题与关键字筛选', async () => {
-    mocks.listShared.mockResolvedValue(pageOf([sharedFirst]))
-    const { wrapper } = await mountView(
+  it('从旧版路由 query 还原单搜索框并立即搜索，含空格标题使用引号', async () => {
+    const first = await mountView(
       '/notes/shared?author=bob&title=%E9%A1%B9%E7%9B%AE&search=%E5%85%B3%E9%94%AE',
     )
+    expect(inputValue(first.wrapper)).toBe('@bob #项目 关键')
     expect(mocks.listShared).toHaveBeenCalledWith({
-      search: '关键',
       author: 'bob',
       title: '项目',
+      search: '关键',
     })
-    expect(field(wrapper, 'shared-filter-search').props('modelValue')).toBe('关键')
-    expect(field(wrapper, 'shared-filter-author').props('modelValue')).toBe('bob')
-    expect(field(wrapper, 'shared-filter-title').props('modelValue')).toBe('项目')
+    first.wrapper.unmount()
+
+    const second = await mountView('/notes/shared?title=2024%20%E5%B9%B4%E5%BA%A6')
+    expect(inputValue(second.wrapper)).toBe('#"2024 年度"')
+    expect(mocks.listShared).toHaveBeenLastCalledWith({
+      author: '',
+      title: '2024 年度',
+      search: '',
+    })
+    second.wrapper.unmount()
+  })
+
+  it('输入搜索词防抖后按条件请求，清空后回到树模式且不再请求', async () => {
+    const { wrapper } = await mountView()
+    const input = wrapper.get('[data-test="shared-search-input"] input')
+
+    await input.setValue('@')
+    await input.setValue('@bob #周报')
+    await waitDebounce()
+    expect(mocks.listShared).toHaveBeenCalledTimes(1)
+    expect(mocks.listShared).toHaveBeenCalledWith({
+      author: 'bob',
+      title: '周报',
+      search: '',
+    })
+
+    await input.setValue('')
+    await waitDebounce()
+    expect(mocks.listShared).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-test="shared-mode-title"]').text()).toBe('共享目录')
+
+    await input.setValue('关键词')
+    await waitDebounce()
+    expect(mocks.listShared).toHaveBeenCalledTimes(2)
+    await wrapper.get('[data-test="shared-clear-filters"]').trigger('click')
+    expect(inputValue(wrapper)).toBe('')
+    await waitDebounce()
+    expect(mocks.listShared).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 
-  it('筛选防抖调用接口、支持清除筛选与空态操作', async () => {
-    mocks.listShared.mockResolvedValue(pageOf([]))
+  it('搜索失败时由列表区展示错误态并可重试', async () => {
+    mocks.listShared.mockRejectedValueOnce(apiError('搜索失败'))
     const { wrapper } = await mountView()
-    expect(wrapper.get('[data-test="shared-empty-state"]').text()).toContain('还没有共享笔记')
-    await wrapper.get('.app-empty-state button').trigger('click')
+    await wrapper.get('[data-test="shared-search-input"] input').setValue('关键词')
+    await waitDebounce()
+
+    expect(wrapper.get('[data-test="shared-search-error"]').text()).toContain('搜索失败')
+    mocks.listShared.mockResolvedValueOnce(sharedPage())
+    await wrapper.get('[data-test="shared-search-error"] .v-btn').trigger('click')
     await flushPromises()
     expect(mocks.listShared).toHaveBeenCalledTimes(2)
-
-    await setField(wrapper, 'shared-filter-search', '关键词')
-    await setField(wrapper, 'shared-filter-author', 'bob')
-    await waitDebounce()
-    expect(mocks.listShared).toHaveBeenLastCalledWith({
-      search: '关键词',
-      author: 'bob',
-      title: '',
-    })
-    expect(wrapper.get('[data-test="shared-empty-state"]').text()).toContain('没有匹配的共享笔记')
-    expect(wrapper.find('[data-test="shared-filter-clear"]').exists()).toBe(true)
-
-    await wrapper.get('.app-empty-state button').trigger('click')
-    await waitDebounce()
-    expect(mocks.listShared).toHaveBeenLastCalledWith({ search: '', author: '', title: '' })
-    expect(wrapper.get('[data-test="shared-empty-state"]').text()).toContain('还没有共享笔记')
-
-    await setField(wrapper, 'shared-filter-title', '标题')
-    await waitDebounce()
-    expect(wrapper.find('[data-test="shared-filter-clear"]').exists()).toBe(true)
-    await wrapper.get('[data-test="shared-filter-clear"]').trigger('click')
-    await waitDebounce()
-    expect(wrapper.find('[data-test="shared-filter-clear"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
-  it('刷新已有内容时显示进度条与内联错误，重试后可恢复', async () => {
-    mocks.listShared.mockResolvedValueOnce(pageOf([sharedFirst]))
-    const { wrapper } = await mountView()
-    expect(wrapper.find('[data-test="shared-note-11"]').exists()).toBe(true)
+  it('刷新清空节点缓存并按展开态重取，同时刷新搜索', async () => {
+    mocks.listShared.mockResolvedValue(sharedPage())
+    mocks.listSharedAuthorFolders.mockResolvedValue(folderPage())
+    mocks.listSharedAuthorNotes.mockResolvedValue(notePage())
+    const { wrapper, treeStore, notesStore } = await mountView()
+    await wrapper.get('[data-test="shared-author-alice"]').trigger('click')
+    await flushPromises()
+    const folderButton = wrapper.findAll('button').find((item) => item.text().includes('工作'))
+    if (folderButton === undefined) {
+      throw new Error('找不到工作文件夹')
+    }
+    await folderButton.trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="shared-search-input"] input').setValue('关键词')
+    await waitDebounce()
+    expect(mocks.listSharedAuthorFolders).toHaveBeenCalledTimes(1)
+    expect(mocks.listSharedAuthorNotes).toHaveBeenCalledTimes(1)
+    expect(mocks.listShared).toHaveBeenCalledTimes(1)
 
-    const refreshing = deferred<SharedNotePage>()
-    mocks.listShared.mockReturnValueOnce(refreshing.promise)
-    await wrapper.get('[data-test="shared-notes-refresh"]').trigger('click')
+    treeStore.folderNotes[sharedNodeKey('alice', '["工作"]')] = {
+      items: [],
+      next: null,
+      status: 'success',
+      error: null,
+      loadingMore: false,
+      loadedMore: false,
+    }
+    await wrapper.get('[data-test="shared-refresh"]').trigger('click')
     await flushPromises()
-    expect(wrapper.find('.v-progress-linear').exists()).toBe(true)
-    refreshing.reject(apiError('刷新失败'))
-    await flushPromises()
-    expect(wrapper.get('[data-test="shared-inline-error"]').text()).toContain('刷新失败')
-    expect(wrapper.find('[data-test="shared-note-11"]').exists()).toBe(true)
+    expect(mocks.listSharedAuthors).toHaveBeenCalledTimes(2)
+    expect(mocks.listSharedAuthorFolders).toHaveBeenCalledTimes(2)
+    expect(mocks.listSharedAuthorNotes).toHaveBeenCalledTimes(2)
+    expect(mocks.listShared).toHaveBeenCalledTimes(2)
 
-    mocks.listShared.mockResolvedValueOnce(pageOf([sharedFirst, sharedMine]))
-    await wrapper.get('[data-test="shared-inline-error"] .v-btn').trigger('click')
+    treeStore.authorsRequest = { status: 'refreshing', error: null, lastLoadedAt: 1 }
     await flushPromises()
-    expect(wrapper.find('[data-test="shared-inline-error"]').exists()).toBe(false)
-    expect(wrapper.find('[data-test="shared-note-12"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="shared-refresh"]').classes()).toContain('v-btn--loading')
+    treeStore.authorsRequest = { status: 'success', error: null, lastLoadedAt: 1 }
+    notesStore.sharedRequest = { status: 'refreshing', error: null, lastLoadedAt: 1 }
+    await flushPromises()
+    expect(wrapper.get('[data-test="shared-refresh"]').classes()).toContain('v-btn--loading')
     wrapper.unmount()
   })
 
-  it('加载更多追加下一页并在失败时提示回滚', async () => {
-    mocks.listShared.mockResolvedValueOnce(pageOf([sharedFirst], '/notes/shared/?page=2'))
-    const { wrapper } = await mountView()
-    const more = deferred<SharedNotePage>()
-    mocks.listSharedNext.mockReturnValueOnce(more.promise)
-    await wrapper.get('[data-test="shared-load-more"]').trigger('click')
+  it('选中笔记时右侧渲染详情路由并保留搜索框内容，浏览器隐藏选中的行由路由参数决定', async () => {
+    const { wrapper, router } = await mountView()
+    await wrapper.get('[data-test="shared-search-input"] input').setValue('关键词')
+    await router.push('/notes/shared/5')
     await flushPromises()
-    expect(mocks.listSharedNext).toHaveBeenCalledWith('/notes/shared/?page=2')
-    more.resolve(pageOf([sharedMine]))
-    await flushPromises()
-    expect(wrapper.find('[data-test="shared-note-12"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="shared-all-loaded"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="detail-stub"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="shared-detail-empty"]').exists()).toBe(false)
+    expect(inputValue(wrapper)).toBe('关键词')
 
-    mocks.listShared.mockResolvedValueOnce(pageOf([sharedFirst], '/notes/shared/?page=3'))
-    await wrapper.get('[data-test="shared-notes-refresh"]').trigger('click')
+    await router.push({ name: 'notes-shared', query: { author: 'bob' } })
     await flushPromises()
-    mocks.listSharedNext.mockRejectedValueOnce(apiError('加载更多失败'))
-    await wrapper.get('[data-test="shared-load-more"]').trigger('click')
-    await flushPromises()
-    expect(useSnackbarState().state.message).toContain('加载更多失败')
-    expect(wrapper.find('[data-test="shared-load-more"]').exists()).toBe(true)
+    expect(inputValue(wrapper)).toBe('@bob')
+    expect(wrapper.find('[data-test="shared-detail-empty"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
-  it('顶部提供返回我的笔记入口', async () => {
-    mocks.listShared.mockResolvedValueOnce(pageOf([sharedFirst]))
+  it('移动端隐藏标题区并切换目录与详情面板，提供返回我的笔记图标入口', async () => {
+    display.smAndDown = true
+    const { wrapper, router } = await mountView()
+    expect(wrapper.get('[data-test="shared-back-mine"]').text()).toBe('')
+    expect(wrapper.get('[data-test="shared-back-mine"] .v-icon').classes()).toContain(
+      'mdi-arrow-left',
+    )
+    expect(
+      wrapper.get('.shared-notes-topbar').element.firstElementChild?.getAttribute('data-test'),
+    ).toBe('shared-back-mine')
+    expect(wrapper.get('.shared-notes-detail').attributes('style')).toContain('display: none')
+
+    await router.push('/notes/shared/9')
+    await flushPromises()
+    expect(wrapper.get('.shared-notes-browser').attributes('style')).toContain('display: none')
+    expect(wrapper.find('[data-test="detail-stub"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('返回我的笔记跳转笔记页，未卸载前的防抖定时器在卸载时取消', async () => {
     const { wrapper, router } = await mountView()
     await wrapper.get('[data-test="shared-back-mine"]').trigger('click')
     await vi.waitFor(() => {
       expect(router.currentRoute.value.path).toBe('/notes')
     })
+
+    await wrapper.get('[data-test="shared-search-input"] input').setValue('关键词')
     wrapper.unmount()
+    await waitDebounce()
+    expect(mocks.listShared).not.toHaveBeenCalled()
   })
 
-  it('首次加载失败展示整页错误并可重试', async () => {
-    mocks.listShared.mockRejectedValueOnce(apiError('列表失败'))
+  it('Ctrl/Cmd+Shift+F 聚焦共享搜索框', async () => {
     const { wrapper } = await mountView()
-    expect(wrapper.get('[data-test="shared-error-state"]').text()).toContain('列表失败')
-
-    mocks.listShared.mockResolvedValueOnce(pageOf([sharedFirst]))
-    await wrapper.get('[data-test="shared-error-state"] .v-btn').trigger('click')
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'F',
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
+    )
     await flushPromises()
-    expect(wrapper.find('[data-test="shared-note-11"]').exists()).toBe(true)
+    expect(document.activeElement).toBe(
+      wrapper.get('[data-test="shared-search-input"] input').element,
+    )
     wrapper.unmount()
   })
 })

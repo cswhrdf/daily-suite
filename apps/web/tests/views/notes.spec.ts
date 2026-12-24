@@ -2733,6 +2733,32 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
+  it('侧栏样式入口直达样式设计页，移动端先收起浏览面板再跳转', async () => {
+    const desktop = await mountView()
+    await desktop.wrapper
+      .findComponent(NotesBrowser)
+      .get('[data-test="browser-styles-entry"]')
+      .trigger('click')
+    await vi.waitFor(() => {
+      expect(desktop.router.currentRoute.value.path).toBe('/notes/styles')
+    })
+    desktop.wrapper.unmount()
+
+    display.smAndDown = true
+    const mobile = await mountView()
+    await mobile.wrapper.get('[data-test="notes-browser-open"]').trigger('click')
+    await flushPromises()
+    await mobile.wrapper
+      .findComponent(NotesBrowser)
+      .get('[data-test="browser-styles-entry"]')
+      .trigger('click')
+    await vi.waitFor(() => {
+      expect(mobile.router.currentRoute.value.path).toBe('/notes/styles')
+    })
+    expect((mobile.wrapper.vm as unknown as { browserOpen: boolean }).browserOpen).toBe(false)
+    mobile.wrapper.unmount()
+  })
+
   it('移动端浏览面板 v-model 关闭与样式弹窗关闭按钮、update 处理', async () => {
     display.smAndDown = true
     const { wrapper } = await mountView()

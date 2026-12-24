@@ -71,6 +71,9 @@ daily-suite/
   - `POST /api/notes/shared/<id>/copy/`：复制其他用户公开可见的笔记为当前用户笔记（自己的笔记与不可见记录返回 404），`content_md` 原文复制并重算 `content_text`/`position`，可校验可选 `folder_id` 仅属于自己的文件夹；源笔记按作者解析出的生效样式以 `<style>` 块追加到副本正文末尾，交由复制的用户自行决定如何处理，不改动当前用户的样式模板与绑定。
   - `GET /api/notes/shared/index/`：返回对当前用户可见的公开笔记精简数组 `{id, username, title}`，不含正文、不含自己与私有笔记；前端 `sharedIndex` 用它解析跨用户引用，自己的标题索引由 `notesStore.titleIndex` 提供。
   - `GET /api/notes/shared/folders/`：返回对当前用户可见的公开笔记路径精简数组 `{id, title, username, folder_path}`，不含正文、不含自己；`folder_path` 为从根到所属文件夹的名称数组，根目录笔记为空数组，文件夹链没有公开文件夹（或异常环、文件夹缺失）时为 `null`，不泄露私有文件夹名；前端 `sharedPathIndex` 用它解析 `[[@用户名/文件夹/标题]]`。
+  - `GET /api/notes/shared/authors/`：共享目录用户层，不分页返回存在公开笔记的作者摘要 `{id, username, note_count}`（含当前用户自己的公开笔记），供目录树「我的」标记与计数使用。
+  - `GET /api/notes/shared/authors/<username>/folders/`：共享目录文件夹层，分页返回该作者公开笔记公开路径汇总出的文件夹节点 `{path, note_count}`；根目录笔记与没有公开文件夹链的笔记归入未分组桶（`path` 为 `null`，固定排最后），不泄露私有文件夹名；用户名不存在返回 404。
+  - `GET /api/notes/shared/authors/<username>/notes/?folder=...`：共享目录笔记层，分页返回某节点下的笔记轻量行（含 `folder_path`）；`folder` 取 `ungrouped` 表示未分组桶，或为 JSON 字符串数组形式的公开文件夹路径；缺省或非法返回 400，用户名不存在返回 404。
   - 共享接口复用全局 `IsAuthenticated`，匿名/未登录返回 401；不引入匿名分享入口。
 - **当前用户信息**：`GET /api/auth/me/` 返回 `{id, username}`；前端 `auth.me`/`fetchMe` 在登录或 Cookie 恢复会话后拉取，失败静默降级为 `null`，不阻断登录与刷新。
 
@@ -87,8 +90,8 @@ daily-suite/
 - **接口**：`/api/note-styles/` 提供模板 CRUD 与 `POST /api/note-styles/<id>/global-bind/`（`{bound: bool}`，幂等增删该样式的 `user` 作用域绑定，可同时绑定多份）；`Note`/`Folder` 的 `style_ids`（可写整数数组）以完整快照覆盖该对象作用域绑定，`[]` 表示清空，指向他人样式返回 400 并定位到 `style_ids`；笔记详情返回 `resolved_styles`（`NoteStyle` 数组），共享详情返回作者解析结果的 CSS 字符串数组。
 - **就近覆盖解析**：`notes/services/style.py` 的 `resolve_note_styles(user, note)` 按「笔记自身绑定（可多份）→ 沿父链最近的已绑定祖先文件夹（该层绑定样式，可多份）→ 用户全局绑定（可多份）→ 空」解析；父链环与缺失文件夹兜底；同一层级多份样式按固定顺序全部生效叠加。
 - **入口与前端**：文件夹/笔记右键菜单只保留「样式设置」（`style-folder`/`style-note` 事件），原 `PluginConfigPanel` 的文件夹/笔记插件对话框移除，仅保留顶栏 `mdi-tune-variant` 用户级插件入口（后端 folder/note 作用域 PluginConfig API 保留给未来管理员页面）；样式设计子页面 `/notes/styles`（`NoteStylesView.vue`，meta `wideContent: true`）负责模板列表 CRUD、CSS 编辑（撤销/重做/复制/重置/离开未保存确认）、每份样式的独立「全局绑定」开关；`StylePickerDialog.vue` 提供本层多选勾选、应用/清除（PATCH `style_ids`）、跳转样式设计页，上层生效样式以只读禁选行展示并标注「继承自全局」/「继承自文件夹「X」」，本层有绑定时标记「已被本层覆盖（只读）」。
-- **树行标记与预览注入**：树行只显示当前层级自身启用的状态，不显示样式名/份数/继承——文件夹行 `style_ids` 非空显示实心样式图标并保留自身公开图标，笔记行同时支持自身公开图标（`mdi-earth`）与样式图标（标题 → 公开图标 → 样式图标），`NotesBrowser` 标题处存在全局绑定时显示全局样式图标；预览由 `NotePreview.vue` 把 `resolvedStyleCssList` 逐条经 `sanitizeNoteCss` + `buildScopedNoteCss` 注入 Shadow DOM 并以 `data-bound-style` 标记，更新时先移除旧标记；`NotesView.vue` 传入当前笔记详情 `resolved_styles`，`SharedNoteDetailView.vue` 传入共享详情作者 `resolved_styles`。
-- **共享笔记入口收敛**：共享列表/详情保留子路由 `/notes/shared`、`/notes/shared/:id` 与深链接，不再出现在全局侧栏/底部导航；入口收敛到笔记页顶部分段按钮（「我的笔记」/「共享笔记」，`NotesBrowser.vue`），共享列表与详情页顶部提供返回「我的笔记」（`/notes`）入口。
+- **树行标记与预览注入**：树行只显示当前层级自身启用的状态，不显示样式名/份数/继承——文件夹行 `style_ids` 非空显示实心样式图标并保留自身公开图标，笔记行同时支持自身公开图标（`mdi-earth`）与样式图标（标题 → 公开图标 → 样式图标），`NotesBrowser` 头部常驻样式设计页入口按钮（`data-test="browser-styles-entry"`，无全局绑定用描边 `mdi-palette-outline` 与中性色，存在全局绑定时切为填充 `mdi-palette` + `primary` 并在 tooltip 显示份数，点击直达 `/notes/styles`）；预览由 `NotePreview.vue` 把 `resolvedStyleCssList` 逐条经 `sanitizeNoteCss` + `buildScopedNoteCss` 注入 Shadow DOM 并以 `data-bound-style` 标记，更新时先移除旧标记；`NotesView.vue` 传入当前笔记详情 `resolved_styles`，`SharedNoteDetailView.vue` 传入共享详情作者 `resolved_styles`。
+- **共享笔记工作区**：共享页采用与笔记页一致的双栏结构（左目录树 + 右正文详情，子路由 `/notes/shared` 与嵌套子路由 `/notes/shared/:id`，两者 meta 均为 `wideContent: true`），不再出现在全局侧栏/底部导航，入口在笔记页顶部分段按钮；顶栏内置标题、作者计数、单搜索框、刷新与返回我的笔记，图区 `calc(100dvh - 96px)` / `min-height: 580px`（移动端 `calc(100dvh - 136px)`、`rounded="0"`）。目录树只读，按「用户 → 文件夹（含未分组桶）→ 笔记」三层懒加载（`stores/sharedNotes.ts` 按节点缓存子项与分页游标，`SharedNotesBrowser.vue` 节点级 loading/error/empty/加载更多/已全部收起），展开后缓存不重发，刷新清空节点缓存并按展开态重取；移动端树优先，选中后详情滑入整屏并提供返回目录与底部操作栏。单搜索框语法由 `utils/sharedSearch.ts` 完整解析：`@用户名` 作者精确匹配、`#标题` 标题模糊匹配（引号短语支持含空格标题）、裸词合并为默认搜索（匹配标题与正文），`@` 与 `#` 按 AND 组合，多个同类符号只取首个并轻量提示，支持反斜杠转义与中文引号，未闭合引号/空条件/重复条件按优先级提示；条件非空即切换为服务端筛选的搜索结果模式（`listShared` 按用户分组 + 底部单一加载更多），清空后回到懒加载树并保留展开态；解析本地同步完成，300ms 防抖后才发请求。
 
 ### 笔记互链语法（L1–L4）
 

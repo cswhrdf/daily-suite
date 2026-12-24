@@ -19,7 +19,6 @@ describe('便签入口', () => {
       'notes',
       'notes/shared',
       'notes/styles',
-      'notes/shared/:id',
       'notes/graph',
       'calendar',
       'settings/plugins',

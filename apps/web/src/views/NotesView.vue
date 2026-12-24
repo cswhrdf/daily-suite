@@ -1024,6 +1024,12 @@ function handleStyleManage(): void {
   void router.push('/notes/styles')
 }
 
+/** 侧栏样式入口直达样式设计页；移动端先收起全屏浏览面板再跳转。 */
+function openStyleDesign(): void {
+  browserOpen.value = false
+  void router.push('/notes/styles')
+}
+
 function handleStylePickerUpdate(open: boolean): void {
   if (!open) {
     styleTarget.value = null
@@ -1290,6 +1296,7 @@ onBeforeUnmount(() => {
         @note-moved="handleNoteMoved"
         @note-renamed="handleNoteRenamed"
         @open-shared="openSharedPage"
+        @open-styles="openStyleDesign"
         @select-note="selectNote"
         @style-folder="styleTarget = { type: 'folder', id: $event.id }"
         @style-note="styleTarget = { type: 'note', id: $event.id }"
@@ -1647,6 +1654,7 @@ onBeforeUnmount(() => {
           @note-moved="handleNoteMoved"
           @note-renamed="handleNoteRenamed"
           @open-shared="openSharedPage"
+          @open-styles="openStyleDesign"
           @select-note="selectNote"
           @style-folder="styleTarget = { type: 'folder', id: $event.id }"
           @style-note="styleTarget = { type: 'note', id: $event.id }"

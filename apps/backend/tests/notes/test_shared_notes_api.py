@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING
 
 import allure
@@ -491,3 +492,226 @@ def test_copy_style_into_empty_content_writes_style_block_only(
 
     assert response.status_code == 201
     assert response.json()["content_md"] == "<style>\n.empty{color:gray}\n</style>"
+
+
+SHARED_AUTHOR_NOTE_FIELDS = {
+    "id",
+    "title",
+    "content_text",
+    "author",
+    "updated_at",
+    "folder_path",
+}
+
+
+def folder_param(path: list[str] | None) -> str:
+    """构造 folder 查询参数：``None`` 表示未分组桶。"""
+    if path is None:
+        return "ungrouped"
+    return json.dumps(path, ensure_ascii=False)
+
+
+@pytest.mark.django_db
+def test_shared_authors_requires_authentication() -> None:
+    response = APIClient().get(reverse("shared-note-authors"))
+
+    assert response.status_code == 401
+
+
+@pytest.mark.django_db
+def test_shared_authors_lists_owners_with_visible_public_counts(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    alice = create_owner("alice")
+    bob = create_owner("bob")
+    carol = create_owner("carol")
+    public_folder = create_folder(alice, name="公开目录", is_public=True)
+    create_note(alice, title="公开一", is_public=True)
+    create_note(alice, title="继承公开", folder=public_folder)
+    create_note(alice, title="私有")
+    create_note(bob, title="Bob 公开", is_public=True)
+    create_note(carol, title="Carol 私有")
+    create_note(auth_user, title="我的公开", is_public=True)
+    create_note(auth_user, title="我的私有")
+
+    response = auth_client.get(reverse("shared-note-authors"))
+
+    assert response.status_code == 200
+    body = response.json()
+    by_username = {row["username"]: row for row in body}
+    assert set(by_username) == {"alice", "bob", auth_user.username}
+    assert by_username["alice"] == {"id": alice.pk, "username": "alice", "note_count": 2}
+    assert by_username["bob"] == {"id": bob.pk, "username": "bob", "note_count": 1}
+    assert by_username[auth_user.username]["note_count"] == 1
+    assert [row["username"] for row in body] == sorted(by_username)
+
+
+@pytest.mark.django_db
+def test_shared_author_folders_requires_authentication() -> None:
+    response = APIClient().get(reverse("shared-note-author-folders", kwargs={"username": "alice"}))
+
+    assert response.status_code == 401
+
+
+@pytest.mark.django_db
+def test_shared_author_folders_returns_public_nodes_with_ungrouped_last(
+    auth_client: APIClient,
+    auth_user: User,  # noqa: ARG001 - 依赖夹具创建并认证当前用户
+) -> None:
+    alice = create_owner("alice")
+    public_folder = create_folder(alice, name="工作", is_public=True)
+    child = create_folder(alice, name="周报", parent=public_folder)
+    create_note(alice, title="根目录公开", is_public=True)
+    create_note(alice, title="工作公开", folder=public_folder)
+    create_note(alice, title="周报一", folder=child)
+    create_note(alice, title="周报二", folder=child)
+    private_folder = create_folder(alice, name="私密目录")
+    create_note(alice, title="私有目录公开", folder=private_folder, is_public=True)
+    create_note(alice, title="完全私有", folder=private_folder)
+
+    response = auth_client.get(reverse("shared-note-author-folders", kwargs={"username": "alice"}))
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] == 3
+    assert body["results"] == [
+        {"path": ["工作"], "note_count": 1},
+        {"path": ["工作", "周报"], "note_count": 2},
+        {"path": None, "note_count": 2},
+    ]
+    assert "私密目录" not in response.content.decode()
+
+
+@pytest.mark.django_db
+def test_shared_author_folders_returns_empty_for_owner_without_public_notes(
+    auth_client: APIClient,
+    auth_user: User,  # noqa: ARG001 - 依赖夹具创建并认证当前用户
+) -> None:
+    alice = create_owner("alice")
+    create_note(alice, title="私有")
+
+    response = auth_client.get(reverse("shared-note-author-folders", kwargs={"username": "alice"}))
+
+    assert response.status_code == 200
+    assert response.json()["results"] == []
+
+
+@pytest.mark.django_db
+def test_shared_author_folders_returns_404_for_unknown_username(
+    auth_client: APIClient,
+    auth_user: User,  # noqa: ARG001 - 依赖夹具创建并认证当前用户
+) -> None:
+    response = auth_client.get(reverse("shared-note-author-folders", kwargs={"username": "nobody"}))
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "用户不存在。"
+
+
+@pytest.mark.django_db
+def test_shared_author_notes_requires_authentication() -> None:
+    response = APIClient().get(
+        reverse("shared-note-author-notes", kwargs={"username": "alice"}),
+        {"folder": folder_param([])},
+    )
+
+    assert response.status_code == 401
+
+
+@pytest.mark.django_db
+def test_shared_author_notes_returns_requested_folder_and_ungrouped(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    alice = create_owner("alice")
+    public_folder = create_folder(alice, name="工作", is_public=True)
+    child = create_folder(alice, name="周报", parent=public_folder)
+    root_note = create_note(alice, title="根目录公开", is_public=True)
+    work_note = create_note(
+        alice,
+        title="工作公开",
+        content_text="检索正文",
+        folder=public_folder,
+    )
+    child_note = create_note(alice, title="周报一", folder=child)
+    private_folder = create_folder(alice, name="私密目录")
+    private_public = create_note(
+        alice,
+        title="私有目录公开",
+        folder=private_folder,
+        is_public=True,
+    )
+    create_note(alice, title="完全私有", folder=private_folder)
+    own_public = create_note(auth_user, title="我的公开", is_public=True)
+
+    url = reverse("shared-note-author-notes", kwargs={"username": "alice"})
+    in_folder = auth_client.get(url, {"folder": folder_param(["工作"])})
+    ungrouped = auth_client.get(url, {"folder": folder_param(None)})
+    child_response = auth_client.get(url, {"folder": folder_param(["工作", "周报"])})
+    own_url = reverse("shared-note-author-notes", kwargs={"username": auth_user.username})
+    own = auth_client.get(own_url, {"folder": folder_param(None)})
+
+    assert ids_of(in_folder) == [work_note.pk]
+    assert set(in_folder.data["results"][0]) == SHARED_AUTHOR_NOTE_FIELDS
+    assert in_folder.data["results"][0]["folder_path"] == ["工作"]
+    assert in_folder.data["results"][0]["author"] == {"id": alice.pk, "username": "alice"}
+    assert ids_of(ungrouped) == sorted([root_note.pk, private_public.pk])
+    ungrouped_by_id = {row["id"]: row for row in ungrouped.data["results"]}
+    assert ungrouped_by_id[private_public.pk]["folder_path"] is None
+    assert ungrouped_by_id[root_note.pk]["folder_path"] == []
+    assert ids_of(child_response) == [child_note.pk]
+    assert ids_of(own) == [own_public.pk]
+    assert "私密目录" not in in_folder.content.decode()
+
+
+@pytest.mark.django_db
+def test_shared_author_notes_rejects_invalid_folder_param(
+    auth_client: APIClient,
+    auth_user: User,  # noqa: ARG001 - 依赖夹具创建并认证当前用户
+) -> None:
+    create_owner("alice")
+    url = reverse("shared-note-author-notes", kwargs={"username": "alice"})
+
+    missing = auth_client.get(url)
+    broken = auth_client.get(url, {"folder": "not-json"})
+    scalar = auth_client.get(url, {"folder": "1"})
+    non_string_items = auth_client.get(url, {"folder": "[1]"})
+
+    for response in (missing, broken, scalar, non_string_items):
+        assert response.status_code == 400
+        assert response.json()["detail"] == "folder 参数必须是 ungrouped 或 JSON 字符串数组。"
+
+
+@pytest.mark.django_db
+def test_shared_author_notes_returns_404_for_unknown_username(
+    auth_client: APIClient,
+    auth_user: User,  # noqa: ARG001 - 依赖夹具创建并认证当前用户
+) -> None:
+    url = reverse("shared-note-author-notes", kwargs={"username": "nobody"})
+
+    response = auth_client.get(url, {"folder": folder_param([])})
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "用户不存在。"
+
+
+@pytest.mark.django_db
+def test_shared_author_notes_paginates_folder_items(
+    auth_client: APIClient,
+    auth_user: User,  # noqa: ARG001 - 依赖夹具创建并认证当前用户
+) -> None:
+    alice = create_owner("alice")
+    public_folder = create_folder(alice, name="工作", is_public=True)
+    for index in range(21):
+        create_note(alice, title=f"批量 {index}", folder=public_folder, position=index)
+    url = reverse("shared-note-author-notes", kwargs={"username": "alice"})
+
+    first = auth_client.get(url, {"folder": folder_param(["工作"])})
+    second = auth_client.get(url, {"folder": folder_param(["工作"]), "page": "2"})
+
+    assert first.status_code == 200
+    assert first.data["count"] == 21
+    assert len(first.data["results"]) == 20
+    assert first.data["next"] is not None
+    assert len(second.data["results"]) == 1
+    assert second.data["next"] is None

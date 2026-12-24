@@ -190,15 +190,6 @@ describe('应用路由 meta', () => {
         dynamicImport: true,
       },
       {
-        name: 'notes-shared-detail',
-        path: 'notes/shared/:id',
-        title: 'nav.sharedNotes',
-        icon: undefined,
-        showInNav: undefined,
-        requiresAuth: true,
-        dynamicImport: true,
-      },
-      {
         name: 'notes-graph',
         path: 'notes/graph',
         title: 'nav.notesGraph',
@@ -226,6 +217,22 @@ describe('应用路由 meta', () => {
         dynamicImport: true,
       },
     ])
+    const sharedRoute = layout?.children?.find((route) => route.name === 'notes-shared')
+    expect(
+      sharedRoute?.children?.map((child) => ({
+        name: child.name,
+        path: child.path,
+        requiresAuth: child.meta?.requiresAuth,
+        dynamicImport: typeof child.component === 'function',
+      })),
+    ).toEqual([
+      {
+        name: 'notes-shared-detail',
+        path: ':id',
+        requiresAuth: true,
+        dynamicImport: true,
+      },
+    ])
   })
 
   it('真实路由只生成页面导航，不包含已移除的便签地址', () => {
@@ -240,6 +247,9 @@ describe('应用路由 meta', () => {
 
   it('执行业务页面的懒加载并解析出组件', async () => {
     const layout = router.options.routes.find((route) => route.path === '/')
+    const sharedDetail = layout?.children
+      ?.find((child) => child.name === 'notes-shared')
+      ?.children?.find((child) => child.name === 'notes-shared-detail')
     const lazyRoutes = [
       'todos',
       'notes',
@@ -247,13 +257,14 @@ describe('应用路由 meta', () => {
       'plugin-settings',
       'notes-graph',
       'notes-shared',
-      'notes-shared-detail',
       'notes-styles',
-    ].map((name) => {
-      const route = layout?.children?.find((child) => child.name === name)
-      expect(route?.component).toBeTypeOf('function')
-      return route?.component as () => Promise<{ default: object }>
-    })
+    ]
+      .map((name) => layout?.children?.find((child) => child.name === name))
+      .concat(sharedDetail)
+      .map((route) => {
+        expect(route?.component).toBeTypeOf('function')
+        return route?.component as () => Promise<{ default: object }>
+      })
 
     const modules = await Promise.all(lazyRoutes.map((load) => load()))
 

@@ -43,6 +43,7 @@ const emit = defineEmits<{
   'note-moved': [note: Note]
   'note-renamed': [note: Note]
   'open-shared': []
+  'open-styles': []
   'select-note': [id: number]
   'style-folder': [folder: Folder]
   'style-note': [note: Note]
@@ -52,6 +53,14 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const store = useNotesStore()
 const stylesStore = useStylesStore()
+/** 侧栏样式入口的可访问名称与 tooltip：存在全局绑定时附上份数。 */
+const stylesEntryLabel = computed(() =>
+  stylesStore.hasGlobalBinding
+    ? t('notes.styles.entry.openGlobalBound', {
+        count: stylesStore.globalBindingCount,
+      })
+    : t('notes.styles.entry.open'),
+)
 const snackbar = useSnackbar()
 const { execute } = useSafeExecute()
 const collapsedFolderIds = ref<Set<number>>(new Set())
@@ -490,16 +499,22 @@ defineExpose({ createFolder, focusSearch })
           {{ t('notes.browser.sharedTab') }}
         </button>
       </div>
-      <v-icon
-        v-if="stylesStore.hasGlobalBinding"
-        aria-hidden="true"
-        class="notes-browser-global-icon"
-        color="primary"
-        data-test="browser-global-style"
-        icon="mdi-palette"
-        size="18"
-        :title="t('notes.styles.tree.globalBoundTitle')"
-      />
+      <v-tooltip location="top" open-on-focus :text="stylesEntryLabel">
+        <template #activator="{ props: tooltipProps }">
+          <v-btn
+            v-bind="tooltipProps"
+            :aria-label="stylesEntryLabel"
+            class="notes-browser-styles-entry"
+            :color="stylesStore.hasGlobalBinding ? 'primary' : 'on-surface-variant'"
+            :data-global-bound="stylesStore.hasGlobalBinding ? 'true' : 'false'"
+            data-test="browser-styles-entry"
+            :icon="stylesStore.hasGlobalBinding ? 'mdi-palette' : 'mdi-palette-outline'"
+            size="small"
+            variant="text"
+            @click="emit('open-styles')"
+          />
+        </template>
+      </v-tooltip>
       <span class="notes-browser-count">{{
         t('notes.browser.count', { count: store.ordered.length })
       }}</span>
@@ -750,7 +765,7 @@ defineExpose({ createFolder, focusSearch })
   outline-offset: 2px;
 }
 
-.notes-browser-global-icon {
+.notes-browser-styles-entry {
   flex-shrink: 0;
 }
 

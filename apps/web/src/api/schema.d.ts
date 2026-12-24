@@ -593,6 +593,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notes/shared/authors/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出共享目录作者层
+         * @description 共享目录用户层只读接口。
+         *
+         *     返回存在公开笔记的作者摘要（``id`` / ``username`` / ``note_count``），
+         *     含当前用户自己的公开笔记，供前端渲染「我的」标记；不分页，按用户名升序。
+         */
+        get: operations["notes_shared_authors_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/shared/authors/{username}/folders/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出某作者的共享文件夹节点
+         * @description 共享目录文件夹层只读接口。
+         *
+         *     按作者公开笔记的公开文件夹路径汇总文件夹节点（``path`` / ``note_count``），
+         *     分页返回；根目录笔记与所属文件夹链没有公开文件夹的笔记统一归入未分组桶
+         *     （``path`` 为 ``null``），固定排在文件夹节点之后，不泄露私有文件夹名。
+         */
+        get: operations["notes_shared_authors_folders_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notes/shared/authors/{username}/notes/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出某作者某节点下的共享笔记
+         * @description 共享目录笔记层只读接口。
+         *
+         *     按 ``folder`` 查询参数返回某作者在对应节点下的公开笔记轻量条目，分页返回。
+         *     ``folder`` 取 ``ungrouped`` 表示未分组桶，或取 JSON 字符串数组表示公开
+         *     文件夹路径；``folder_path`` 语义与共享路径索引一致，不泄露私有文件夹名。
+         */
+        get: operations["notes_shared_authors_notes_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notes/shared/folders/": {
         parameters: {
             query?: never;
@@ -1336,6 +1407,36 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["Note"][];
         };
+        PaginatedSharedAuthorNoteList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["SharedAuthorNote"][];
+        };
+        PaginatedSharedFolderNodeList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=4
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?page=2
+             */
+            previous?: string | null;
+            results: components["schemas"]["SharedFolderNode"][];
+        };
         PaginatedSharedNoteListList: {
             /** @example 123 */
             count: number;
@@ -1714,6 +1815,38 @@ export interface components {
         SharedAuthor: {
             readonly id: number;
             readonly username: string;
+        };
+        /** @description 共享目录某节点下的笔记行：轻量字段加公开文件夹路径。 */
+        SharedAuthorNote: {
+            readonly id: number;
+            /** 标题 */
+            readonly title: string;
+            /** 纯文本 */
+            readonly content_text: string;
+            readonly author: components["schemas"]["SharedAuthor"];
+            /**
+             * 更新时间
+             * Format: date-time
+             */
+            readonly updated_at: string;
+            /** @description 读取视图预计算并注入的公开文件夹路径映射。 */
+            readonly folder_path: string[] | null;
+        };
+        /** @description 共享目录作者层节点：只暴露用户主键、用户名与可见公开笔记数量。 */
+        SharedAuthorSummary: {
+            readonly id: number;
+            readonly username: string;
+            readonly note_count: number;
+        };
+        /**
+         * @description 共享目录文件夹节点：公开路径与笔记数量。
+         *
+         *     ``path`` 为从根到该文件夹的公开名称数组；``null`` 表示未分组桶，
+         *     收纳根目录笔记与所属文件夹链没有公开文件夹的笔记。
+         */
+        SharedFolderNode: {
+            readonly path: string[] | null;
+            readonly note_count: number;
         };
         /** @description 复制共享笔记的请求体：可选目标文件夹，必须属于当前用户。 */
         SharedNoteCopy: {
@@ -2807,6 +2940,99 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Note"];
                 };
+            };
+        };
+    };
+    notes_shared_authors_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 返回存在公开笔记的作者摘要数组（含当前用户自己）。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedAuthorSummary"][];
+                };
+            };
+        };
+    };
+    notes_shared_authors_folders_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 作者用户名。 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页返回该作者可见的公开文件夹节点数组。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSharedFolderNodeList"];
+                };
+            };
+            /** @description 作者不存在。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    notes_shared_authors_notes_retrieve: {
+        parameters: {
+            query: {
+                /**
+                 * @description 目标文件夹节点：``ungrouped`` 表示未分组桶，其余为 JSON 字符串数组形式的
+                 *     公开文件夹路径（如 ``["工作","周报"]``）。
+                 */
+                folder: string;
+            };
+            header?: never;
+            path: {
+                /** @description 作者用户名。 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 分页返回该作者对应节点下的公开笔记数组。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSharedAuthorNoteList"];
+                };
+            };
+            /** @description folder 参数非法。 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 作者不存在。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

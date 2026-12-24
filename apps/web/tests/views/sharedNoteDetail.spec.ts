@@ -156,7 +156,7 @@ describe('SharedNoteDetailView', () => {
     const loading = deferred<SharedNoteDetail>()
     mocks.getShared.mockReturnValueOnce(loading.promise)
     const { wrapper } = await mountView()
-    expect(wrapper.find('.v-progress-circular').exists()).toBe(true)
+    expect(wrapper.find('.shared-note-skeleton-row').exists()).toBe(true)
 
     loading.resolve(sharedDetail)
     await flushPromises()
@@ -165,17 +165,14 @@ describe('SharedNoteDetailView', () => {
     expect(wrapper.get('[data-test="shared-detail-readonly"]').text()).toContain('只读')
     expect(wrapper.get('[data-test="shared-detail-author"]').text()).toContain('bob')
     expect(wrapper.find('[data-test="shared-detail-open-mine"]').exists()).toBe(false)
-    expect(wrapper.get('.shared-note-panel').classes()).toContain('rounded-lg')
+    expect(wrapper.find('[data-test="shared-detail-back"]').exists()).toBe(false)
+    expect(wrapper.find('.shared-note-actions').exists()).toBe(false)
+    const header = wrapper.get('.shared-note-header').element
+    expect(header.firstElementChild).toBe(wrapper.get('[data-test="shared-detail-title"]').element)
     const preview = wrapper.findComponent(NotePreviewStub)
     expect(preview.props('pluginKeys')).toEqual(['html_style', 'math_katex'])
     expect(preview.props('resolvedStyleCssList')).toEqual(['.shared{color:green}'])
     expect((preview.props('noteIndex') as Map<string, readonly number[]>).size).toBe(0)
-
-    await wrapper.get('[data-test="shared-detail-back"]').trigger('click')
-    expect(navigation.push).toHaveBeenCalledWith({ name: 'notes-shared' })
-
-    await wrapper.get('[data-test="shared-detail-back-mine"]').trigger('click')
-    expect(navigation.push).toHaveBeenCalledWith('/notes')
 
     const copyRequest = deferred<Note>()
     mocks.copyShared.mockReturnValueOnce(copyRequest.promise)
@@ -198,23 +195,22 @@ describe('SharedNoteDetailView', () => {
     wrapper.unmount()
   })
 
-  it('本人笔记显示打开入口、使用自己的标题索引并支持移动端圆角', async () => {
-    display.smAndDown = true
+  it('本人笔记显示打开入口、使用自己的标题索引，移动端提供返回目录与底部操作栏', async () => {
     const ownDetail: SharedNoteDetail = {
       ...sharedDetail,
       author: { id: 1, username: 'alice' },
     }
     mocks.getShared.mockResolvedValueOnce(ownDetail)
-    const { wrapper } = await mountView(1)
+    const desktop = await mountView(1)
     await flushPromises()
-    expect(wrapper.get('.shared-note-panel').classes()).toContain('rounded-0')
-    expect(wrapper.find('[data-test="shared-detail-open-mine"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="shared-detail-copy"]').exists()).toBe(false)
+    expect(desktop.wrapper.find('[data-test="shared-detail-open-mine"]').exists()).toBe(true)
+    expect(desktop.wrapper.find('[data-test="shared-detail-copy"]').exists()).toBe(false)
+    expect(desktop.wrapper.find('.shared-note-actions').exists()).toBe(false)
+    expect(desktop.wrapper.find('[data-test="shared-detail-back"]').exists()).toBe(false)
 
-    await wrapper.get('[data-test="shared-detail-open-mine"]').trigger('click')
+    await desktop.wrapper.get('[data-test="shared-detail-open-mine"]').trigger('click')
     expect(navigation.push).toHaveBeenCalledWith({ path: '/notes', query: { note: '11' } })
-
-    const preview = wrapper.findComponent(NotePreviewStub)
+    const preview = desktop.wrapper.findComponent(NotePreviewStub)
     preview.vm.$emit('open-note', 5)
     await flushPromises()
     expect(navigation.push).toHaveBeenCalledWith({ path: '/notes', query: { note: '5' } })
@@ -224,6 +220,52 @@ describe('SharedNoteDetailView', () => {
       path: '/notes',
       query: { note: '5', anchor: '小节' },
     })
+    desktop.wrapper.unmount()
+
+    display.smAndDown = true
+    mocks.getShared.mockResolvedValueOnce(ownDetail)
+    const mobile = await mountView(1)
+    await flushPromises()
+    expect(mobile.wrapper.find('[data-test="shared-detail-back"]').exists()).toBe(true)
+    expect(mobile.wrapper.find('[data-test="shared-detail-copy"]').exists()).toBe(false)
+    expect(
+      mobile.wrapper
+        .get('.shared-note-header')
+        .element.firstElementChild?.getAttribute('data-test'),
+    ).toBe('shared-detail-back')
+    const footerOpen = mobile.wrapper
+      .findAll('[data-test="shared-detail-open-mine"]')
+      .find((item) => item.classes().includes('v-btn--block'))
+    if (footerOpen === undefined) {
+      throw new Error('找不到底部打开按钮')
+    }
+    await footerOpen.trigger('click')
+    expect(navigation.push).toHaveBeenCalledWith({ path: '/notes', query: { note: '11' } })
+    await mobile.wrapper.get('[data-test="shared-detail-back"]').trigger('click')
+    expect(navigation.push).toHaveBeenLastCalledWith({ name: 'notes-shared' })
+    mobile.wrapper.unmount()
+  })
+
+  it('移动端他人笔记在底部操作栏提供复制与返回目录', async () => {
+    display.smAndDown = true
+    mocks.getShared.mockResolvedValueOnce(sharedDetail)
+    const { wrapper } = await mountView(1)
+    await flushPromises()
+    expect(wrapper.find('[data-test="shared-detail-open-mine"]').exists()).toBe(false)
+    const footerCopy = wrapper
+      .findAll('[data-test="shared-detail-copy"]')
+      .find((item) => item.classes().includes('v-btn--block'))
+    if (footerCopy === undefined) {
+      throw new Error('找不到底部复制按钮')
+    }
+    mocks.copyShared.mockResolvedValueOnce({
+      ...at(copyMarkdownNoteFixtures(), 0),
+      id: 99,
+      title: '共享详情 副本',
+    })
+    await footerCopy.trigger('click')
+    await flushPromises()
+    expect(mocks.copyShared).toHaveBeenCalledWith(11)
     wrapper.unmount()
   })
 
@@ -232,9 +274,19 @@ describe('SharedNoteDetailView', () => {
     const { wrapper } = await mountView()
     await flushPromises()
     expect(wrapper.get('[data-test="shared-detail-unavailable"]').text()).toContain('已不再公开')
+    expect(wrapper.get('[data-test="shared-detail-clear"]').text()).toBe('清除选中')
 
     await wrapper.get('[data-test="shared-detail-unavailable"] .v-btn').trigger('click')
     expect(navigation.push).toHaveBeenCalledWith({ name: 'notes-shared' })
+    wrapper.unmount()
+  })
+
+  it('移动端不再公开时空态动作显示返回目录', async () => {
+    display.smAndDown = true
+    mocks.getShared.mockRejectedValueOnce(apiError('not_found', '不再公开', 404))
+    const { wrapper } = await mountView()
+    await flushPromises()
+    expect(wrapper.get('[data-test="shared-detail-clear"]').text()).toBe('返回目录')
     wrapper.unmount()
   })
 

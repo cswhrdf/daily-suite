@@ -7,12 +7,19 @@
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any, cast
 
+from django.contrib.auth.models import User
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q
 from django_filters.rest_framework import DjangoFilterBackend
-from drf_spectacular.utils import OpenApiResponse, extend_schema, extend_schema_view
+from drf_spectacular.utils import (
+    OpenApiParameter,
+    OpenApiResponse,
+    extend_schema,
+    extend_schema_view,
+)
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter
@@ -43,6 +50,9 @@ from notes.serializers import (
     PluginConfigBulkUpdateSerializer,
     PluginConfigQuerySerializer,
     PluginConfigSerializer,
+    SharedAuthorNoteSerializer,
+    SharedAuthorSummarySerializer,
+    SharedFolderNodeSerializer,
     SharedNoteCopySerializer,
     SharedNoteDetailSerializer,
     SharedNoteFolderIndexSerializer,
@@ -63,7 +73,6 @@ from notes.services.visibility import (
 from plugins.models.plugin import SCOPE_TYPE_NOTE, SCOPE_TYPE_USER, PluginConfig
 
 if TYPE_CHECKING:
-    from django.contrib.auth.models import User
     from django.db.models import QuerySet
     from rest_framework.request import Request
     from rest_framework.serializers import BaseSerializer
@@ -525,6 +534,84 @@ SHARED_FOLDERS_DESCRIPTION = (
     "所属文件夹链没有任何公开文件夹（或异常环、文件夹缺失）时为 ``null``，\n"
     "不向其他用户泄露私有文件夹名。"
 )
+SHARED_AUTHORS_DESCRIPTION = (
+    "共享目录用户层只读接口。\n"
+    "\n"
+    "返回存在公开笔记的作者摘要（``id`` / ``username`` / ``note_count``），\n"
+    "含当前用户自己的公开笔记，供前端渲染「我的」标记；不分页，按用户名升序。"
+)
+SHARED_AUTHOR_FOLDERS_DESCRIPTION = (
+    "共享目录文件夹层只读接口。\n"
+    "\n"
+    "按作者公开笔记的公开文件夹路径汇总文件夹节点（``path`` / ``note_count``），\n"
+    "分页返回；根目录笔记与所属文件夹链没有公开文件夹的笔记统一归入未分组桶\n"
+    "（``path`` 为 ``null``），固定排在文件夹节点之后，不泄露私有文件夹名。"
+)
+SHARED_AUTHOR_NOTES_DESCRIPTION = (
+    "共享目录笔记层只读接口。\n"
+    "\n"
+    "按 ``folder`` 查询参数返回某作者在对应节点下的公开笔记轻量条目，分页返回。\n"
+    "``folder`` 取 ``ungrouped`` 表示未分组桶，或取 JSON 字符串数组表示公开\n"
+    "文件夹路径；``folder_path`` 语义与共享路径索引一致，不泄露私有文件夹名。"
+)
+SHARED_FOLDER_PARAM_DESCRIPTION = (
+    "目标文件夹节点：``ungrouped`` 表示未分组桶，其余为 JSON 字符串数组形式的\n"
+    '公开文件夹路径（如 ``["工作","周报"]``）。'
+)
+# 共享目录动作的三条错误文案：作者不存在与 folder 参数非法。
+SHARED_AUTHOR_NOT_FOUND = "用户不存在。"
+SHARED_FOLDER_PARAM_ERROR = "folder 参数必须是 ungrouped 或 JSON 字符串数组。"
+SHARED_UNGROUPED_PARAM = "ungrouped"
+
+
+def _author_public_notes(username: str) -> QuerySet[Note] | None:
+    """返回某作者对当前用户可见的公开笔记；用户名不存在时返回 ``None``。"""
+    if not User.objects.filter(username=username).exists():
+        return None
+    return public_note_queryset().filter(owner__username=username).order_by("position", "pk")
+
+
+def _shared_folder_nodes(paths: dict[int, list[str] | None]) -> list[dict[str, object]]:
+    """把笔记公开路径映射汇总成文件夹节点列表，未分组桶固定排在最后。"""
+    counts: dict[tuple[str, ...], int] = {}
+    ungrouped = 0
+    for path in paths.values():
+        if path:
+            key = tuple(path)
+            counts[key] = counts.get(key, 0) + 1
+        else:
+            ungrouped += 1
+    nodes: list[dict[str, object]] = [
+        {"path": list(key), "note_count": count} for key, count in sorted(counts.items())
+    ]
+    if ungrouped:
+        nodes.append({"path": None, "note_count": ungrouped})
+    return nodes
+
+
+def _parse_shared_folder_param(raw: str | None) -> tuple[bool, list[str] | None]:
+    """解析 ``folder`` 查询参数，返回「是否有效」与目标路径。
+
+    目标路径为 ``None`` 表示未分组桶；缺省或格式非法时有效标记为 ``False``。
+    """
+    if raw is None:
+        return False, None
+    if raw == SHARED_UNGROUPED_PARAM:
+        return True, None
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return False, None
+    if not isinstance(parsed, list) or not all(isinstance(item, str) for item in parsed):
+        return False, None
+    return True, cast("list[str]", parsed)
+
+
+def _note_in_shared_folder(path: list[str] | None, target: list[str] | None) -> bool:
+    """判定笔记公开路径是否属于目标节点：``None`` 目标表示未分组桶。"""
+    if target is None:
+        return not path
+    return path == target
 
 
 @extend_schema_view(
@@ -612,6 +699,112 @@ class SharedNoteViewSet(viewsets.ReadOnlyModelViewSet[Note]):
             context={"folder_paths": folder_paths},
         )
         return Response(serializer.data)
+
+    @extend_schema(
+        summary="列出共享目录作者层",
+        description=SHARED_AUTHORS_DESCRIPTION,
+        responses=OpenApiResponse(
+            response=SharedAuthorSummarySerializer(many=True),
+            description="返回存在公开笔记的作者摘要数组（含当前用户自己）。",
+        ),
+    )
+    @action(detail=False, methods=["get"], url_path="authors", pagination_class=None)
+    def authors(self, request: Request) -> Response:  # noqa: ARG002 - 保持 DRF 动作签名
+        """返回共享目录用户层：每个有公开笔记的作者及其可见笔记数量。"""
+        rows = (
+            public_note_queryset()
+            .values("owner_id", "owner__username")
+            .annotate(note_count=Count("pk"))
+            .order_by("owner__username")
+        )
+        data = [
+            {
+                "id": row["owner_id"],
+                "username": row["owner__username"],
+                "note_count": row["note_count"],
+            }
+            for row in rows
+        ]
+        return Response(SharedAuthorSummarySerializer(data, many=True).data)
+
+    @extend_schema(
+        summary="列出某作者的共享文件夹节点",
+        description=SHARED_AUTHOR_FOLDERS_DESCRIPTION,
+        parameters=[
+            OpenApiParameter(
+                "username",
+                str,
+                OpenApiParameter.PATH,
+                description="作者用户名。",
+            )
+        ],
+        responses={
+            200: OpenApiResponse(
+                response=SharedFolderNodeSerializer(many=True),
+                description="分页返回该作者可见的公开文件夹节点数组。",
+            ),
+            404: OpenApiResponse(description="作者不存在。"),
+        },
+    )
+    @action(detail=False, methods=["get"], url_path=r"authors/(?P<username>[^/]+)/folders")
+    def author_folders(self, request: Request, username: str = "") -> Response:  # noqa: ARG002
+        """返回某作者可见公开笔记派生出的文件夹节点（含未分组桶）。"""
+        notes = _author_public_notes(username)
+        if notes is None:
+            return Response({"detail": SHARED_AUTHOR_NOT_FOUND}, status=404)
+        nodes = _shared_folder_nodes(public_folder_paths(notes))
+        page = cast("list[Any]", self.paginate_queryset(nodes))
+        return self.get_paginated_response(SharedFolderNodeSerializer(page, many=True).data)
+
+    @extend_schema(
+        summary="列出某作者某节点下的共享笔记",
+        description=SHARED_AUTHOR_NOTES_DESCRIPTION,
+        parameters=[
+            OpenApiParameter(
+                "username",
+                str,
+                OpenApiParameter.PATH,
+                description="作者用户名。",
+            ),
+            OpenApiParameter(
+                "folder",
+                str,
+                OpenApiParameter.QUERY,
+                description=SHARED_FOLDER_PARAM_DESCRIPTION,
+                required=True,
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                response=SharedAuthorNoteSerializer(many=True),
+                description="分页返回该作者对应节点下的公开笔记数组。",
+            ),
+            400: OpenApiResponse(description="folder 参数非法。"),
+            404: OpenApiResponse(description="作者不存在。"),
+        },
+    )
+    @action(detail=False, methods=["get"], url_path=r"authors/(?P<username>[^/]+)/notes")
+    def author_notes(self, request: Request, username: str = "") -> Response:
+        """返回某作者对应文件夹节点下的公开笔记分页列表。"""
+        notes = _author_public_notes(username)
+        if notes is None:
+            return Response({"detail": SHARED_AUTHOR_NOT_FOUND}, status=404)
+        valid, target = _parse_shared_folder_param(request.query_params.get("folder"))
+        if not valid:
+            return Response({"detail": SHARED_FOLDER_PARAM_ERROR}, status=400)
+        author_notes = list(notes)
+        paths = public_folder_paths(author_notes)
+        matched_ids = [
+            note.pk for note in author_notes if _note_in_shared_folder(paths[note.pk], target)
+        ]
+        queryset = Note.objects.filter(pk__in=matched_ids).order_by("position", "pk")
+        page = cast("QuerySet[Note]", self.paginate_queryset(queryset))
+        serializer = SharedAuthorNoteSerializer(
+            page,
+            many=True,
+            context={"folder_paths": paths},
+        )
+        return self.get_paginated_response(serializer.data)
 
     @extend_schema(
         summary="复制共享笔记为我的笔记",

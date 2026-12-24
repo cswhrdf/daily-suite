@@ -1083,6 +1083,98 @@ paths:
               schema:
                 $ref: '#/components/schemas/Note'
           description: 返回新建的自己的笔记。
+  /api/notes/shared/authors/:
+    get:
+      operationId: notes_shared_authors_retrieve
+      description: |-
+        共享目录用户层只读接口。
+
+        返回存在公开笔记的作者摘要（``id`` / ``username`` / ``note_count``），
+        含当前用户自己的公开笔记，供前端渲染「我的」标记；不分页，按用户名升序。
+      summary: 列出共享目录作者层
+      tags:
+      - notes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SharedAuthorSummary'
+          description: 返回存在公开笔记的作者摘要数组（含当前用户自己）。
+  /api/notes/shared/authors/{username}/folders/:
+    get:
+      operationId: notes_shared_authors_folders_retrieve
+      description: |-
+        共享目录文件夹层只读接口。
+
+        按作者公开笔记的公开文件夹路径汇总文件夹节点（``path`` / ``note_count``），
+        分页返回；根目录笔记与所属文件夹链没有公开文件夹的笔记统一归入未分组桶
+        （``path`` 为 ``null``），固定排在文件夹节点之后，不泄露私有文件夹名。
+      summary: 列出某作者的共享文件夹节点
+      parameters:
+      - in: path
+        name: username
+        schema:
+          type: string
+        description: 作者用户名。
+        required: true
+      tags:
+      - notes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSharedFolderNodeList'
+          description: 分页返回该作者可见的公开文件夹节点数组。
+        '404':
+          description: 作者不存在。
+  /api/notes/shared/authors/{username}/notes/:
+    get:
+      operationId: notes_shared_authors_notes_retrieve
+      description: |-
+        共享目录笔记层只读接口。
+
+        按 ``folder`` 查询参数返回某作者在对应节点下的公开笔记轻量条目，分页返回。
+        ``folder`` 取 ``ungrouped`` 表示未分组桶，或取 JSON 字符串数组表示公开
+        文件夹路径；``folder_path`` 语义与共享路径索引一致，不泄露私有文件夹名。
+      summary: 列出某作者某节点下的共享笔记
+      parameters:
+      - in: query
+        name: folder
+        schema:
+          type: string
+        description: |-
+          目标文件夹节点：``ungrouped`` 表示未分组桶，其余为 JSON 字符串数组形式的
+          公开文件夹路径（如 ``["工作","周报"]``）。
+        required: true
+      - in: path
+        name: username
+        schema:
+          type: string
+        description: 作者用户名。
+        required: true
+      tags:
+      - notes
+      security:
+      - jwtAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSharedAuthorNoteList'
+          description: 分页返回该作者对应节点下的公开笔记数组。
+        '400':
+          description: folder 参数非法。
+        '404':
+          description: 作者不存在。
   /api/notes/shared/folders/:
     get:
       operationId: notes_shared_folders_retrieve
@@ -2574,6 +2666,52 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Note'
+    PaginatedSharedAuthorNoteList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SharedAuthorNote'
+    PaginatedSharedFolderNodeList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SharedFolderNode'
     PaginatedSharedNoteListList:
       type: object
       required:
@@ -3179,6 +3317,81 @@ components:
       required:
       - id
       - username
+    SharedAuthorNote:
+      type: object
+      description: 共享目录某节点下的笔记行：轻量字段加公开文件夹路径。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+          title: 标题
+        content_text:
+          type: string
+          readOnly: true
+          title: 纯文本
+        author:
+          allOf:
+          - $ref: '#/components/schemas/SharedAuthor'
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+          title: 更新时间
+        folder_path:
+          type: array
+          items:
+            type: string
+          nullable: true
+          description: 读取视图预计算并注入的公开文件夹路径映射。
+          readOnly: true
+      required:
+      - author
+      - content_text
+      - folder_path
+      - id
+      - title
+      - updated_at
+    SharedAuthorSummary:
+      type: object
+      description: 共享目录作者层节点：只暴露用户主键、用户名与可见公开笔记数量。
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        username:
+          type: string
+          readOnly: true
+        note_count:
+          type: integer
+          readOnly: true
+      required:
+      - id
+      - note_count
+      - username
+    SharedFolderNode:
+      type: object
+      description: |-
+        共享目录文件夹节点：公开路径与笔记数量。
+
+        ``path`` 为从根到该文件夹的公开名称数组；``null`` 表示未分组桶，
+        收纳根目录笔记与所属文件夹链没有公开文件夹的笔记。
+      properties:
+        path:
+          type: array
+          items:
+            type: string
+          readOnly: true
+          nullable: true
+        note_count:
+          type: integer
+          readOnly: true
+      required:
+      - note_count
+      - path
     SharedNoteCopy:
       type: object
       description: 复制共享笔记的请求体：可选目标文件夹，必须属于当前用户。

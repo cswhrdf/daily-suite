@@ -13,6 +13,9 @@ type SharedNoteListSchema = components['schemas']['SharedNoteList']
 type SharedNoteDetailSchema = components['schemas']['SharedNoteDetail']
 type SharedNoteIndexSchema = components['schemas']['SharedNoteIndex']
 type SharedNoteFolderIndexSchema = components['schemas']['SharedNoteFolderIndex']
+type SharedAuthorSummarySchema = components['schemas']['SharedAuthorSummary']
+type SharedFolderNodeSchema = components['schemas']['SharedFolderNode']
+type SharedAuthorNoteSchema = components['schemas']['SharedAuthorNote']
 
 /** 读接口始终返回所属文件夹与正文源；生成类型因序列化器允许缺省而标为可选，故在此收窄。 */
 type NoteReadFields = 'folder_id' | 'content_md'
@@ -24,6 +27,26 @@ export type SharedNoteDetail = SharedNoteDetailSchema
 export type SharedNoteIndexEntry = SharedNoteIndexSchema
 
 export type SharedNoteFolderIndexEntry = SharedNoteFolderIndexSchema
+
+export type SharedAuthorSummary = SharedAuthorSummarySchema
+
+export type SharedFolderNode = SharedFolderNodeSchema
+
+export type SharedAuthorNote = SharedAuthorNoteSchema
+
+export type SharedFolderNodePage = Omit<
+  components['schemas']['PaginatedSharedFolderNodeList'],
+  'results'
+> & {
+  results: SharedFolderNode[]
+}
+
+export type SharedAuthorNotePage = Omit<
+  components['schemas']['PaginatedSharedAuthorNoteList'],
+  'results'
+> & {
+  results: SharedAuthorNote[]
+}
 
 export type SharedNoteCopyInput = components['schemas']['SharedNoteCopy']
 
@@ -261,6 +284,65 @@ export async function getSharedIndex(): Promise<SharedNoteIndexEntry[]> {
 export async function getSharedFolders(): Promise<SharedNoteFolderIndexEntry[]> {
   try {
     const { data } = await http.get<SharedNoteFolderIndexEntry[]>('/notes/shared/folders/')
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 读取共享目录用户层（含自己公开的笔记）。 */
+export async function listSharedAuthors(): Promise<SharedAuthorSummary[]> {
+  try {
+    const { data } = await http.get<SharedAuthorSummary[]>('/notes/shared/authors/')
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+function sharedAuthorPath(username: string, suffix: 'folders' | 'notes'): string {
+  return `/notes/shared/authors/${encodeURIComponent(username)}/${suffix}/`
+}
+
+/** 读取某作者的共享文件夹节点首页。 */
+export async function listSharedAuthorFolders(username: string): Promise<SharedFolderNodePage> {
+  try {
+    const { data } = await http.get<SharedFolderNodePage>(sharedAuthorPath(username, 'folders'))
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 跟随服务端返回的 next 游标读取下一页共享文件夹节点。 */
+export async function listSharedAuthorFoldersNext(url: string): Promise<SharedFolderNodePage> {
+  try {
+    const { data } = await http.get<SharedFolderNodePage>(url)
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 读取某作者某文件夹节点下的共享笔记首页。 */
+export async function listSharedAuthorNotes(
+  username: string,
+  folderParam: string,
+): Promise<SharedAuthorNotePage> {
+  try {
+    const { data } = await http.get<SharedAuthorNotePage>(sharedAuthorPath(username, 'notes'), {
+      params: { folder: folderParam },
+    })
+    return data
+  } catch (error: unknown) {
+    throw toApiError(error)
+  }
+}
+
+/** 跟随服务端返回的 next 游标读取下一页节点内笔记。 */
+export async function listSharedAuthorNotesNext(url: string): Promise<SharedAuthorNotePage> {
+  try {
+    const { data } = await http.get<SharedAuthorNotePage>(url)
     return data
   } catch (error: unknown) {
     throw toApiError(error)

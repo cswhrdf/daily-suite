@@ -1,111 +1,128 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, toValue, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { useDisplay } from 'vuetify'
 
-import type { ApiError } from '@/api/errors'
+import SharedNotesBrowser from '@/components/notes/SharedNotesBrowser.vue'
+import SharedNotesSearchField from '@/components/notes/SharedNotesSearchField.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
-import AppErrorState from '@/components/shared/AppErrorState.vue'
-import AppInlineError from '@/components/shared/AppInlineError.vue'
-import { useInitialStates } from '@/composables/useInitialStates'
-import { useSnackbar } from '@/composables/useSnackbar'
-import { useAuthStore } from '@/stores/auth'
+import { useShortcut } from '@/composables/useShortcut'
 import { useNotesStore } from '@/stores/notes'
-import { formatDateTime } from '@/utils/format'
+import { useSharedNotesStore } from '@/stores/sharedNotes'
+import { SHORTCUTS } from '@/utils/shortcuts'
+import { parseSharedSearch } from '@/utils/sharedSearch'
 
 const { t } = useI18n()
+const { smAndDown } = useDisplay()
 const route = useRoute()
 const router = useRouter()
-const auth = useAuthStore()
-const store = useNotesStore()
-const snackbar = useSnackbar()
+const notesStore = useNotesStore()
+const treeStore = useSharedNotesStore()
 
-function queryText(name: string): string {
+const browserRef = ref<InstanceType<typeof SharedNotesBrowser> | null>(null)
+const searchRef = ref<InstanceType<typeof SharedNotesSearchField> | null>(null)
+
+function routeQueryText(name: string): string {
   const value = route.query[name]
   return typeof value === 'string' ? value : ''
 }
 
-const search = ref(queryText('search'))
-const author = ref(queryText('author'))
-const filterTitle = ref(queryText('title'))
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
-
-const { error: initialError, loading: initialLoading } = useInitialStates(
-  () => store.sharedRequest,
-  () => store.sharedNotes.length > 0,
-)
-const hasFilters = computed(
-  () => search.value.trim() !== '' || author.value.trim() !== '' || filterTitle.value.trim() !== '',
-)
-const emptyTitle = computed(() =>
-  hasFilters.value ? t('notes.sharing.list.filteredTitle') : t('notes.sharing.list.emptyTitle'),
-)
-const emptyDescription = computed(() =>
-  hasFilters.value
-    ? t('notes.sharing.list.filteredDescription')
-    : t('notes.sharing.list.emptyDescription'),
-)
-const emptyIcon = computed(() => (hasFilters.value ? 'mdi-magnify' : 'mdi-share-variant-outline'))
-const showRefreshing = computed(
-  () => store.sharedRequest.status === 'refreshing' && store.sharedNotes.length > 0,
-)
-const showInlineError = computed(
-  () => store.sharedRequest.error !== null && store.sharedNotes.length > 0,
-)
-
-function currentFilters(): { search: string; author: string; title: string } {
-  return { search: search.value, author: author.value, title: filterTitle.value }
+/** 从旧版路由 query（author/title/search）还原为单搜索框文本。 */
+function queryFromRoute(): string {
+  const parts: string[] = []
+  const author = routeQueryText('author')
+  const title = routeQueryText('title')
+  const search = routeQueryText('search')
+  if (author !== '') {
+    parts.push(`@${author}`)
+  }
+  if (title !== '') {
+    parts.push(title.includes(' ') ? `#"${title}"` : `#${title}`)
+  }
+  if (search !== '') {
+    parts.push(search)
+  }
+  return parts.join(' ')
 }
 
-async function refresh(): Promise<void> {
+const query = ref(queryFromRoute())
+const parsed = computed(() => parseSharedSearch(query.value))
+const hasSelection = computed(() => route.name === 'notes-shared-detail')
+const selectedId = computed<number | null>(() => {
+  const raw = route.params['id']
+  return typeof raw === 'string' ? Number(raw) : null
+})
+const showDetailOnly = computed(() => toValue(smAndDown) && hasSelection.value)
+const showDetailPanel = computed(() => !toValue(smAndDown) || hasSelection.value)
+const refreshing = computed(
+  () =>
+    treeStore.authorsRequest.status === 'refreshing' ||
+    (parsed.value.hasConditions && notesStore.sharedRequest.status === 'refreshing'),
+)
+
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+async function runSearch(): Promise<void> {
+  if (!parsed.value.hasConditions) {
+    return
+  }
   try {
-    await store.fetchSharedNotes(currentFilters())
+    await notesStore.fetchSharedNotes(parsed.value.conditions)
   } catch {
-    // 错误由 sharedRequest 承载，首次失败走整页错误态，刷新失败走内联错误。
+    // 错误由 sharedRequest 承载，列表区展示整页或内联错误与重试入口。
   }
 }
 
-function scheduleRefresh(): void {
+function scheduleSearch(): void {
   clearTimeout(debounceTimer ?? undefined)
   debounceTimer = setTimeout(() => {
     debounceTimer = null
-    void refresh()
+    void runSearch()
   }, 300)
 }
 
-function clearFilters(): void {
-  search.value = ''
-  author.value = ''
-  filterTitle.value = ''
+async function refresh(): Promise<void> {
+  treeStore.clearTreeNodes()
+  browserRef.value?.reloadExpanded()
+  await Promise.all([treeStore.fetchAuthors(), runSearch()])
 }
 
-async function loadMore(): Promise<void> {
-  try {
-    await store.loadMoreShared()
-  } catch (error: unknown) {
-    snackbar.rollback(t('notes.feedback.rollback', { message: (error as ApiError).message }))
-  }
-}
-
-function openEmptyAction(): void {
-  if (hasFilters.value) {
-    clearFilters()
-  } else {
-    void refresh()
-  }
-}
-
-function isMine(authorId: number): boolean {
-  return auth.me !== null && auth.me.id === authorId
+function clearQuery(): void {
+  query.value = ''
 }
 
 function backToMine(): void {
   void router.push('/notes')
 }
 
-watch([search, author, filterTitle], scheduleRefresh)
+function focusSearch(): void {
+  searchRef.value?.focus()
+}
+
+watch(query, scheduleSearch)
+watch(
+  () => route.query,
+  () => {
+    if (route.name === 'notes-shared') {
+      query.value = queryFromRoute()
+    }
+  },
+)
+
+useShortcut(
+  [SHORTCUTS.notesSearch],
+  () => {
+    focusSearch()
+  },
+  { register: 'page' },
+)
+
 onMounted(() => {
-  void refresh()
+  void treeStore.fetchAuthors()
+  if (parsed.value.hasConditions) {
+    void runSearch()
+  }
 })
 onBeforeUnmount(() => {
   clearTimeout(debounceTimer ?? undefined)
@@ -114,196 +131,114 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="shared-notes-view">
-    <header class="shared-notes-header">
-      <div class="shared-notes-heading">
-        <v-icon aria-hidden="true" color="primary" icon="mdi-share-variant-outline" size="24" />
-        <div>
-          <h1 class="shared-notes-title">{{ t('notes.sharing.list.title') }}</h1>
-          <p class="shared-notes-subtitle">{{ t('notes.sharing.list.subtitle') }}</p>
-        </div>
-      </div>
-      <v-spacer />
-      <v-btn
-        color="primary"
-        data-test="shared-back-mine"
-        prepend-icon="mdi-arrow-left"
-        size="small"
-        variant="text"
-        @click="backToMine"
-      >
-        {{ t('notes.sharing.entry.backToMine') }}
-      </v-btn>
-      <span class="shared-notes-count" data-test="shared-notes-count">
-        {{ t('notes.sharing.list.loaded', { count: store.sharedNotes.length }) }}
-      </span>
-      <v-btn
-        :aria-label="t('notes.sharing.list.refresh')"
-        data-test="shared-notes-refresh"
-        icon="mdi-refresh"
-        :loading="store.sharedRequest.status === 'refreshing'"
-        size="small"
-        :title="t('notes.sharing.list.refresh')"
-        variant="text"
-        @click="refresh"
-      />
-    </header>
-
-    <div class="shared-notes-filters">
-      <v-text-field
-        v-model="search"
-        class="shared-notes-filter-search"
-        clearable
-        data-test="shared-filter-search"
-        density="compact"
-        hide-details
-        :label="t('notes.sharing.list.search')"
-        prepend-inner-icon="mdi-magnify"
-        variant="outlined"
-      />
-      <v-text-field
-        v-model="author"
-        clearable
-        data-test="shared-filter-author"
-        density="compact"
-        hide-details
-        :label="t('notes.sharing.list.author')"
-        prepend-inner-icon="mdi-account-outline"
-        variant="outlined"
-      />
-      <v-text-field
-        v-model="filterTitle"
-        clearable
-        data-test="shared-filter-title"
-        density="compact"
-        hide-details
-        :label="t('notes.sharing.list.filterTitle')"
-        prepend-inner-icon="mdi-format-title"
-        variant="outlined"
-      />
-      <v-btn
-        v-if="hasFilters"
-        data-test="shared-filter-clear"
-        prepend-icon="mdi-filter-remove-outline"
-        size="small"
-        variant="text"
-        @click="clearFilters"
-      >
-        {{ t('notes.sharing.list.clearFilters') }}
-      </v-btn>
-    </div>
-
-    <v-progress-linear
-      v-if="showRefreshing"
-      aria-hidden="true"
-      color="primary"
-      height="2"
-      indeterminate
-    />
-    <app-inline-error
-      v-if="showInlineError && store.sharedRequest.error !== null"
-      data-test="shared-inline-error"
-      density="compact"
-      :message="store.sharedRequest.error.message"
-      @retry="refresh"
-    />
-
-    <div v-if="initialLoading" class="shared-notes-state">
-      <v-progress-circular :aria-label="t('state.loading')" color="primary" indeterminate />
-    </div>
-    <app-error-state
-      v-else-if="initialError !== null"
-      class="shared-notes-state"
-      data-test="shared-error-state"
-      :message="initialError.message"
-      @retry="refresh"
-    />
-    <app-empty-state
-      v-else-if="store.sharedNotes.length === 0"
-      class="shared-notes-state"
-      data-test="shared-empty-state"
-      :description="emptyDescription"
-      :icon="emptyIcon"
-      :title="emptyTitle"
-    >
-      <template #action>
-        <v-btn color="primary" variant="tonal" @click="openEmptyAction">
-          {{
-            hasFilters
-              ? t('notes.sharing.list.clearFilters')
-              : t('notes.sharing.list.refreshAction')
-          }}
+    <div class="shared-notes-workspace">
+      <header class="shared-notes-topbar">
+        <v-btn
+          v-if="!smAndDown"
+          data-test="shared-back-mine"
+          prepend-icon="mdi-arrow-left"
+          size="small"
+          variant="text"
+          @click="backToMine"
+        >
+          {{ t('notes.sharing.entry.backToMine') }}
         </v-btn>
-      </template>
-    </app-empty-state>
-    <div v-else class="shared-notes-list">
-      <v-card
-        v-for="note in store.sharedNotes"
-        :key="note.id"
-        class="shared-note-card"
-        :data-test="`shared-note-${String(note.id)}`"
-        flat
-        :ripple="false"
-        rounded="lg"
-        :to="{ name: 'notes-shared-detail', params: { id: note.id } }"
-      >
-        <div class="shared-note-card-title-row">
-          <h2 class="shared-note-card-title">{{ note.title }}</h2>
-          <v-chip v-if="isMine(note.author.id)" color="primary" size="x-small" variant="tonal">
-            {{ t('notes.sharing.list.mineBadge') }}
+        <v-btn
+          v-else
+          :aria-label="t('notes.sharing.entry.backToMine')"
+          data-test="shared-back-mine"
+          icon="mdi-arrow-left"
+          size="small"
+          :title="t('notes.sharing.entry.backToMine')"
+          variant="text"
+          @click="backToMine"
+        />
+        <div class="shared-notes-heading">
+          <v-icon aria-hidden="true" color="primary" icon="mdi-share-variant-outline" size="24" />
+          <h1 class="shared-notes-title">{{ t('notes.sharing.workspace.title') }}</h1>
+          <v-chip
+            class="shared-notes-author-count"
+            data-test="shared-author-count"
+            size="small"
+            variant="tonal"
+          >
+            {{ t('notes.sharing.workspace.authorCount', { count: treeStore.authors.length }) }}
           </v-chip>
         </div>
-        <p v-if="note.content_text !== ''" class="shared-note-card-summary">
-          {{ note.content_text }}
-        </p>
-        <p v-else class="shared-note-card-summary shared-note-card-summary-empty">
-          {{ t('notes.sharing.list.noContent') }}
-        </p>
-        <div class="shared-note-card-meta">
-          <v-icon aria-hidden="true" icon="mdi-account-outline" size="16" />
-          <span data-test="shared-note-author">{{ note.author.username }}</span>
-          <v-icon aria-hidden="true" icon="mdi-clock-outline" size="16" />
-          <span :title="note.updated_at">{{ formatDateTime(note.updated_at) }}</span>
-        </div>
-      </v-card>
-      <div class="shared-notes-more">
+        <shared-notes-search-field ref="searchRef" v-model="query" />
         <v-btn
-          v-if="store.sharedNext !== null"
-          color="primary"
-          data-test="shared-load-more"
-          :loading="store.sharedLoadingMore"
-          prepend-icon="mdi-chevron-down"
-          variant="tonal"
-          @click="loadMore"
-        >
-          {{ t('notes.sharing.list.loadMore') }}
-        </v-btn>
-        <span v-else class="shared-notes-all-loaded" data-test="shared-all-loaded">
-          {{ t('notes.sharing.list.allLoaded') }}
-        </span>
-      </div>
+          :aria-label="t('notes.sharing.list.refresh')"
+          data-test="shared-refresh"
+          icon="mdi-refresh"
+          :loading="refreshing"
+          size="small"
+          :title="t('notes.sharing.list.refresh')"
+          variant="text"
+          @click="refresh"
+        />
+      </header>
+
+      <shared-notes-browser
+        v-show="!showDetailOnly"
+        ref="browserRef"
+        :parsed="parsed"
+        :selected-id="selectedId"
+        @clear-filters="clearQuery"
+      />
+
+      <section v-show="showDetailPanel" class="shared-notes-detail">
+        <router-view v-if="hasSelection" />
+        <app-empty-state
+          v-else
+          class="shared-notes-detail-empty"
+          data-test="shared-detail-empty"
+          :description="t('notes.sharing.detail.emptyDescription')"
+          icon="mdi-share-variant-outline"
+          :title="t('notes.sharing.detail.emptyTitle')"
+        />
+      </section>
     </div>
   </section>
 </template>
 
 <style scoped>
 .shared-notes-view {
-  display: flex;
-  flex-direction: column;
-  gap: var(--v-style-spacing-4);
   width: 100%;
-  max-width: 960px;
-  margin-inline: auto;
 }
 
-.shared-notes-header {
+.shared-notes-workspace {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: clamp(320px, 22vw, 400px) minmax(0, 1fr);
+  height: calc(100dvh - 96px);
+  min-height: 580px;
+
+  /* clip 而非 hidden：保持裁剪同时不作为滚动容器，与笔记页一致。 */
+  overflow: clip;
+  background: rgb(var(--v-theme-surface));
+  border: var(--v-style-border-subtle);
+  border-radius: var(--v-style-radius-lg);
+}
+
+.shared-notes-topbar {
   display: flex;
+  flex-shrink: 0;
+  grid-column: 1 / -1;
   gap: var(--v-style-spacing-3);
   align-items: center;
+  height: 56px;
+  padding-inline: var(--v-style-spacing-4);
+  border-bottom: var(--v-style-border-divider);
+}
+
+.shared-notes-topbar > .v-btn {
+  flex-shrink: 0;
 }
 
 .shared-notes-heading {
   display: flex;
-  gap: var(--v-style-spacing-3);
+  flex-shrink: 0;
+  gap: var(--v-style-spacing-2);
   align-items: center;
   min-width: 0;
 }
@@ -313,109 +248,58 @@ onBeforeUnmount(() => {
   color: rgb(var(--v-theme-on-surface));
   font-size: 20px;
   font-weight: 600;
-}
-
-.shared-notes-subtitle {
-  margin: 2px 0 0;
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-size: 13px;
-}
-
-.shared-notes-count {
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-size: 12px;
   white-space: nowrap;
 }
 
-.shared-notes-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--v-style-spacing-3);
-  align-items: center;
+.shared-notes-author-count {
+  flex-shrink: 0;
 }
 
-.shared-notes-filter-search {
-  flex: 1 1 220px;
-}
-
-.shared-notes-state {
-  margin-top: var(--v-style-spacing-4);
-}
-
-.shared-notes-list {
+.shared-notes-detail {
   display: flex;
   flex-direction: column;
-  gap: var(--v-style-spacing-3);
+  min-width: 0;
+  min-height: 0;
+  background: rgb(var(--v-theme-surface));
 }
 
-.shared-note-card {
-  padding: var(--v-style-spacing-4);
-  background: rgb(var(--v-theme-surface));
-  border: var(--v-style-border-subtle);
-  transition: border-color 120ms ease;
+.shared-notes-detail-empty {
+  margin: auto;
+}
 
-  &:hover,
-  &:focus-visible {
-    border-color: rgb(var(--v-theme-primary));
+@media (width <= 1100px) {
+  .shared-notes-workspace {
+    grid-template-rows: auto auto auto;
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .shared-notes-detail {
+    min-height: 620px;
   }
 }
 
-.shared-note-card-title-row {
-  display: flex;
-  gap: var(--v-style-spacing-2);
-  align-items: center;
-  justify-content: space-between;
-}
-
-.shared-note-card-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  overflow: hidden;
-  color: rgb(var(--v-theme-on-surface));
-  font-size: 16px;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.shared-note-card-summary {
-  display: -webkit-box;
-  margin: var(--v-style-spacing-2) 0 0;
-  overflow: hidden;
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-size: 14px;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.shared-note-card-summary-empty {
-  opacity: 0.7;
-}
-
-.shared-note-card-meta {
-  display: flex;
-  gap: var(--v-style-spacing-1);
-  align-items: center;
-  margin-top: var(--v-style-spacing-3);
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-size: 12px;
-}
-
-.shared-notes-more {
-  display: flex;
-  justify-content: center;
-  padding-block: var(--v-style-spacing-2);
-}
-
-.shared-notes-all-loaded {
-  color: rgb(var(--v-theme-on-surface-variant));
-  font-size: 12px;
-}
-
 @media (width <= 600px) {
-  .shared-note-card {
-    padding: var(--v-style-spacing-3);
+  .shared-notes-workspace {
+    height: calc(100dvh - 136px);
+    min-height: 520px;
+    overflow: clip;
+    border-inline: 0;
+    border-radius: var(--v-style-radius-none);
+  }
+
+  .shared-notes-topbar {
+    padding-inline: var(--v-style-spacing-3);
+  }
+
+  .shared-notes-heading {
+    display: none;
+  }
+
+  .shared-notes-detail {
+    min-height: 0;
   }
 }
 </style>

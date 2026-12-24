@@ -299,10 +299,17 @@ describe('NotesBrowser', () => {
     wrapper.unmount()
   })
 
-  it('树面板头部提供共享入口与全局绑定标记，并转发样式设置事件', async () => {
+  it('树面板头部常驻样式入口，按全局绑定切换状态并转发样式设置事件', async () => {
     const { wrapper } = await mountBrowser()
     const stylesStore = useStylesStore()
-    expect(wrapper.find('[data-test="browser-global-style"]').exists()).toBe(false)
+    const idleEntry = wrapper.get('[data-test="browser-styles-entry"]')
+    expect(idleEntry.classes()).toContain('notes-browser-styles-entry')
+    expect(idleEntry.attributes('data-global-bound')).toBe('false')
+    expect(idleEntry.attributes('aria-label')).toBe('打开样式设计页')
+    expect(idleEntry.classes()).toContain('text-on-surface-variant')
+    expect(idleEntry.find('.mdi-palette-outline').exists()).toBe(true)
+    await idleEntry.trigger('click')
+    expect(wrapper.emitted('open-styles')).toHaveLength(1)
 
     stylesStore.styles = [
       {
@@ -314,7 +321,11 @@ describe('NotesBrowser', () => {
       },
     ]
     await flushPromises()
-    expect(wrapper.find('[data-test="browser-global-style"]').exists()).toBe(true)
+    const activeEntry = wrapper.get('[data-test="browser-styles-entry"]')
+    expect(activeEntry.attributes('data-global-bound')).toBe('true')
+    expect(activeEntry.attributes('aria-label')).toBe('打开样式设计页 · 已全局绑定 1 份')
+    expect(activeEntry.classes()).toContain('text-primary')
+    expect(activeEntry.find('.mdi-palette').exists()).toBe(true)
     expect(wrapper.get('[data-test="browser-view-mine"]').attributes('aria-pressed')).toBe('true')
 
     await wrapper.get('[data-test="browser-view-shared"]').trigger('click')

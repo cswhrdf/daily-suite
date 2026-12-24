@@ -12,6 +12,11 @@ import {
   listNext,
   listPage,
   listShared,
+  listSharedAuthorFolders,
+  listSharedAuthorFoldersNext,
+  listSharedAuthorNotes,
+  listSharedAuthorNotesNext,
+  listSharedAuthors,
   listSharedNext,
   move,
   remove,
@@ -312,5 +317,68 @@ describe('notes api', () => {
 
     mocks.get.mockRejectedValueOnce(new AxiosError('网络失败'))
     await expect(getSharedFolders()).rejects.toMatchObject({ kind: 'network' })
+  })
+
+  it('读取共享目录作者层端点并透传请求失败', async () => {
+    const authors = [{ id: 1, username: 'alice', note_count: 2 }]
+    mocks.get.mockResolvedValueOnce({ data: authors })
+    await expect(listSharedAuthors()).resolves.toEqual(authors)
+    expect(mocks.get).toHaveBeenCalledWith('/notes/shared/authors/')
+
+    mocks.get.mockRejectedValueOnce(new AxiosError('网络失败'))
+    await expect(listSharedAuthors()).rejects.toMatchObject({ kind: 'network' })
+  })
+
+  it('读取共享目录文件夹节点首页与下一页并透传请求失败', async () => {
+    const page = {
+      count: 1,
+      next: '/notes/shared/authors/alice/folders/?page=2',
+      previous: null,
+      results: [{ path: ['工作'], note_count: 1 }],
+    }
+    mocks.get.mockResolvedValueOnce({ data: page })
+    mocks.get.mockResolvedValueOnce({ data: page })
+    await expect(listSharedAuthorFolders('alice@example.com')).resolves.toEqual(page)
+    expect(mocks.get).toHaveBeenCalledWith('/notes/shared/authors/alice%40example.com/folders/')
+    await expect(listSharedAuthorFoldersNext(page.next)).resolves.toEqual(page)
+    expect(mocks.get).toHaveBeenCalledWith(page.next)
+
+    mocks.get.mockRejectedValueOnce(new AxiosError('首页失败'))
+    await expect(listSharedAuthorFolders('alice')).rejects.toMatchObject({ kind: 'network' })
+    mocks.get.mockRejectedValueOnce(new AxiosError('分页失败'))
+    await expect(listSharedAuthorFoldersNext('/next')).rejects.toMatchObject({ kind: 'network' })
+  })
+
+  it('读取共享目录笔记首页与下一页并透传请求失败', async () => {
+    const page = {
+      count: 1,
+      next: '/notes/shared/authors/alice/notes/?page=2',
+      previous: null,
+      results: [
+        {
+          id: 11,
+          title: '周报',
+          content_text: '正文',
+          author: { id: 1, username: 'alice' },
+          updated_at: '2026-12-01T08:00:00Z',
+          folder_path: ['工作'],
+        },
+      ],
+    }
+    mocks.get.mockResolvedValueOnce({ data: page })
+    mocks.get.mockResolvedValueOnce({ data: page })
+    await expect(listSharedAuthorNotes('alice', '["工作"]')).resolves.toEqual(page)
+    expect(mocks.get).toHaveBeenCalledWith('/notes/shared/authors/alice/notes/', {
+      params: { folder: '["工作"]' },
+    })
+    await expect(listSharedAuthorNotesNext(page.next)).resolves.toEqual(page)
+    expect(mocks.get).toHaveBeenCalledWith(page.next)
+
+    mocks.get.mockRejectedValueOnce(new AxiosError('首页失败'))
+    await expect(listSharedAuthorNotes('alice', 'ungrouped')).rejects.toMatchObject({
+      kind: 'network',
+    })
+    mocks.get.mockRejectedValueOnce(new AxiosError('分页失败'))
+    await expect(listSharedAuthorNotesNext('/next')).rejects.toMatchObject({ kind: 'network' })
   })
 })
