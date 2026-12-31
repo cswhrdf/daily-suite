@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toValue } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toValue, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import type { ApiError } from '@/api/errors'
 import type { NoteStyle } from '@/api/styles'
+import StyleCssEditor from '@/components/notes/StyleCssEditor.vue'
+import StylePreviewPanel from '@/components/notes/StylePreviewPanel.vue'
 import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
@@ -24,6 +26,10 @@ import {
 } from '@/utils/shortcuts'
 
 type ConfirmKind = 'disable-global' | 'delete'
+type EditorTab = 'edit' | 'preview'
+
+const PREVIEW_VISIBLE_STORAGE_KEY = 'daily-suite.note-styles.preview-visible'
+const EDITOR_NARROW_WIDTH = 720
 
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
@@ -41,8 +47,14 @@ const saving = ref(false)
 const saveError = ref('')
 const nameError = ref('')
 const mobilePane = ref<'list' | 'editor'>('list')
-const undoStack = ref<string[]>([])
-const redoStack = ref<string[]>([])
+const editorTab = ref<EditorTab>('edit')
+const previewVisible = ref(readPreviewVisible())
+const editorNarrow = ref(false)
+const canUndo = ref(false)
+const canRedo = ref(false)
+const cssEditorRef = ref<InstanceType<typeof StyleCssEditor> | null>(null)
+const editorSectionRef = ref<HTMLElement | null>(null)
+let editorResizeObserver: ResizeObserver | null = null
 const confirmOpen = ref(false)
 const confirmKind = ref<ConfirmKind>('delete')
 const confirmTarget = ref<NoteStyle | null>(null)
@@ -75,8 +87,10 @@ const dirty = computed(() =>
     ? draftName.value !== '' || draftCss.value !== ''
     : snapshotOf(draftName.value, draftCss.value) !== savedSnapshot.value,
 )
-const canUndo = computed(() => undoStack.value.length > 0)
-const canRedo = computed(() => redoStack.value.length > 0)
+/** 窄容器下切到预览段时，工具栏操作不作用于不可见的编辑器。 */
+const previewingNarrow = computed(() => editorNarrow.value && editorTab.value === 'preview')
+const canUndoDisabled = computed(() => !canUndo.value || previewingNarrow.value)
+const canRedoDisabled = computed(() => !canRedo.value || previewingNarrow.value)
 const cssLines = computed(() => (draftCss.value === '' ? 0 : draftCss.value.split('\n').length))
 const cssBytes = computed(() => new TextEncoder().encode(draftCss.value).length)
 const effectiveName = computed(() =>
@@ -140,9 +154,53 @@ function snapshotOf(name: string, css: string): string {
   return JSON.stringify([name, css])
 }
 
-function resetHistory(): void {
-  undoStack.value = []
-  redoStack.value = []
+/** 读取桌面端实时预览开关偏好；存储不可用或值非法时默认开启。 */
+function readPreviewVisible(): boolean {
+  try {
+    return localStorage.getItem(PREVIEW_VISIBLE_STORAGE_KEY) !== '0'
+  } catch {
+    return true
+  }
+}
+
+function writePreviewVisible(visible: boolean): void {
+  try {
+    localStorage.setItem(PREVIEW_VISIBLE_STORAGE_KEY, visible ? '1' : '0')
+  } catch {
+    // 存储不可用时仅保留本次会话内的开关状态，不阻断交互。
+  }
+}
+
+function togglePreview(): void {
+  previewVisible.value = !previewVisible.value
+  writePreviewVisible(previewVisible.value)
+}
+
+function handleHistoryChange(canUndoValue: boolean, canRedoValue: boolean): void {
+  canUndo.value = canUndoValue
+  canRedo.value = canRedoValue
+}
+
+function stopEditorResizeObserver(): void {
+  editorResizeObserver?.disconnect()
+  editorResizeObserver = null
+}
+
+/** 用容器宽度（非视口）判定是否退化为单栏分段切换，与 CSS 容器查询同阈值。 */
+function observeEditorWidth(element: HTMLElement | null): void {
+  stopEditorResizeObserver()
+  if (element === null || typeof ResizeObserver === 'undefined') {
+    editorNarrow.value = false
+    return
+  }
+  editorResizeObserver = new ResizeObserver((entries) => {
+    const entry = entries[0]
+    if (entry === undefined) {
+      return
+    }
+    editorNarrow.value = entry.contentRect.width < EDITOR_NARROW_WIDTH
+  })
+  editorResizeObserver.observe(element)
 }
 
 function syncDraft(style: NoteStyle | null): void {
@@ -150,7 +208,9 @@ function syncDraft(style: NoteStyle | null): void {
   draftName.value = style?.name ?? ''
   draftCss.value = css
   savedSnapshot.value = snapshotOf(draftName.value, css)
-  resetHistory()
+  editorTab.value = 'edit'
+  canUndo.value = false
+  canRedo.value = false
 }
 
 function folderBindingCount(styleId: number): number {
@@ -241,32 +301,17 @@ function updateName(value: string): void {
 }
 
 function updateCss(value: string): void {
-  const previous = draftCss.value
   draftCss.value = value
-  if (value !== previous) {
-    undoStack.value.push(previous)
-    redoStack.value = []
-  }
   saveError.value = ''
 }
 
 function undo(): void {
-  const previous = undoStack.value.pop()
-  if (previous === undefined) {
-    return
-  }
-  redoStack.value.push(draftCss.value)
-  draftCss.value = previous
+  cssEditorRef.value?.runHistory('undo')
   saveError.value = ''
 }
 
 function redo(): void {
-  const next = redoStack.value.pop()
-  if (next === undefined) {
-    return
-  }
-  undoStack.value.push(draftCss.value)
-  draftCss.value = next
+  cssEditorRef.value?.runHistory('redo')
   saveError.value = ''
 }
 
@@ -282,10 +327,12 @@ async function copyCss(): Promise<void> {
 function resetDraft(): void {
   saveError.value = ''
   nameError.value = ''
+  editorTab.value = 'edit'
   if (editingNew.value) {
     draftName.value = ''
     draftCss.value = ''
-    resetHistory()
+    canUndo.value = false
+    canRedo.value = false
     return
   }
   syncDraft(selectedStyle.value)
@@ -474,6 +521,14 @@ useShortcut(
   { register: 'page', enabled: () => hasEditor.value },
 )
 
+watch(
+  editorSectionRef,
+  (element) => {
+    observeEditorWidth(element)
+  },
+  { flush: 'post' },
+)
+
 onMounted(() => {
   syncDraft(selectedStyle.value)
   window.addEventListener('keydown', handleRenameKey)
@@ -484,6 +539,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleRenameKey)
   uiStore.unregisterShortcuts(['rename'], 'page')
+  stopEditorResizeObserver()
 })
 
 onBeforeRouteLeave(async () => {
@@ -646,6 +702,7 @@ onBeforeRouteLeave(async () => {
 
       <section
         v-if="hasEditor && (!smAndDown || mobilePane === 'editor')"
+        ref="editorSectionRef"
         :aria-label="t('notes.styles.editor.nameLabel')"
         class="note-styles-editor"
       >
@@ -697,8 +754,10 @@ onBeforeRouteLeave(async () => {
         </header>
 
         <div class="note-styles-toolbar">
-          <v-chip rounded="pill" size="x-small">{{ t('notes.styles.editor.cssChip') }}</v-chip>
-          <span class="note-styles-stats" data-test="style-css-stats">
+          <v-chip class="note-styles-toolbar-meta" rounded="pill" size="x-small">
+            {{ t('notes.styles.editor.cssChip') }}
+          </v-chip>
+          <span class="note-styles-stats note-styles-toolbar-meta" data-test="style-css-stats">
             {{
               t('notes.styles.editor.stats', {
                 lines: cssLines,
@@ -708,9 +767,53 @@ onBeforeRouteLeave(async () => {
           </span>
           <v-spacer />
           <v-btn
+            :aria-label="t('notes.styles.preview.title')"
+            :aria-pressed="previewVisible ? 'true' : 'false'"
+            class="note-styles-preview-toggle"
+            :color="previewVisible ? 'primary' : undefined"
+            data-test="style-preview-toggle"
+            :icon="previewVisible ? 'mdi-eye-outline' : 'mdi-eye-off-outline'"
+            size="small"
+            :title="
+              previewVisible
+                ? t('notes.styles.preview.toggleHide')
+                : t('notes.styles.preview.toggleShow')
+            "
+            variant="text"
+            @click="togglePreview"
+          />
+          <v-btn-toggle
+            v-model="editorTab"
+            :aria-label="t('notes.editor.view.label')"
+            class="note-styles-editor-tabs"
+            color="primary"
+            mandatory
+            role="group"
+            rounded="lg"
+            size="small"
+            variant="text"
+          >
+            <v-btn
+              :aria-label="t('notes.editor.view.edit')"
+              :aria-pressed="editorTab === 'edit' ? 'true' : 'false'"
+              data-test="style-tab-edit"
+              icon="mdi-pencil-outline"
+              :title="t('notes.editor.view.edit')"
+              value="edit"
+            />
+            <v-btn
+              :aria-label="t('notes.editor.view.preview')"
+              :aria-pressed="editorTab === 'preview' ? 'true' : 'false'"
+              data-test="style-tab-preview"
+              icon="mdi-eye-outline"
+              :title="t('notes.editor.view.preview')"
+              value="preview"
+            />
+          </v-btn-toggle>
+          <v-btn
             :aria-label="t('notes.styles.editor.undo')"
-            :data-test="'style-css-undo'"
-            :disabled="!canUndo"
+            data-test="style-css-undo"
+            :disabled="canUndoDisabled"
             icon="mdi-undo"
             size="small"
             :title="t('notes.styles.editor.undo')"
@@ -719,8 +822,8 @@ onBeforeRouteLeave(async () => {
           />
           <v-btn
             :aria-label="t('notes.styles.editor.redo')"
-            :data-test="'style-css-redo'"
-            :disabled="!canRedo"
+            data-test="style-css-redo"
+            :disabled="canRedoDisabled"
             icon="mdi-redo"
             size="small"
             :title="t('notes.styles.editor.redo')"
@@ -729,7 +832,8 @@ onBeforeRouteLeave(async () => {
           />
           <v-btn
             :aria-label="t('notes.styles.editor.copy')"
-            :data-test="'style-css-copy'"
+            data-test="style-css-copy"
+            :disabled="previewingNarrow"
             icon="mdi-content-copy"
             size="small"
             :title="t('notes.styles.editor.copy')"
@@ -738,21 +842,23 @@ onBeforeRouteLeave(async () => {
           />
         </div>
 
-        <v-textarea
-          :aria-label="t('notes.styles.editor.cssLabel', { name: effectiveName })"
-          bg-color="surface-variant"
-          class="note-styles-css-editor"
-          data-test="style-css-input"
-          density="compact"
-          hide-details
-          :model-value="draftCss"
-          :placeholder="t('notes.styles.editor.cssPlaceholder')"
-          rounded="md"
-          rows="14"
-          spellcheck="false"
-          variant="solo"
-          @update:model-value="updateCss"
-        />
+        <div
+          class="note-styles-editor-body"
+          :data-editor-tab="editorTab"
+          :data-preview="previewVisible ? 'on' : 'off'"
+        >
+          <style-css-editor
+            ref="cssEditorRef"
+            class="note-styles-code-editor"
+            :css="draftCss"
+            :label="t('notes.styles.editor.cssLabel', { name: effectiveName })"
+            :placeholder="t('notes.styles.editor.cssPlaceholder')"
+            @history-change="handleHistoryChange"
+            @save="save"
+            @update:css="updateCss"
+          />
+          <style-preview-panel class="note-styles-preview" :css="draftCss" />
+        </div>
 
         <footer class="note-styles-footer">
           <span
@@ -1098,9 +1204,11 @@ onBeforeRouteLeave(async () => {
 
 .note-styles-editor {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  container-type: inline-size;
 }
 
 .note-styles-placeholder {
@@ -1154,15 +1262,68 @@ onBeforeRouteLeave(async () => {
   font-size: 12px;
 }
 
-.note-styles-css-editor {
+.note-styles-editor-body {
+  display: grid;
   flex: 1;
-  min-height: 280px;
-  padding: var(--v-style-spacing-3) var(--v-style-spacing-5);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--v-style-spacing-4);
+  min-height: 0;
+  padding: var(--v-style-spacing-4) var(--v-style-spacing-5);
+}
 
-  :deep(textarea) {
-    font-family: monospace;
-    font-size: 16px;
-    line-height: 1.75;
+.note-styles-editor-tabs {
+  display: none;
+}
+
+.note-styles-preview {
+  min-width: 0;
+  min-height: 0;
+  padding-inline-start: var(--v-style-spacing-4);
+  border-left: var(--v-style-border-divider);
+}
+
+@container (min-width: 720px) {
+  /* 预览关闭时编辑器占满整行，不留占位空白。 */
+  .note-styles-editor-body[data-preview='off'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .note-styles-editor-body[data-preview='off'] > .note-styles-preview {
+    display: none;
+  }
+}
+
+@container (max-width: 719.98px) {
+  .note-styles-editor-body {
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--v-style-spacing-3);
+  }
+
+  .note-styles-preview {
+    padding-inline-start: 0;
+    border-left: 0;
+  }
+
+  .note-styles-preview-toggle,
+  .note-styles-toolbar-meta {
+    display: none;
+  }
+
+  .note-styles-editor-tabs {
+    display: inline-flex;
+  }
+
+  .note-styles-editor-body > .note-styles-code-editor,
+  .note-styles-editor-body > .note-styles-preview {
+    display: none;
+  }
+
+  .note-styles-editor-body[data-editor-tab='edit'] > .note-styles-code-editor {
+    display: flex;
+  }
+
+  .note-styles-editor-body[data-editor-tab='preview'] > .note-styles-preview {
+    display: flex;
   }
 }
 
@@ -1215,10 +1376,6 @@ onBeforeRouteLeave(async () => {
 
   .note-styles-toolbar,
   .note-styles-footer {
-    padding-inline: var(--v-style-spacing-3);
-  }
-
-  .note-styles-css-editor {
     padding-inline: var(--v-style-spacing-3);
   }
 }

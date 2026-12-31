@@ -267,10 +267,14 @@ describe('SharedNotesBrowser', () => {
     await flushPromises()
     expect(mocks.listSharedAuthorFolders).toHaveBeenCalledTimes(1)
 
-    mocks.listSharedAuthorFoldersNext.mockResolvedValueOnce(
-      folderPage([{ path: ['学习'], note_count: 4 }]),
-    )
+    const foldersNext = deferred<SharedFolderNodePage>()
+    mocks.listSharedAuthorFoldersNext.mockReturnValueOnce(foldersNext.promise)
     await wrapper.get('[data-test="shared-folders-more-alice"]').trigger('click')
+    await flushPromises()
+    expect(
+      wrapper.get('[data-test="shared-folders-more-alice"]').attributes('disabled'),
+    ).toBeDefined()
+    foldersNext.resolve(folderPage([{ path: ['学习'], note_count: 4 }]))
     await flushPromises()
     expect(mocks.listSharedAuthorFoldersNext).toHaveBeenCalledWith('/folders?page=2')
     expect(buttonByText(wrapper, '学习').exists()).toBe(true)
@@ -304,9 +308,14 @@ describe('SharedNotesBrowser', () => {
     await flushPromises()
     expect(mocks.listSharedAuthorNotes).toHaveBeenCalledWith('alice', '["工作"]')
     expect(wrapper.find('[aria-busy="true"]').exists()).toBe(true)
+    const folderRow = testById(wrapper, 'shared-folder-alice-["工作"]')
+    expect(folderRow.find('.shared-notes-node-spin').exists()).toBe(true)
+    expect(folderRow.find('.shared-notes-count').exists()).toBe(false)
 
     notesPending.resolve(notePage([aliceNote], '/notes?page=2'))
     await flushPromises()
+    expect(folderRow.find('.shared-notes-node-spin').exists()).toBe(false)
+    expect(folderRow.get('.shared-notes-count').text()).toBe('2')
     const selected = wrapper.get('[data-test="shared-note-21"]')
     expect(selected.classes()).toContain('shared-notes-row-selected')
     expect(selected.attributes('aria-current')).toBe('true')
@@ -602,6 +611,22 @@ describe('SharedNotesBrowser', () => {
     const { wrapper } = await mountBrowser({ query: '关键词' })
     await wrapper.get('[data-test="shared-clear-filters"]').trigger('click')
     expect(wrapper.emitted('clear-filters')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('切换到搜索再回到树时保留树的滚动位置', async () => {
+    const { wrapper } = await mountBrowser()
+    const scroller = wrapper.get('.shared-notes-tree-scroll').element as HTMLElement
+    scroller.scrollTop = 180
+    await wrapper.setProps({ parsed: parseSharedSearch('@alice') })
+    await flushPromises()
+    expect(wrapper.get('.shared-notes-tree-scroll').attributes('role')).toBe('list')
+
+    scroller.scrollTop = 0
+    await wrapper.setProps({ parsed: parseSharedSearch('') })
+    await flushPromises()
+    expect(wrapper.get('.shared-notes-tree-scroll').attributes('role')).toBe('tree')
+    expect(scroller.scrollTop).toBe(180)
     wrapper.unmount()
   })
 })

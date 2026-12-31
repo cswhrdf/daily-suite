@@ -14,6 +14,9 @@ import { useStylesStore } from '@/stores/styles'
 import { useUiStore } from '@/stores/ui'
 import NoteStylesView from '@/views/NoteStylesView.vue'
 
+import { StyleCssEditorStub, styleCssEditorRunHistory } from '../fixtures/styleCssEditorStub'
+import { StylePreviewPanelStub } from '../fixtures/stylePreviewPanelStub'
+
 beforeEach(() => {
   void allure.epic('笔记')
   void allure.feature('views/NoteStylesView')
@@ -65,6 +68,41 @@ vi.mock('@/api/folders', () => ({
   move: vi.fn(),
   remove: vi.fn(),
 }))
+
+const viewStubs = {
+  StyleCssEditor: StyleCssEditorStub,
+  StylePreviewPanel: StylePreviewPanelStub,
+}
+
+class MockResizeObserver {
+  static instances: MockResizeObserver[] = []
+  callback: ResizeObserverCallback
+  disconnected = false
+  observed: Element | null = null
+
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback
+    MockResizeObserver.instances.push(this)
+  }
+
+  observe(target: Element): void {
+    this.observed = target
+  }
+
+  unobserve(target: Element): void {
+    if (this.observed === target) {
+      this.observed = null
+    }
+  }
+
+  disconnect(): void {
+    this.disconnected = true
+  }
+
+  emit(entries: { contentRect: { width: number } }[]): void {
+    this.callback(entries as unknown as ResizeObserverEntry[], this)
+  }
+}
 
 function deferred<T>(): {
   promise: Promise<T>
@@ -149,7 +187,7 @@ async function mountView(): Promise<Mounted> {
   const router = await makeRouter()
   const wrapper = mount(NoteStylesView, {
     attachTo: document.body,
-    global: { plugins: [pinia, router] },
+    global: { plugins: [pinia, router], stubs: viewStubs },
   })
   await flushPromises()
   return {
@@ -180,6 +218,9 @@ async function setInput(wrapper: VueWrapper, testId: string, value: string): Pro
 beforeEach(() => {
   display.smAndDown = false
   Object.values(mocks).forEach((mock) => mock.mockReset())
+  styleCssEditorRunHistory.mockReset()
+  MockResizeObserver.instances = []
+  localStorage.clear()
   mocks.listStyles.mockResolvedValue([styleFixture()])
   mocks.listNotes.mockResolvedValue([])
   mocks.listFolders.mockResolvedValue([])
@@ -200,7 +241,7 @@ describe('NoteStylesView', () => {
     const router = await makeRouter()
     const wrapper = mount(NoteStylesView, {
       attachTo: document.body,
-      global: { plugins: [pinia, router] },
+      global: { plugins: [pinia, router], stubs: viewStubs },
     })
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.v-skeleton-loader').exists()).toBe(true)
@@ -231,7 +272,7 @@ describe('NoteStylesView', () => {
     const router = await makeRouter()
     const first = mount(NoteStylesView, {
       attachTo: document.body,
-      global: { plugins: [pinia, router] },
+      global: { plugins: [pinia, router], stubs: viewStubs },
     })
     await flushPromises()
     expect(useStylesStore(pinia).selectedId).toBe(1)
@@ -241,16 +282,14 @@ describe('NoteStylesView', () => {
     mocks.listStyles.mockReset().mockReturnValueOnce(refresh.promise)
     const second = mount(NoteStylesView, {
       attachTo: document.body,
-      global: { plugins: [pinia, router] },
+      global: { plugins: [pinia, router], stubs: viewStubs },
     })
     await flushPromises()
 
     expect(
       (second.get('[data-test="style-name-input"] input').element as HTMLInputElement).value,
     ).toBe('论文排版')
-    expect(
-      (second.get('[data-test="style-css-input"] textarea').element as HTMLTextAreaElement).value,
-    ).toBe('.paper{font-size:14px}')
+    expect(second.findComponent(StyleCssEditorStub).props('css')).toBe('.paper{font-size:14px}')
 
     await setInput(second, 'style-name-input', '未保存修改')
     refresh.resolve([styleFixture({ name: '刷新名称', css: '.refreshed{}' })])
@@ -259,9 +298,7 @@ describe('NoteStylesView', () => {
     expect(
       (second.get('[data-test="style-name-input"] input').element as HTMLInputElement).value,
     ).toBe('未保存修改')
-    expect(
-      (second.get('[data-test="style-css-input"] textarea').element as HTMLTextAreaElement).value,
-    ).toBe('.paper{font-size:14px}')
+    expect(second.findComponent(StyleCssEditorStub).props('css')).toBe('.paper{font-size:14px}')
 
     mocks.updateStyle.mockResolvedValueOnce(
       styleFixture({ name: '未保存修改', css: '.paper{font-size:14px}' }),
@@ -351,24 +388,21 @@ describe('NoteStylesView', () => {
     expect(wrapper.text()).toContain('请输入样式名称。')
 
     await setInput(wrapper, 'style-name-input', '新样式')
-    const editorVm = wrapper.vm as unknown as {
-      updateCss: (value: string) => void
-      undo: () => void
-      redo: () => void
-    }
-    editorVm.undo()
-    editorVm.redo()
-    await wrapper.get('[data-test="style-css-input"] textarea').setValue('.new{color:red}')
+    const editor = wrapper.findComponent(StyleCssEditorStub)
+    editor.vm.$emit('update:css', '.new{color:red}')
     await flushPromises()
-    editorVm.updateCss('.new{color:red}')
     expect(wrapper.get('[data-test="style-css-stats"]').text()).toContain('1 行')
+    expect(editor.props('css')).toBe('.new{color:red}')
 
+    editor.vm.$emit('history-change', true, false)
+    await flushPromises()
     await wrapper.get('[data-test="style-css-undo"]').trigger('click')
+    expect(styleCssEditorRunHistory).toHaveBeenLastCalledWith('undo')
+    editor.vm.$emit('history-change', false, true)
+    await flushPromises()
     await wrapper.get('[data-test="style-css-redo"]').trigger('click')
-    editorVm.redo()
-    expect(
-      (wrapper.get('[data-test="style-css-input"] textarea').element as HTMLTextAreaElement).value,
-    ).toBe('.new{color:red}')
+    expect(styleCssEditorRunHistory).toHaveBeenLastCalledWith('redo')
+    expect(editor.props('css')).toBe('.new{color:red}')
 
     await wrapper.get('[data-test="style-css-copy"]').trigger('click')
     await flushPromises()
@@ -685,7 +719,7 @@ describe('NoteStylesView', () => {
       { template: '<router-view />' },
       {
         attachTo: document.body,
-        global: { plugins: [pinia, router] },
+        global: { plugins: [pinia, router], stubs: viewStubs },
       },
     )
     await flushPromises()
@@ -735,5 +769,115 @@ describe('NoteStylesView', () => {
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/notes')
     wrapper.unmount()
+  })
+
+  it('桌面端实时预览默认开启，可关闭并持久化偏好且保留面板 DOM', async () => {
+    const { wrapper } = await mountView()
+    expect(wrapper.get('.note-styles-editor-body').attributes('data-preview')).toBe('on')
+    expect(wrapper.find('[data-test="style-preview-stub"]').exists()).toBe(true)
+
+    const toggle = wrapper.get('[data-test="style-preview-toggle"]')
+    expect(toggle.attributes('aria-label')).toBe('实时预览')
+    expect(toggle.attributes('aria-pressed')).toBe('true')
+    expect(toggle.attributes('title')).toBe('隐藏实时预览')
+    expect(toggle.find('.mdi-eye-outline').exists()).toBe(true)
+
+    await toggle.trigger('click')
+    expect(wrapper.get('.note-styles-editor-body').attributes('data-preview')).toBe('off')
+    const offToggle = wrapper.get('[data-test="style-preview-toggle"]')
+    expect(offToggle.attributes('aria-pressed')).toBe('false')
+    expect(offToggle.attributes('title')).toBe('显示实时预览')
+    expect(offToggle.find('.mdi-eye-off-outline').exists()).toBe(true)
+    expect(localStorage.getItem('daily-suite.note-styles.preview-visible')).toBe('0')
+    expect(wrapper.findComponent(StyleCssEditorStub).exists()).toBe(true)
+    expect(wrapper.findComponent(StylePreviewPanelStub).exists()).toBe(true)
+
+    await offToggle.trigger('click')
+    expect(wrapper.get('.note-styles-editor-body').attributes('data-preview')).toBe('on')
+    expect(localStorage.getItem('daily-suite.note-styles.preview-visible')).toBe('1')
+    wrapper.unmount()
+  })
+
+  it('预览开关读取存储偏好，存储异常或非法值回退默认开启', async () => {
+    localStorage.setItem('daily-suite.note-styles.preview-visible', '0')
+    const stored = await mountView()
+    expect(stored.wrapper.get('.note-styles-editor-body').attributes('data-preview')).toBe('off')
+    expect(
+      stored.wrapper.get('[data-test="style-preview-toggle"]').attributes('aria-pressed'),
+    ).toBe('false')
+    stored.wrapper.unmount()
+
+    localStorage.setItem('daily-suite.note-styles.preview-visible', '非法')
+    const invalid = await mountView()
+    expect(invalid.wrapper.get('.note-styles-editor-body').attributes('data-preview')).toBe('on')
+    invalid.wrapper.unmount()
+
+    const getItemSpy = vi.spyOn(localStorage, 'getItem').mockImplementation(() => {
+      throw new Error('存储不可用')
+    })
+    const setItemSpy = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('存储不可用')
+    })
+    const broken = await mountView()
+    expect(broken.wrapper.get('.note-styles-editor-body').attributes('data-preview')).toBe('on')
+    await broken.wrapper.get('[data-test="style-preview-toggle"]').trigger('click')
+    expect(broken.wrapper.get('.note-styles-editor-body').attributes('data-preview')).toBe('off')
+    broken.wrapper.unmount()
+    getItemSpy.mockRestore()
+    setItemSpy.mockRestore()
+  })
+
+  it('容器宽度不足时显示分段切换并在预览段禁用编辑操作，编辑区卸载时停止观察', async () => {
+    vi.stubGlobal('ResizeObserver', MockResizeObserver)
+    const { wrapper, stylesStore } = await mountView()
+    const observer = MockResizeObserver.instances.at(-1)
+    if (observer === undefined) {
+      throw new Error('未创建 ResizeObserver')
+    }
+    expect(observer.observed).toBe(wrapper.get('.note-styles-editor').element)
+
+    observer.emit([])
+    observer.emit([{ contentRect: { width: 600 } }])
+    await flushPromises()
+    const tabs = wrapper.get('.note-styles-editor-tabs')
+    expect(tabs.attributes('role')).toBe('group')
+    expect(tabs.attributes('aria-label')).toBe('展示模式')
+    expect(wrapper.get('[data-test="style-tab-edit"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-test="style-tab-preview"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('.note-styles-editor-body').attributes('data-editor-tab')).toBe('edit')
+    expect(wrapper.get('[data-test="style-css-copy"]').attributes('disabled')).toBeUndefined()
+
+    await wrapper.get('[data-test="style-tab-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.note-styles-editor-body').attributes('data-editor-tab')).toBe('preview')
+    expect(wrapper.get('[data-test="style-tab-edit"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-test="style-tab-preview"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-test="style-css-copy"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="style-css-undo"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="style-css-redo"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-test="style-tab-edit"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="style-tab-edit"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-test="style-tab-preview"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-test="style-css-copy"]').attributes('disabled')).toBeUndefined()
+
+    // 编辑区卸载（无样式选中）时停止观察并回到默认宽容器态。
+    stylesStore.styles = []
+    stylesStore.select(null)
+    await flushPromises()
+    expect(observer.disconnected).toBe(true)
+    expect(wrapper.find('[data-test="styles-placeholder"]').exists()).toBe(true)
+    wrapper.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it('缺少 ResizeObserver 时按宽容器处理', async () => {
+    vi.stubGlobal('ResizeObserver', undefined)
+    const { wrapper } = await mountView()
+    expect(wrapper.get('.note-styles-editor-body').attributes('data-editor-tab')).toBe('edit')
+    expect(wrapper.get('[data-test="style-css-copy"]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+    vi.unstubAllGlobals()
   })
 })

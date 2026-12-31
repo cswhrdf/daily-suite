@@ -38,7 +38,9 @@ export const codeMirrorMockState: {
 
 export const codeMirrorCommandMocks = {
   redo: vi.fn(),
+  redoDepth: vi.fn<() => number>(() => 0),
   undo: vi.fn(),
+  undoDepth: vi.fn<() => number>(() => 0),
 }
 
 export const codeMirrorExtensionMocks: {
@@ -112,6 +114,10 @@ export class MockEditorView {
     }
   }
 
+  setState(state: MockEditorState): void {
+    this.state = state
+  }
+
   focus(): void {
     this.focused = true
   }
@@ -145,6 +151,7 @@ export const viewModule = {
   EditorView: MockEditorView,
   keymap: { of: (bindings: unknown[]) => ({ bindings }) },
   lineNumbers: () => 'lineNumbers',
+  placeholder: (content: string) => ({ placeholder: content }),
   ViewPlugin: {
     fromClass: (
       cls: new (view: MockPluginView) => MockPluginInstance,
@@ -191,37 +198,64 @@ export const commandsModule = {
   history: () => 'history',
   historyKeymap: ['historyKeymap'],
   redo: codeMirrorCommandMocks.redo,
+  redoDepth: codeMirrorCommandMocks.redoDepth,
   undo: codeMirrorCommandMocks.undo,
+  undoDepth: codeMirrorCommandMocks.undoDepth,
 }
 
 export const markdownModule = { markdown: () => 'markdown' }
 
+export const cssModule = { css: () => 'css' }
+
 export const highlightTags = {
+  atom: 'atom',
   attributeValue: 'attributeValue',
+  blockComment: 'blockComment',
   bool: 'bool',
+  brace: 'brace',
+  bracket: 'bracket',
+  className: 'className',
+  color: 'color',
   comment: 'comment',
+  constant: (tag: unknown) => `constant(${String(tag)})`,
+  definitionKeyword: 'definitionKeyword',
+  definitionOperator: 'definitionOperator',
   emphasis: 'emphasis',
   heading: 'heading',
   invalid: 'invalid',
   keyword: 'keyword',
+  labelName: 'labelName',
   link: 'link',
   meta: 'meta',
+  modifier: 'modifier',
   monospace: 'monospace',
+  namespace: 'namespace',
   number: 'number',
+  operatorKeyword: 'operatorKeyword',
+  paren: 'paren',
   processingInstruction: 'processingInstruction',
+  propertyName: 'propertyName',
+  punctuation: 'punctuation',
   quote: 'quote',
+  separator: 'separator',
+  squareBracket: 'squareBracket',
   string: 'string',
   strikethrough: 'strikethrough',
   strong: 'strong',
+  tagName: 'tagName',
   typeName: 'typeName',
+  unit: 'unit',
   url: 'url',
+  variableName: 'variableName',
 }
 
 export function resetCodeMirrorMock(): void {
   // 主题与高亮规格在模块加载时一次性生成，属于静态产物，重置时保留供用例断言。
   codeMirrorMockState.view = null
   codeMirrorCommandMocks.redo.mockReset()
+  codeMirrorCommandMocks.redoDepth.mockReset().mockReturnValue(0)
   codeMirrorCommandMocks.undo.mockReset()
+  codeMirrorCommandMocks.undoDepth.mockReset().mockReturnValue(0)
   codeMirrorExtensionMocks.autocompleteConfig = null
   codeMirrorExtensionMocks.decorationMarks = []
   codeMirrorExtensionMocks.decorationSets = []

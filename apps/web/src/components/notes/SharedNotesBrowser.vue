@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
@@ -22,6 +22,7 @@ import {
   useSharedNotesStore,
   type SharedNodeState,
 } from '@/stores/sharedNotes'
+import { requireElement } from '@/utils/dom'
 import type { SharedSearchWarningKey, SharedSearchResult } from '@/utils/sharedSearch'
 
 interface FolderView {
@@ -46,6 +47,7 @@ interface AuthorView {
   aria: string
   expanded: boolean
   foldersLoading: boolean
+  foldersLoadingMore: boolean
   foldersError: string
   foldersEmpty: boolean
   folders: FolderView[]
@@ -81,6 +83,21 @@ const expandedAuthors = ref<Set<string>>(new Set())
 const expandedFolders = ref<Map<string, { username: string; param: string }>>(new Map())
 
 const searchMode = computed(() => props.parsed.hasConditions)
+
+const scrollRef = ref<HTMLElement | null>(null)
+let savedTreeScrollTop = 0
+
+/** 记住树的滚动位置：切到搜索结果后回到树时恢复，避免列表回到顶部。 */
+watch(searchMode, (isSearch) => {
+  const scroller = requireElement(scrollRef.value, '.shared-notes-tree-scroll')
+  if (isSearch) {
+    savedTreeScrollTop = scroller.scrollTop
+    return
+  }
+  void nextTick(() => {
+    requireElement(scrollRef.value, '.shared-notes-tree-scroll').scrollTop = savedTreeScrollTop
+  })
+})
 
 function isMine(authorId: number): boolean {
   return auth.me !== null && auth.me.id === authorId
@@ -149,6 +166,7 @@ const authorViews = computed<AuthorView[]>(() =>
           }),
       expanded: expandedAuthors.value.has(author.username),
       foldersLoading: foldersState?.status === 'loading',
+      foldersLoadingMore: foldersState?.loadingMore === true,
       foldersError: nodeErrorText(foldersState?.error ?? null),
       foldersEmpty: isEmptySuccess(foldersState),
       folders,
@@ -406,6 +424,7 @@ defineExpose({ reloadExpanded })
     </div>
 
     <div
+      ref="scrollRef"
       :aria-label="
         searchMode ? t('notes.sharing.search.modeResults') : t('notes.sharing.tree.ariaLabel')
       "
@@ -534,7 +553,15 @@ defineExpose({ reloadExpanded })
                         size="18"
                       />
                       <span class="shared-notes-row-title">{{ folder.label }}</span>
-                      <span class="shared-notes-count">{{ folder.count }}</span>
+                      <v-progress-circular
+                        v-if="folder.notesLoading"
+                        :aria-label="t('notes.sharing.tree.loading')"
+                        class="shared-notes-node-spin"
+                        indeterminate
+                        size="16"
+                        width="2"
+                      />
+                      <span v-else class="shared-notes-count">{{ folder.count }}</span>
                     </button>
                     <div v-if="folder.expanded" class="shared-notes-group" role="group">
                       <div v-if="folder.notesLoading" aria-busy="true">
@@ -601,6 +628,7 @@ defineExpose({ reloadExpanded })
                     v-if="view.foldersNext"
                     class="shared-notes-row shared-notes-row-more"
                     :data-test="`shared-folders-more-${view.author.username}`"
+                    :disabled="view.foldersLoadingMore"
                     type="button"
                     @click="loadMoreFolders(view.author.username)"
                   >

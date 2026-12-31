@@ -936,6 +936,18 @@ const en = {
         open: 'Open style design page',
         openGlobalBound: 'Open style design page · {count} globally bound',
       },
+      preview: {
+        title: 'Live preview',
+        ariaLabel: 'Live style preview',
+        sampleBadge: 'Sample document',
+        sampleHint:
+          'The preview below uses a built-in sample document to show style effects; it is not a real note.',
+        emptyCss: 'The CSS is empty; the preview below shows the unstyled baseline.',
+        sanitizedEmpty:
+          'The current CSS failed sanitization or has syntax errors; no styles are applied in the preview.',
+        toggleShow: 'Show live preview',
+        toggleHide: 'Hide live preview',
+      },
     },
     sharing: {
       entry: {

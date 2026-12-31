@@ -929,6 +929,16 @@ const zhCN = {
         open: '打开样式设计页',
         openGlobalBound: '打开样式设计页 · 已全局绑定 {count} 份',
       },
+      preview: {
+        title: '实时预览',
+        ariaLabel: '样式实时预览',
+        sampleBadge: '示例文档',
+        sampleHint: '以下为内置示例文档，仅用于预览样式效果，不代表任何真实笔记。',
+        emptyCss: '当前 CSS 为空，以下为无样式基准。',
+        sanitizedEmpty: '当前 CSS 未通过净化或语法有误，预览未应用任何样式。',
+        toggleShow: '显示实时预览',
+        toggleHide: '隐藏实时预览',
+      },
     },
     sharing: {
       entry: {
