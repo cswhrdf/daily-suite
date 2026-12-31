@@ -810,6 +810,8 @@ const zhCN = {
         boundNotes: '{count} 篇笔记',
         boundGlobal: '全局绑定',
         unbound: '未绑定',
+        draftName: '未命名样式',
+        draftMeta: '新建草稿 · 输入名称后自动创建',
         globalCardTitle: '全局绑定说明',
         globalCardDescription:
           '每份样式可独立开启全局绑定，多份样式可同时生效；在样式设置弹窗中只能查看全局继承，修改需回到本页。',
@@ -832,13 +834,13 @@ const zhCN = {
         copy: '复制全文',
         copied: '已复制样式 CSS。',
         copyFailed: '复制失败，请手动复制。',
-        saved: '已保存',
-        unsaved: '有未保存的修改',
-        saving: '保存中…',
         saveError: '保存失败：{message}',
-        reset: '重置',
-        delete: '删除',
+        status: {
+          idle: '输入名称后自动创建',
+        },
+        retry: '重试保存',
         save: '保存',
+        delete: '删除',
       },
       feedback: {
         created: '样式“{name}”已创建。',
@@ -866,10 +868,24 @@ const zhCN = {
         cancel: '取消',
       },
       leave: {
-        title: '离开前要放弃未保存的修改吗？',
         message: '样式名称或 CSS 还有未保存的修改。',
-        keep: '继续编辑',
+        cancel: '取消',
         discard: '放弃修改',
+        saving: '正在保存…',
+        saveFailed: '保存失败，请重试，或选择放弃修改。',
+        nameHint: '样式名称为空，无法保存。请返回填写名称，或放弃修改。',
+        route: {
+          title: '离开前要保存修改吗？',
+          save: '保存并离开',
+        },
+        switch: {
+          title: '切换样式前要保存修改吗？',
+          save: '保存并切换',
+        },
+        create: {
+          title: '新建样式前要保存修改吗？',
+          save: '保存并新建',
+        },
       },
       picker: {
         title: '样式设置 · {scope}',

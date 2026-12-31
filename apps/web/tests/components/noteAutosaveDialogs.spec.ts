@@ -174,8 +174,8 @@ describe('笔记自动保存对话框与提示条', () => {
     expect(document.querySelector('[data-test="note-leave-error"]')).toBeNull()
     expect(
       document
-        .querySelector('.note-leave-actions')
-        ?.classList.contains('note-leave-actions-stacked'),
+        .querySelector('.editor-leave-actions')
+        ?.classList.contains('editor-leave-actions-stacked'),
     ).toBe(true)
     expect(
       document.querySelector('[data-test="note-leave-cancel"]')?.hasAttribute('disabled'),

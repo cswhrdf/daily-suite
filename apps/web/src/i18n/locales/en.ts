@@ -816,6 +816,8 @@ const en = {
         boundNotes: '{count} notes',
         boundGlobal: 'Global',
         unbound: 'Unbound',
+        draftName: 'Untitled style',
+        draftMeta: 'New draft · auto-creates once a name is entered',
         globalCardTitle: 'Global binding',
         globalCardDescription:
           'Each style has its own global binding switch, and multiple styles can be active at once. Style settings dialogs only show inherited global styles; change bindings here.',
@@ -838,13 +840,13 @@ const en = {
         copy: 'Copy all',
         copied: 'Style CSS copied.',
         copyFailed: 'Copy failed. Copy it manually.',
-        saved: 'Saved',
-        unsaved: 'Unsaved changes',
-        saving: 'Saving…',
         saveError: 'Save failed: {message}',
-        reset: 'Reset',
-        delete: 'Delete',
+        status: {
+          idle: 'Auto-creates once a name is entered',
+        },
+        retry: 'Retry saving',
         save: 'Save',
+        delete: 'Delete',
       },
       feedback: {
         created: 'Style “{name}” created.',
@@ -873,10 +875,25 @@ const en = {
         cancel: 'Cancel',
       },
       leave: {
-        title: 'Discard unsaved changes before leaving?',
         message: 'The style name or CSS has unsaved changes.',
-        keep: 'Keep editing',
+        cancel: 'Cancel',
         discard: 'Discard changes',
+        saving: 'Saving…',
+        saveFailed: 'Saving failed. Try again or discard your changes.',
+        nameHint:
+          "The style name is empty, so it can't be saved. Go back to enter a name, or discard your changes.",
+        route: {
+          title: 'Save changes before leaving?',
+          save: 'Save and leave',
+        },
+        switch: {
+          title: 'Save changes before switching styles?',
+          save: 'Save and switch',
+        },
+        create: {
+          title: 'Save changes before creating a new style?',
+          save: 'Save and create',
+        },
       },
       picker: {
         title: 'Style settings · {scope}',

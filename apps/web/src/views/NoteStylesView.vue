@@ -6,6 +6,7 @@ import { useDisplay } from 'vuetify'
 
 import type { ApiError } from '@/api/errors'
 import type { NoteStyle } from '@/api/styles'
+import EditorLeaveDialog from '@/components/notes/EditorLeaveDialog.vue'
 import StyleCssEditor from '@/components/notes/StyleCssEditor.vue'
 import StylePreviewPanel from '@/components/notes/StylePreviewPanel.vue'
 import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
@@ -14,6 +15,7 @@ import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppInlineError from '@/components/shared/AppInlineError.vue'
 import { useShortcut } from '@/composables/useShortcut'
 import { useSnackbar } from '@/composables/useSnackbar'
+import { useStyleAutosave } from '@/composables/useStyleAutosave'
 import { useNotesStore } from '@/stores/notes'
 import { useStylesStore } from '@/stores/styles'
 import { useUiStore } from '@/stores/ui'
@@ -27,6 +29,10 @@ import {
 
 type ConfirmKind = 'disable-global' | 'delete'
 type EditorTab = 'edit' | 'preview'
+/** 离开保护的三种触发场景：不同场景只差标题与主按钮动词。 */
+type LeaveKind = 'route' | 'switch' | 'create'
+/** 状态簇展示态：在调度器四态外加上新建空草稿的 idle。 */
+type SaveState = 'idle' | 'saved' | 'saving' | 'unsaved' | 'offline' | 'error'
 
 const PREVIEW_VISIBLE_STORAGE_KEY = 'daily-suite.note-styles.preview-visible'
 const EDITOR_NARROW_WIDTH = 720
@@ -43,8 +49,6 @@ const draftName = ref('')
 const draftCss = ref('')
 const savedSnapshot = ref(snapshotOf('', ''))
 const editingNew = ref(false)
-const saving = ref(false)
-const saveError = ref('')
 const nameError = ref('')
 const mobilePane = ref<'list' | 'editor'>('list')
 const editorTab = ref<EditorTab>('edit')
@@ -60,6 +64,9 @@ const confirmKind = ref<ConfirmKind>('delete')
 const confirmTarget = ref<NoteStyle | null>(null)
 const confirmBusy = ref(false)
 const leaveOpen = ref(false)
+const leaveKind = ref<LeaveKind>('route')
+const leaveBusy = ref(false)
+const leaveError = ref('')
 let leaveResolver: ((allow: boolean) => void) | null = null
 
 const selectedStyle = computed<NoteStyle | null>(
@@ -84,9 +91,58 @@ const refreshError = computed<ApiError | null>(() =>
 )
 const dirty = computed(() =>
   editingNew.value
-    ? draftName.value !== '' || draftCss.value !== ''
-    : snapshotOf(draftName.value, draftCss.value) !== savedSnapshot.value,
+    ? draftName.value.trim() !== '' || draftCss.value !== ''
+    : snapshotOf(draftName.value.trim(), draftCss.value) !== savedSnapshot.value,
 )
+const autosave = useStyleAutosave({
+  getStyleId: () => (editingNew.value ? null : stylesStore.selectedId),
+  getPayload: () => {
+    const name = draftName.value.trim()
+    return name === '' ? null : { name, css: draftCss.value }
+  },
+  isDirty: () => dirty.value,
+  saveCreate: (input) => stylesStore.create(input),
+  saveUpdate: (id, input) => stylesStore.update(id, input),
+  onSaved: (style, payload, meta) => {
+    savedSnapshot.value = snapshotOf(payload.name, payload.css)
+    if (meta.created) {
+      editingNew.value = false
+      stylesStore.select(style.id)
+    }
+    if (meta.source === 'manual') {
+      snackbar.success(
+        meta.created
+          ? t('notes.styles.feedback.created', { name: payload.name })
+          : t('notes.styles.feedback.updated', { name: payload.name }),
+      )
+    }
+  },
+  onError: (error, source) => {
+    if (source === 'manual') {
+      snackbar.rollback(t('notes.styles.feedback.rollback', { message: error.message }))
+    }
+  },
+})
+const saving = computed(() => autosave.saving.value)
+/** 新建空草稿展示 idle，其余直接透出调度器状态。 */
+const saveState = computed<SaveState>(() =>
+  editingNew.value && !dirty.value ? 'idle' : autosave.status.value,
+)
+const saveStatusLabel = computed(() => {
+  const state = saveState.value
+  if (state === 'idle') {
+    return t('notes.styles.editor.status.idle')
+  }
+  if (state === 'error') {
+    return t('notes.styles.editor.saveError', { message: autosave.errorMessage.value })
+  }
+  return toValue(smAndDown)
+    ? t(`notes.editor.status.short.${state}`)
+    : t(`notes.editor.status.${state}`)
+})
+/** 手动保存的禁用规则；名称为空时保存按钮仍可点，用于触发必填校验。 */
+const saveDisabled = computed(() => !dirty.value || saving.value || confirmBusy.value)
+const leaveNameMissing = computed(() => draftName.value.trim() === '')
 /** 窄容器下切到预览段时，工具栏操作不作用于不可见的编辑器。 */
 const previewingNarrow = computed(() => editorNarrow.value && editorTab.value === 'preview')
 const canUndoDisabled = computed(() => !canUndo.value || previewingNarrow.value)
@@ -96,15 +152,10 @@ const cssBytes = computed(() => new TextEncoder().encode(draftCss.value).length)
 const effectiveName = computed(() =>
   draftName.value.trim() === '' ? t('notes.styles.list.title') : draftName.value.trim(),
 )
-const saveStatusText = computed(() => {
-  if (saving.value) {
-    return t('notes.styles.editor.saving')
-  }
-  if (saveError.value !== '') {
-    return t('notes.styles.editor.saveError', { message: saveError.value })
-  }
-  return dirty.value ? t('notes.styles.editor.unsaved') : t('notes.styles.editor.saved')
-})
+/** 列表占位行展示的名称：空草稿回退「未命名样式」。 */
+const draftRowName = computed(() =>
+  draftName.value.trim() === '' ? t('notes.styles.list.draftName') : draftName.value.trim(),
+)
 const confirmTitle = computed(() => {
   const target = confirmTarget.value
   if (target === null) {
@@ -211,6 +262,7 @@ function syncDraft(style: NoteStyle | null): void {
   editorTab.value = 'edit'
   canUndo.value = false
   canRedo.value = false
+  autosave.reset()
 }
 
 function folderBindingCount(styleId: number): number {
@@ -260,23 +312,33 @@ async function load(): Promise<void> {
   }
 }
 
-function selectStyle(id: number): void {
+async function selectStyle(id: number): Promise<void> {
+  if (!editingNew.value && stylesStore.selectedId === id) {
+    if (toValue(smAndDown)) {
+      mobilePane.value = 'editor'
+    }
+    return
+  }
+  if (!(await ensureSaved('switch'))) {
+    return
+  }
   const style = stylesStore.styles.find((item) => item.id === id) ?? null
   editingNew.value = false
   stylesStore.select(style?.id ?? null)
   syncDraft(style)
-  saveError.value = ''
   nameError.value = ''
   if (toValue(smAndDown)) {
     mobilePane.value = 'editor'
   }
 }
 
-function startCreate(): void {
+async function startCreate(): Promise<void> {
+  if (!(await ensureSaved('create'))) {
+    return
+  }
   editingNew.value = true
   stylesStore.select(null)
   syncDraft(null)
-  saveError.value = ''
   nameError.value = ''
   mobilePane.value = 'editor'
   void nextTick(() => {
@@ -297,22 +359,20 @@ function updateName(value: string): void {
   if (nameError.value !== '') {
     nameError.value = ''
   }
-  saveError.value = ''
+  autosave.markChanged()
 }
 
 function updateCss(value: string): void {
   draftCss.value = value
-  saveError.value = ''
+  autosave.markChanged()
 }
 
 function undo(): void {
   cssEditorRef.value?.runHistory('undo')
-  saveError.value = ''
 }
 
 function redo(): void {
   cssEditorRef.value?.runHistory('redo')
-  saveError.value = ''
 }
 
 async function copyCss(): Promise<void> {
@@ -324,62 +384,23 @@ async function copyCss(): Promise<void> {
   }
 }
 
-function resetDraft(): void {
-  saveError.value = ''
-  nameError.value = ''
-  editorTab.value = 'edit'
-  if (editingNew.value) {
-    draftName.value = ''
-    draftCss.value = ''
-    canUndo.value = false
-    canRedo.value = false
+/** 手动保存：与快捷键共用同一 guard；名称为空时只做校验不发请求。 */
+async function manualSave(): Promise<void> {
+  if (saveDisabled.value) {
     return
   }
-  syncDraft(selectedStyle.value)
-}
-
-async function save(): Promise<void> {
-  if (saving.value) {
-    return
-  }
-  const name = draftName.value.trim()
-  if (name === '') {
+  if (leaveNameMissing.value) {
     nameError.value = t('notes.styles.editor.nameRequired')
     focusName()
     return
   }
-  const wasNew = editingNew.value
-  const selectedId = stylesStore.selectedId
-  saving.value = true
-  saveError.value = ''
   nameError.value = ''
-  try {
-    let saved: NoteStyle | undefined
-    if (wasNew) {
-      saved = await stylesStore.create({ name, css: draftCss.value })
-    } else if (selectedId === null) {
-      return
-    } else {
-      saved = await stylesStore.update(selectedId, { name, css: draftCss.value })
-    }
-    if (saved === undefined) {
-      return
-    }
-    editingNew.value = false
-    stylesStore.select(saved.id)
-    syncDraft(saved)
-    snackbar.success(
-      wasNew
-        ? t('notes.styles.feedback.created', { name })
-        : t('notes.styles.feedback.updated', { name }),
-    )
-  } catch (error: unknown) {
-    const message = (error as ApiError).message
-    saveError.value = message
-    snackbar.rollback(t('notes.styles.feedback.rollback', { message }))
-  } finally {
-    saving.value = false
-  }
+  await autosave.flush('manual')
+}
+
+/** error 态重试：清零退避计数并立即重新提交同一草稿。 */
+async function retrySave(): Promise<void> {
+  await autosave.retry()
 }
 
 function requestGlobalToggle(style: NoteStyle): void {
@@ -478,24 +499,86 @@ async function performDelete(style: NoteStyle): Promise<void> {
   }
 }
 
-function handleLeaveUpdate(value: boolean): void {
-  if (!value) {
-    cancelLeave()
-  }
+/** 打开三选离开对话框，等待用户决定是否继续当前动作。 */
+function openLeaveDialog(kind: LeaveKind): Promise<boolean> {
+  leaveKind.value = kind
+  leaveError.value = ''
+  leaveBusy.value = false
+  leaveOpen.value = true
+  return new Promise<boolean>((resolve) => {
+    leaveResolver = resolve
+  })
 }
 
-function confirmLeave(): void {
+/** 关闭对话框并归还用户的决定。 */
+function settleLeave(allow: boolean): void {
   leaveOpen.value = false
+  leaveBusy.value = false
+  leaveError.value = ''
   const resolve = leaveResolver
   leaveResolver = null
-  resolve?.(true)
+  resolve?.(allow)
+}
+
+/**
+ * 覆盖草稿前的保存保护：先暂停自动保存并尝试 flush，已干净直接放行；
+ * 仍脏或名称为空时弹出三选对话框等待用户决定。
+ */
+async function ensureSaved(kind: LeaveKind): Promise<boolean> {
+  if (!isDraftDirty()) {
+    return true
+  }
+  if (leaveOpen.value) {
+    return false
+  }
+  autosave.suspend()
+  if (leaveNameMissing.value) {
+    return await openLeaveDialog(kind)
+  }
+  await autosave.flush('auto')
+  if (!isDraftDirty()) {
+    autosave.resume()
+    return true
+  }
+  return await openLeaveDialog(kind)
+}
+
+/** 草稿是否仍与保存基线不一致；独立函数避免守卫内窄化影响 await 后的重新判定。 */
+function isDraftDirty(): boolean {
+  return dirty.value
 }
 
 function cancelLeave(): void {
-  leaveOpen.value = false
-  const resolve = leaveResolver
-  leaveResolver = null
-  resolve?.(false)
+  autosave.resume()
+  settleLeave(false)
+}
+
+function discardLeave(): void {
+  autosave.reset()
+  settleLeave(true)
+}
+
+async function saveAndLeave(): Promise<void> {
+  leaveBusy.value = true
+  leaveError.value = ''
+  await autosave.flush('manual')
+  leaveBusy.value = false
+  if (!isDraftDirty()) {
+    settleLeave(true)
+    return
+  }
+  leaveError.value = t('notes.styles.leave.saveFailed')
+}
+
+/** 脏草稿时拦截浏览器关页/刷新，由浏览器弹出原生确认。 */
+function handleBeforeUnload(event: BeforeUnloadEvent): void {
+  if (!dirty.value || saving.value) {
+    return
+  }
+  event.preventDefault()
+  // 旧版 Chromium 需要写入 returnValue 才会弹出离开确认。
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  event.returnValue = ''
 }
 
 function focusName(): void {
@@ -516,7 +599,7 @@ function handleRenameKey(event: KeyboardEvent): void {
 useShortcut(
   [SHORTCUTS.saveNote],
   () => {
-    void save()
+    void manualSave()
   },
   { register: 'page', enabled: () => hasEditor.value },
 )
@@ -532,28 +615,19 @@ watch(
 onMounted(() => {
   syncDraft(selectedStyle.value)
   window.addEventListener('keydown', handleRenameKey)
+  window.addEventListener('beforeunload', handleBeforeUnload)
   uiStore.registerShortcuts(['rename'], 'page')
   void load()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleRenameKey)
+  window.removeEventListener('beforeunload', handleBeforeUnload)
   uiStore.unregisterShortcuts(['rename'], 'page')
   stopEditorResizeObserver()
 })
 
-onBeforeRouteLeave(async () => {
-  if (!dirty.value) {
-    return true
-  }
-  if (leaveOpen.value) {
-    return false
-  }
-  return await new Promise<boolean>((resolve) => {
-    leaveResolver = resolve
-    leaveOpen.value = true
-  })
-})
+onBeforeRouteLeave(() => ensureSaved('route'))
 </script>
 
 <template>
@@ -637,7 +711,7 @@ onBeforeRouteLeave(async () => {
         <v-skeleton-loader v-if="initialLoading" aria-hidden="true" type="list-item-two-line@5" />
         <template v-else>
           <app-empty-state
-            v-if="stylesStore.styles.length === 0"
+            v-if="stylesStore.styles.length === 0 && !editingNew"
             data-test="styles-empty-state"
             :description="t('notes.styles.list.emptyDescription')"
             icon="mdi-palette-outline"
@@ -650,6 +724,16 @@ onBeforeRouteLeave(async () => {
             </template>
           </app-empty-state>
           <ul v-else class="note-styles-rows">
+            <li
+              v-if="editingNew"
+              class="note-styles-row-item note-styles-row-draft"
+              data-test="style-row-draft"
+            >
+              <span class="note-styles-row">
+                <span class="note-styles-row-name">{{ draftRowName }}</span>
+                <span class="note-styles-row-meta">{{ t('notes.styles.list.draftMeta') }}</span>
+              </span>
+            </li>
             <li v-for="style in stylesStore.styles" :key="style.id" class="note-styles-row-item">
               <button
                 :aria-current="
@@ -754,6 +838,58 @@ onBeforeRouteLeave(async () => {
         </header>
 
         <div class="note-styles-toolbar">
+          <span
+            class="note-styles-save-status"
+            :class="`note-styles-save-status-${saveState}`"
+            :data-state="saveState"
+          >
+            <span
+              aria-atomic="true"
+              aria-live="polite"
+              class="note-styles-save-status-live"
+              :data-just-saved="autosave.justSaved.value ? 'true' : undefined"
+              data-test="style-save-status"
+              role="status"
+            >
+              <span aria-hidden="true" class="note-styles-save-status-icon">
+                <v-icon
+                  v-if="saveState === 'saved' && autosave.justSaved.value"
+                  icon="mdi-check-circle-outline"
+                  size="14"
+                />
+                <v-icon
+                  v-else-if="saveState === 'saving'"
+                  class="note-styles-save-status-spin"
+                  icon="mdi-progress-clock"
+                  size="14"
+                />
+                <v-icon
+                  v-else-if="saveState === 'offline'"
+                  icon="mdi-cloud-off-outline"
+                  size="14"
+                />
+                <v-icon
+                  v-else-if="saveState === 'error'"
+                  icon="mdi-alert-circle-outline"
+                  size="14"
+                />
+                <span v-else class="note-styles-save-dot" />
+              </span>
+              <span class="note-styles-save-status-label">{{ saveStatusLabel }}</span>
+            </span>
+            <v-btn
+              v-if="saveState === 'error'"
+              :aria-label="t('notes.styles.editor.retry')"
+              class="note-styles-save-retry"
+              color="error"
+              data-test="style-save-retry"
+              icon="mdi-refresh"
+              size="small"
+              :title="t('notes.styles.editor.retry')"
+              variant="text"
+              @click="retrySave"
+            />
+          </span>
           <v-chip class="note-styles-toolbar-meta" rounded="pill" size="x-small">
             {{ t('notes.styles.editor.cssChip') }}
           </v-chip>
@@ -840,6 +976,37 @@ onBeforeRouteLeave(async () => {
             variant="text"
             @click="copyCss"
           />
+          <v-divider class="note-styles-toolbar-sep" vertical />
+          <v-btn
+            :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.saveNote)"
+            :aria-label="t('notes.styles.editor.save')"
+            class="note-styles-save-btn"
+            color="primary"
+            data-test="style-save"
+            :disabled="saveDisabled"
+            :loading="saving"
+            prepend-icon="mdi-content-save-outline"
+            size="small"
+            :title="t('notes.styles.editor.save')"
+            variant="flat"
+            @click="manualSave"
+          >
+            <span class="note-styles-save-label">{{ t('notes.styles.editor.save') }}</span>
+          </v-btn>
+          <v-btn
+            :aria-label="t('notes.styles.editor.delete')"
+            class="note-styles-delete-btn"
+            color="error"
+            data-test="style-delete"
+            :disabled="editingNew || selectedStyle === null || saving || confirmBusy"
+            prepend-icon="mdi-trash-can-outline"
+            size="small"
+            :title="t('notes.styles.editor.delete')"
+            variant="text"
+            @click="selectedStyle !== null && requestDelete(selectedStyle)"
+          >
+            <span class="note-styles-delete-label">{{ t('notes.styles.editor.delete') }}</span>
+          </v-btn>
         </div>
 
         <div
@@ -854,53 +1021,11 @@ onBeforeRouteLeave(async () => {
             :label="t('notes.styles.editor.cssLabel', { name: effectiveName })"
             :placeholder="t('notes.styles.editor.cssPlaceholder')"
             @history-change="handleHistoryChange"
-            @save="save"
+            @save="manualSave"
             @update:css="updateCss"
           />
           <style-preview-panel class="note-styles-preview" :css="draftCss" />
         </div>
-
-        <footer class="note-styles-footer">
-          <span
-            class="note-styles-save-status"
-            :class="{
-              'note-styles-save-status-dirty': dirty && !saving && saveError === '',
-              'note-styles-save-status-error': saveError !== '',
-            }"
-            data-test="style-save-status"
-            role="status"
-          >
-            <span aria-hidden="true" class="note-styles-save-dot" />
-            {{ saveStatusText }}
-          </span>
-          <v-spacer />
-          <v-btn
-            data-test="style-reset"
-            :disabled="!dirty || saving"
-            variant="text"
-            @click="resetDraft"
-          >
-            {{ t('notes.styles.editor.reset') }}
-          </v-btn>
-          <v-btn
-            color="error"
-            data-test="style-delete"
-            :disabled="editingNew || selectedStyle === null || saving"
-            variant="text"
-            @click="selectedStyle !== null && requestDelete(selectedStyle)"
-          >
-            {{ t('notes.styles.editor.delete') }}
-          </v-btn>
-          <v-btn
-            :aria-keyshortcuts="ariaKeyshortcuts(SHORTCUTS.saveNote)"
-            color="primary"
-            data-test="style-save"
-            :loading="saving"
-            @click="save"
-          >
-            {{ t('notes.styles.editor.save') }}
-          </v-btn>
-        </footer>
       </section>
 
       <section
@@ -929,18 +1054,22 @@ onBeforeRouteLeave(async () => {
       @update:model-value="handleConfirmUpdate"
     />
 
-    <app-confirm-dialog
-      cancel-data-test="style-leave-cancel"
-      :cancel-text="t('notes.styles.leave.keep')"
-      confirm-color="warning"
-      confirm-data-test="style-leave-discard"
-      :confirm-text="t('notes.styles.leave.discard')"
+    <editor-leave-dialog
+      :busy="leaveBusy"
+      :cancel-text="t('notes.styles.leave.cancel')"
+      :discard-text="t('notes.styles.leave.discard')"
+      :error-message="leaveError"
       :message="t('notes.styles.leave.message')"
       :model-value="leaveOpen"
-      :title="t('notes.styles.leave.title')"
+      :name-hint="leaveNameMissing ? t('notes.styles.leave.nameHint') : ''"
+      :save-disabled="leaveNameMissing"
+      :save-text="t(`notes.styles.leave.${leaveKind}.save`)"
+      :saving-text="t('notes.styles.leave.saving')"
+      test-prefix="style-leave"
+      :title="t(`notes.styles.leave.${leaveKind}.title`)"
       @cancel="cancelLeave"
-      @confirm="confirmLeave"
-      @update:model-value="handleLeaveUpdate"
+      @discard="discardLeave"
+      @save="saveAndLeave"
     />
   </section>
 </template>
@@ -1077,12 +1206,17 @@ onBeforeRouteLeave(async () => {
   border: 0;
 }
 
+.note-styles-row-item:has(.note-styles-row-selected) {
+  background: rgb(var(--v-theme-primary-container));
+}
+
 .note-styles-row-selected {
   color: rgb(var(--v-theme-on-primary-container));
 }
 
-.note-styles-row-item:has(.note-styles-row-selected) {
-  background: rgb(var(--v-theme-primary-container));
+/* 新建占位行不可点击：仅展示草稿名称与提示，不提供开关与菜单。 */
+.note-styles-row-draft .note-styles-row {
+  cursor: default;
 }
 
 .note-styles-row-name {
@@ -1250,11 +1384,103 @@ onBeforeRouteLeave(async () => {
 
 .note-styles-toolbar {
   display: flex;
+  flex-wrap: nowrap;
   gap: var(--v-style-spacing-2);
   align-items: center;
   min-height: 36px;
   padding-inline: var(--v-style-spacing-5);
   border-bottom: var(--v-style-border-divider);
+}
+
+.note-styles-toolbar > * {
+  flex-shrink: 0;
+}
+
+.note-styles-save-status {
+  display: inline-flex;
+  flex-shrink: 1;
+  gap: var(--v-style-spacing-1);
+  align-items: center;
+  min-width: 0;
+  color: rgb(var(--v-theme-on-surface-variant));
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.note-styles-save-status-live {
+  display: inline-flex;
+  gap: var(--v-style-spacing-1);
+  align-items: center;
+  min-width: 0;
+}
+
+.note-styles-save-status-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  justify-content: center;
+  width: 14px;
+}
+
+.note-styles-save-status-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-styles-save-dot {
+  width: 6px;
+  height: 6px;
+  background: currentcolor;
+  border-radius: var(--v-style-radius-circle);
+}
+
+.note-styles-save-status-idle,
+.note-styles-save-status-saving {
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
+.note-styles-save-status-saved {
+  color: rgb(var(--v-theme-success));
+}
+
+.note-styles-save-status-saving .note-styles-save-status-icon {
+  animation: note-styles-save-spin 1.2s linear infinite;
+}
+
+.note-styles-save-status-unsaved,
+.note-styles-save-status-offline {
+  color: rgb(var(--v-theme-warning));
+}
+
+.note-styles-save-status-error {
+  color: rgb(var(--v-theme-error));
+}
+
+.note-styles-save-retry {
+  flex-shrink: 0;
+}
+
+.note-styles-save-btn {
+  flex-shrink: 0;
+}
+
+.note-styles-delete-btn {
+  flex-shrink: 0;
+}
+
+.note-styles-toolbar-sep {
+  flex-shrink: 0;
+  height: 20px;
+}
+
+@keyframes note-styles-save-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .note-styles-stats {
@@ -1309,6 +1535,12 @@ onBeforeRouteLeave(async () => {
     display: none;
   }
 
+  /* 窄容器收成仅图标：保留 aria-label / title，文字视觉隐藏。 */
+  .note-styles-save-label,
+  .note-styles-delete-label {
+    display: none;
+  }
+
   .note-styles-editor-tabs {
     display: inline-flex;
   }
@@ -1327,37 +1559,10 @@ onBeforeRouteLeave(async () => {
   }
 }
 
-.note-styles-footer {
-  display: flex;
-  flex-shrink: 0;
-  gap: var(--v-style-spacing-2);
-  align-items: center;
-  min-height: 56px;
-  padding-inline: var(--v-style-spacing-5);
-  border-top: var(--v-style-border-divider);
-}
-
-.note-styles-save-status {
-  display: inline-flex;
-  gap: var(--v-style-spacing-2);
-  align-items: center;
-  font-size: 12px;
-  color: rgb(var(--v-theme-success));
-}
-
-.note-styles-save-dot {
-  width: 8px;
-  height: 8px;
-  background: currentcolor;
-  border-radius: var(--v-style-radius-full);
-}
-
-.note-styles-save-status-dirty {
-  color: rgb(var(--v-theme-warning));
-}
-
-.note-styles-save-status-error {
-  color: rgb(var(--v-theme-error));
+@media (prefers-reduced-motion: reduce) {
+  .note-styles-save-status-saving .note-styles-save-status-icon {
+    animation: none;
+  }
 }
 
 @media (width <= 600px) {
@@ -1374,9 +1579,50 @@ onBeforeRouteLeave(async () => {
     padding-inline: var(--v-style-spacing-3);
   }
 
-  .note-styles-toolbar,
-  .note-styles-footer {
+  .note-styles-toolbar {
+    gap: var(--v-style-spacing-1);
     padding-inline: var(--v-style-spacing-3);
+  }
+
+  .note-styles-toolbar-sep {
+    display: none;
+  }
+
+  .note-styles-editor-global-label {
+    display: none;
+  }
+
+  .note-styles-row-item {
+    padding-inline: var(--v-style-spacing-3);
+  }
+}
+
+/* ≤600px 时已保存/保存中只留图标，避免挤掉右侧操作按钮。 */
+@media (width < 600px) {
+  .note-styles-save-status-saved .note-styles-save-status-label,
+  .note-styles-save-status-saving .note-styles-save-status-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* 极窄屏：保存失败文案也退化为图标 + 重试按钮，工具栏内边距降档。 */
+@media (width <= 360px) {
+  .note-styles-toolbar {
+    padding-inline: var(--v-style-spacing-2);
+  }
+
+  .note-styles-save-status-error .note-styles-save-status-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 </style>
