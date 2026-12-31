@@ -941,9 +941,6 @@ const zhCN = {
       },
     },
     sharing: {
-      entry: {
-        backToMine: '返回我的笔记',
-      },
       list: {
         clearFilters: '清除筛选',
         refresh: '刷新共享笔记',

@@ -6,6 +6,7 @@ import type { ApiError } from '@/api/errors'
 import type { Folder } from '@/api/folders'
 import type { Note } from '@/api/notes'
 import NotesTreeLevel from '@/components/notes/NotesTreeLevel.vue'
+import NotesViewSwitch from '@/components/notes/NotesViewSwitch.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import AppErrorState from '@/components/shared/AppErrorState.vue'
 import AppInlineError from '@/components/shared/AppInlineError.vue'
@@ -475,30 +476,12 @@ defineExpose({ createFolder, focusSearch })
     :class="{ 'notes-browser-dragging': dragging }"
   >
     <header class="notes-browser-header">
-      <div
-        :aria-label="t('notes.browser.viewsLabel')"
-        class="notes-browser-view-toggle"
-        role="group"
-      >
-        <button
-          aria-current="page"
-          :aria-pressed="true"
-          class="notes-browser-view-btn notes-browser-view-btn-active"
-          data-test="browser-view-mine"
-          type="button"
-        >
-          {{ t('notes.browser.mineTab') }}
-        </button>
-        <button
-          :aria-pressed="false"
-          class="notes-browser-view-btn"
-          data-test="browser-view-shared"
-          type="button"
-          @click="emit('open-shared')"
-        >
-          {{ t('notes.browser.sharedTab') }}
-        </button>
-      </div>
+      <notes-view-switch
+        active="mine"
+        test-prefix="browser-view"
+        width="fill"
+        @select="emit('open-shared')"
+      />
       <v-tooltip location="top" open-on-focus :text="stylesEntryLabel">
         <template #activator="{ props: tooltipProps }">
           <v-btn
@@ -729,40 +712,6 @@ defineExpose({ createFolder, focusSearch })
   gap: var(--v-style-spacing-2);
   align-items: center;
   padding: var(--v-style-spacing-4);
-}
-
-.notes-browser-view-toggle {
-  display: flex;
-  flex: 1;
-  gap: var(--v-style-spacing-1);
-  min-width: 0;
-  padding: 2px;
-  background: rgb(var(--v-theme-surface-variant));
-  border-radius: var(--v-style-radius-lg);
-}
-
-.notes-browser-view-btn {
-  flex: 1;
-  min-width: 0;
-  min-height: 32px;
-  padding-inline: var(--v-style-spacing-2);
-  font: inherit;
-  font-size: 13px;
-  color: rgb(var(--v-theme-on-surface-variant));
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-  border-radius: var(--v-style-radius-md);
-}
-
-.notes-browser-view-btn-active {
-  color: rgb(var(--v-theme-on-primary-container));
-  background: rgb(var(--v-theme-primary-container));
-}
-
-.notes-browser-view-btn:focus-visible {
-  outline: 2px solid rgb(var(--v-theme-secondary));
-  outline-offset: 2px;
 }
 
 .notes-browser-styles-entry {

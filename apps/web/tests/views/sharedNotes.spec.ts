@@ -158,8 +158,12 @@ describe('SharedNotesView', () => {
       '从左侧选择一篇共享笔记',
     )
     const topbar = wrapper.get('.shared-notes-topbar').element
-    expect(topbar.firstElementChild?.getAttribute('data-test')).toBe('shared-back-mine')
-    expect(wrapper.get('[data-test="shared-back-mine"]').text()).toContain('返回我的笔记')
+    expect(topbar.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('笔记视图切换')
+    expect(wrapper.get('.shared-notes-topbar h1').text()).toBe('共享笔记')
+    expect(wrapper.get('[data-test="shared-view-shared"]').text()).toBe('共享笔记')
+    expect(wrapper.get('[data-test="shared-view-shared"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.get('[data-test="shared-view-mine"]').text()).toBe('我的笔记')
+    expect(wrapper.get('[data-test="shared-view-mine"]').attributes('aria-current')).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -288,16 +292,14 @@ describe('SharedNotesView', () => {
     wrapper.unmount()
   })
 
-  it('移动端隐藏标题区并切换目录与详情面板，提供返回我的笔记图标入口', async () => {
+  it('移动端保留统一分段切换并切换目录与详情面板', async () => {
     display.smAndDown = true
     const { wrapper, router } = await mountView()
-    expect(wrapper.get('[data-test="shared-back-mine"]').text()).toBe('')
-    expect(wrapper.get('[data-test="shared-back-mine"] .v-icon').classes()).toContain(
-      'mdi-arrow-left',
-    )
+    expect(wrapper.get('[data-test="shared-view-shared"]').text()).toBe('共享笔记')
+    expect(wrapper.get('[data-test="shared-view-shared"]').attributes('aria-current')).toBe('page')
     expect(
-      wrapper.get('.shared-notes-topbar').element.firstElementChild?.getAttribute('data-test'),
-    ).toBe('shared-back-mine')
+      wrapper.get('.shared-notes-topbar').element.firstElementChild?.getAttribute('class'),
+    ).toContain('shared-notes-sr-only')
     expect(wrapper.get('.shared-notes-detail').attributes('style')).toContain('display: none')
 
     await router.push('/notes/shared/9')
@@ -307,9 +309,13 @@ describe('SharedNotesView', () => {
     wrapper.unmount()
   })
 
-  it('返回我的笔记跳转笔记页，未卸载前的防抖定时器在卸载时取消', async () => {
+  it('分段切换回我的笔记跳转笔记页，激活段点击不重复导航，卸载时取消防抖', async () => {
     const { wrapper, router } = await mountView()
-    await wrapper.get('[data-test="shared-back-mine"]').trigger('click')
+    await wrapper.get('[data-test="shared-view-shared"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/notes/shared')
+
+    await wrapper.get('[data-test="shared-view-mine"]').trigger('click')
     await vi.waitFor(() => {
       expect(router.currentRoute.value.path).toBe('/notes')
     })

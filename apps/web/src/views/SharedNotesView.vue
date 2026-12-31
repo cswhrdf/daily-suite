@@ -6,6 +6,7 @@ import { useDisplay } from 'vuetify'
 
 import SharedNotesBrowser from '@/components/notes/SharedNotesBrowser.vue'
 import SharedNotesSearchField from '@/components/notes/SharedNotesSearchField.vue'
+import NotesViewSwitch from '@/components/notes/NotesViewSwitch.vue'
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import { useShortcut } from '@/composables/useShortcut'
 import { useNotesStore } from '@/stores/notes'
@@ -92,7 +93,8 @@ function clearQuery(): void {
   query.value = ''
 }
 
-function backToMine(): void {
+/** 分段切换：共享页只会抛出“我的笔记”，据此返回笔记页。 */
+function goMine(): void {
   void router.push('/notes')
 }
 
@@ -133,38 +135,16 @@ onBeforeUnmount(() => {
   <section class="shared-notes-view">
     <div class="shared-notes-workspace">
       <header class="shared-notes-topbar">
-        <v-btn
-          v-if="!smAndDown"
-          data-test="shared-back-mine"
-          prepend-icon="mdi-arrow-left"
+        <h1 class="shared-notes-sr-only">{{ t('notes.sharing.workspace.title') }}</h1>
+        <notes-view-switch active="shared" test-prefix="shared-view" width="hug" @select="goMine" />
+        <v-chip
+          class="shared-notes-author-count"
+          data-test="shared-author-count"
           size="small"
-          variant="text"
-          @click="backToMine"
+          variant="tonal"
         >
-          {{ t('notes.sharing.entry.backToMine') }}
-        </v-btn>
-        <v-btn
-          v-else
-          :aria-label="t('notes.sharing.entry.backToMine')"
-          data-test="shared-back-mine"
-          icon="mdi-arrow-left"
-          size="small"
-          :title="t('notes.sharing.entry.backToMine')"
-          variant="text"
-          @click="backToMine"
-        />
-        <div class="shared-notes-heading">
-          <v-icon aria-hidden="true" color="primary" icon="mdi-share-variant-outline" size="24" />
-          <h1 class="shared-notes-title">{{ t('notes.sharing.workspace.title') }}</h1>
-          <v-chip
-            class="shared-notes-author-count"
-            data-test="shared-author-count"
-            size="small"
-            variant="tonal"
-          >
-            {{ t('notes.sharing.workspace.authorCount', { count: treeStore.authors.length }) }}
-          </v-chip>
-        </div>
+          {{ t('notes.sharing.workspace.authorCount', { count: treeStore.authors.length }) }}
+        </v-chip>
         <shared-notes-search-field ref="searchRef" v-model="query" />
         <v-btn
           :aria-label="t('notes.sharing.list.refresh')"
@@ -235,24 +215,18 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.shared-notes-heading {
-  display: flex;
-  flex-shrink: 0;
-  gap: var(--v-style-spacing-2);
-  align-items: center;
-  min-width: 0;
-}
-
-.shared-notes-title {
-  margin: 0;
-  color: rgb(var(--v-theme-on-surface));
-  font-size: 20px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 .shared-notes-author-count {
   flex-shrink: 0;
+}
+
+/* 视觉隐藏但保留标题地标，供读屏与文档大纲使用。 */
+.shared-notes-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .shared-notes-detail {
@@ -291,15 +265,33 @@ onBeforeUnmount(() => {
   }
 
   .shared-notes-topbar {
+    flex-wrap: wrap;
+    row-gap: var(--v-style-spacing-2);
+    min-height: 56px;
+    height: auto;
+    padding-block: var(--v-style-spacing-2);
     padding-inline: var(--v-style-spacing-3);
   }
 
-  .shared-notes-heading {
-    display: none;
+  /* 搜索框独占第二行，刷新按钮回到第一行行尾。 */
+  .shared-notes-topbar .shared-search-field {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  .shared-notes-topbar > [data-test='shared-refresh'] {
+    margin-inline-start: auto;
   }
 
   .shared-notes-detail {
     min-height: 0;
+  }
+}
+
+/* 极窄屏优先保证切换与搜索框，作者计数是次要信息。 */
+@media (width <= 359px) {
+  .shared-notes-author-count {
+    display: none;
   }
 }
 </style>

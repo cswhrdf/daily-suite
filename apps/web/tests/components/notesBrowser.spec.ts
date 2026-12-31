@@ -326,8 +326,10 @@ describe('NotesBrowser', () => {
     expect(activeEntry.attributes('aria-label')).toBe('打开样式设计页 · 已全局绑定 1 份')
     expect(activeEntry.classes()).toContain('text-primary')
     expect(activeEntry.find('.mdi-palette').exists()).toBe(true)
-    expect(wrapper.get('[data-test="browser-view-mine"]').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('[data-test="browser-view-mine"]').attributes('aria-current')).toBe('page')
 
+    await wrapper.get('[data-test="browser-view-mine"]').trigger('click')
+    expect(wrapper.emitted('open-shared')).toBeUndefined()
     await wrapper.get('[data-test="browser-view-shared"]').trigger('click')
     expect(wrapper.emitted('open-shared')).toHaveLength(1)
 

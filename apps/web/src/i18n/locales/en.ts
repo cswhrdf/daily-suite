@@ -950,9 +950,6 @@ const en = {
       },
     },
     sharing: {
-      entry: {
-        backToMine: 'Back to my notes',
-      },
       list: {
         clearFilters: 'Clear filters',
         refresh: 'Refresh shared notes',
