@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import DOMPurify from 'dompurify'
 import katex from 'katex'
+// 影子树内的 @font-face 不会被浏览器注册，KaTeX 字体会回退到系统字体导致符号变形；
+// 这里在文档级再引一次同一份 CSS 以注册字体，影子树内仍注入一份样式规则本体。
+import 'katex/dist/katex.min.css'
 import katexCss from 'katex/dist/katex.min.css?inline'
 import MarkdownIt from 'markdown-it'
 import mermaid from 'mermaid'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useTheme } from 'vuetify'
 
 import {
   buildScopedNoteCss,
@@ -25,6 +29,7 @@ import htmlStyleCss from '@/components/notes/extensions/htmlStyle.css?inline'
 import notePreviewContentCss from '@/components/notes/notePreviewContent.css?inline'
 import { attributeText, parseNoteIdList } from '@/utils/noteGraph'
 import { countBlockId, extractBlockContent } from '@/utils/noteBlocks'
+import { MERMAID_FONT_FAMILY, resolveMermaidThemeVariables } from '@/utils/mermaidTheme'
 import {
   extractMarkdownSection,
   resolveOwnTarget,
@@ -84,6 +89,9 @@ const emit = defineEmits<{
 
 const MAX_EMBED_DEPTH = 3
 const EMBED_COLLAPSE_LINE_THRESHOLD = 12
+/** 图表渲染失败时的错误条图标（MDI alert-circle-outline 的路径，内联 SVG 才能进入影子树）。 */
+const MERMAID_ERROR_ICON_PATH =
+  'M11,15H13V17H11V15M11,7H13V13H11V7M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20Z'
 let nextDiagramId = 0
 
 interface MermaidTarget {
@@ -116,6 +124,7 @@ interface EmbedTargetInfo {
 }
 
 const { t } = useI18n()
+const theme = useTheme()
 const previewElement = ref<HTMLElement | null>(null)
 // 预览根在每次渲染时会被 innerHTML 重写，故在 setup 期创建并重复挂载同一个 live region 节点。
 const announceRegion = document.createElement('span')
@@ -733,9 +742,53 @@ function prepareMermaidTargets(root: HTMLElement, revision: number): MermaidTarg
   })
 }
 
+function buildMermaidErrorIcon(): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', MERMAID_ERROR_ICON_PATH)
+  svg.append(path)
+  return svg
+}
+
+/** 渲染失败时在图表位放错误条：主文案固定本地化文案，原始异常消息作次要信息。 */
+function renderMermaidError(preview: HTMLElement, error: unknown): void {
+  preview.innerHTML = ''
+  const bar = document.createElement('div')
+  bar.className = 'note-mermaid-error'
+  const icon = document.createElement('span')
+  icon.className = 'note-mermaid-error-icon'
+  icon.append(buildMermaidErrorIcon())
+  const body = document.createElement('div')
+  body.className = 'note-mermaid-error-text'
+  const message = document.createElement('span')
+  message.textContent = t('notes.editor.view.diagramError')
+  body.append(message)
+  if (error instanceof Error) {
+    const detail = document.createElement('span')
+    detail.className = 'note-mermaid-error-detail'
+    detail.textContent = error.message
+    body.append(detail)
+  }
+  bar.append(icon, body)
+  preview.append(bar)
+}
+
 async function renderMermaid(target: MermaidTarget, revision: number): Promise<void> {
   try {
-    mermaid.initialize({ securityLevel: 'strict', startOnLoad: false })
+    // Mermaid 输出的是字面量颜色，不会跟随 --v-theme-*，故每次渲染前按当前主题重新初始化。
+    mermaid.initialize({
+      theme: 'base',
+      securityLevel: 'strict',
+      startOnLoad: false,
+      // 标签改用 SVG <text>：HTML 标签包在 foreignObject 里，会被只放行 SVG 的净化配置剥离。
+      htmlLabels: false,
+      fontFamily: MERMAID_FONT_FAMILY,
+      themeVariables: resolveMermaidThemeVariables(
+        theme.current.value.colors as Record<string, string>,
+      ),
+    })
     const { svg } = await mermaid.render(target.id, target.source)
     if (revision !== renderRevision) {
       document.getElementById(target.id)?.remove()
@@ -751,8 +804,7 @@ async function renderMermaid(target: MermaidTarget, revision: number): Promise<v
     if (revision !== renderRevision) {
       return
     }
-    target.preview.textContent =
-      error instanceof Error ? error.message : t('notes.editor.view.diagramError')
+    renderMermaidError(target.preview, error)
     target.container.dataset['status'] = 'error'
   }
 }
@@ -815,6 +867,7 @@ watch(
     () => props.sharedPathIndex,
     () => props.sourceKey,
     () => props.resolvedStyleCssList,
+    () => theme.current.value.dark,
   ],
   updatePreview,
   { flush: 'post' },

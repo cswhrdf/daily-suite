@@ -9,9 +9,12 @@ import {
   PLUGIN_KEY_MATH,
   PLUGIN_KEY_MERMAID,
 } from '@/components/notes/extensions'
+import vuetify from '@/plugins/vuetify'
+import { THEME_COLORS } from '@/theme/colors'
+import { MERMAID_FONT_FAMILY, resolveMermaidThemeVariables } from '@/utils/mermaidTheme'
 
 const mermaidMocks = vi.hoisted(() => ({
-  initialize: vi.fn<(config: { securityLevel: 'strict'; startOnLoad: false }) => void>(),
+  initialize: vi.fn<(config: Record<string, unknown>) => void>(),
   render: vi.fn<(id: string, source: string) => Promise<{ svg: string }>>(),
 }))
 
@@ -273,8 +276,12 @@ describe('NotePreview', () => {
     })
 
     expect(mermaidMocks.initialize).toHaveBeenCalledWith({
+      theme: 'base',
       securityLevel: 'strict',
       startOnLoad: false,
+      htmlLabels: false,
+      fontFamily: MERMAID_FONT_FAMILY,
+      themeVariables: resolveMermaidThemeVariables(THEME_COLORS.light),
     })
     expect(mermaidMocks.render).toHaveBeenCalledWith(
       expect.stringMatching(/^note-preview-mermaid-\d+-\d+$/),
@@ -288,7 +295,7 @@ describe('NotePreview', () => {
     wrapper.unmount()
   })
 
-  it('图表失败仅显示文本错误，非 Error 异常使用本地化回退', async () => {
+  it('Mermaid 渲染失败显示错误条，仅 Error 附带原始异常消息', async () => {
     mermaidMocks.render.mockReset()
     mermaidMocks.render
       .mockRejectedValueOnce(new Error('Mermaid 语法错误'))
@@ -301,12 +308,38 @@ describe('NotePreview', () => {
       expect(wrapper.findAll('.note-mermaid[data-status="error"]')).toHaveLength(2)
     })
 
-    const previews = wrapper.findAll('.note-mermaid-preview')
-    expect(previews.map((preview) => preview.text())).toEqual([
-      'Mermaid 语法错误',
-      '图表渲染失败。',
-    ])
-    expect(wrapper.find('.note-mermaid-preview svg').exists()).toBe(false)
+    const bars = wrapper.findAll('.note-mermaid-error')
+    expect(bars).toHaveLength(2)
+    expect(bars[0]?.find('.note-mermaid-error-icon svg').exists()).toBe(true)
+    expect(bars[0]?.text()).toBe('图表渲染失败。Mermaid 语法错误')
+    expect(bars[0]?.find('.note-mermaid-error-detail').text()).toBe('Mermaid 语法错误')
+    expect(bars[1]?.text()).toBe('图表渲染失败。')
+    expect(bars[1]?.find('.note-mermaid-error-detail').exists()).toBe(false)
+    expect(wrapper.find('.note-mermaid-preview > svg').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('切换主题后按当前主题颜色重新初始化并渲染 Mermaid', async () => {
+    const wrapper = await mountPreview('```mermaid\ngraph TD\n  A-->B\n```', [PLUGIN_KEY_MERMAID])
+    await vi.waitFor(() => {
+      expect(wrapper.get('.note-mermaid').attributes('data-status')).toBe('ready')
+    })
+    expect(mermaidMocks.render).toHaveBeenCalledTimes(1)
+
+    await vuetify.theme.change('dark')
+    await vi.waitFor(() => {
+      expect(mermaidMocks.render).toHaveBeenCalledTimes(2)
+    })
+    expect(mermaidMocks.initialize).toHaveBeenLastCalledWith({
+      theme: 'base',
+      securityLevel: 'strict',
+      startOnLoad: false,
+      htmlLabels: false,
+      fontFamily: MERMAID_FONT_FAMILY,
+      themeVariables: resolveMermaidThemeVariables(THEME_COLORS.dark),
+    })
+
+    await vuetify.theme.change('light')
     wrapper.unmount()
   })
 

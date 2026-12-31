@@ -112,7 +112,8 @@ export function mixColors(first: string, second: string, firstWeight: number): s
   ])
 }
 
-function requireToken(colors: ThemeColorMap, token: string): string {
+/** 取运行时主题颜色 token；缺失即抛错，避免带着空颜色继续渲染。 */
+export function requireToken(colors: ThemeColorMap, token: string): string {
   const value = colors[token]
   if (value === undefined) {
     throw new Error(`缺少主题颜色 token：${token}`)

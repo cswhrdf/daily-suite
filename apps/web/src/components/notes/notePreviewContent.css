@@ -48,9 +48,55 @@ svg {
   max-width: 100%;
 }
 
+.note-mermaid {
+  margin-block: var(--v-style-spacing-4);
+}
+
 .note-mermaid-preview {
-  margin-block: var(--v-style-spacing-3);
   overflow-x: auto;
+}
+
+/* 渲染成功后隐藏源码块，避免图表下方重复出现原始 markdown；失败与加载中仍保留源码。 */
+.note-mermaid[data-status='ready'] .note-mermaid-source {
+  display: none;
+}
+
+.note-mermaid-error {
+  display: flex;
+  gap: var(--v-style-spacing-2);
+  align-items: flex-start;
+  padding: var(--v-style-spacing-2) var(--v-style-spacing-3);
+  font-size: 0.875rem;
+  color: rgb(var(--v-theme-on-surface-variant));
+  background: transparent;
+  border: var(--v-style-border-dashed);
+  border-radius: var(--v-style-radius-lg);
+}
+
+.note-mermaid-error-icon {
+  display: flex;
+  flex: none;
+  color: rgb(var(--v-theme-error));
+}
+
+.note-mermaid-error-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  fill: currentcolor;
+}
+
+.note-mermaid-error-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.note-mermaid-error-detail {
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
 a.note-wikilink {

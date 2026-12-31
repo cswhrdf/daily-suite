@@ -71,6 +71,7 @@
 - **登录端点必须带尾斜杠** `/api/auth/login/`，不带会 301，浏览器把 POST 降级成 GET 得到 405。
 - **共享索引不含自己**：`GET /api/notes/shared/index/` 只返回他人可见公开笔记；`[[@当前用户名/标题]]`/自身跨用户引用由前端自己的 `titleIndex`/`selfIndex` 解析，别把后端索引改回包含自己；共享详情非 owner 的 `[[标题]]` 必须传空 `noteIndex`，仅 `[[@me/标题]]` 使用自己的 `selfIndex`。
 - **对话框与卡片圆角必须统一**：使用 `rounded="lg"`，移动端全屏面板使用 `'0'`；禁止使用 `rounded="xl"` 等过大圆角，避免观感突兀，新增弹窗也沿用该约定。圆角、层级、边框与间距的完整档位见 [主题样式](docs/design/theme-styles.md)。
+- **预览 Shadow DOM 里的 KaTeX 与 Mermaid**：影子树内的 `@font-face` 不会被浏览器注册，故 `NotePreview.vue` 必须在文档级再引入 `katex/dist/katex.min.css` 注册字体（影子树内仍注入样式规则本体），否则公式回退到系统字体、符号变形；Mermaid 必须 `htmlLabels: false`（HTML 标签在 `foreignObject` 里会被只放行 SVG 的净化配置剥离，节点变空白），并按当前 Vuetify 主题 token 以 `theme: 'base'` + `themeVariables`（`utils/mermaidTheme.ts`）在每次渲染前重新初始化，主题切换时才整篇重渲染。
 - **pnpm 需在 PATH**（本机 WSL 若未装，参考 `.vscode/tasks.json` 里的绝对路径）；安装必须 `--frozen-lockfile`。
 
 ## 基础镜像更新
