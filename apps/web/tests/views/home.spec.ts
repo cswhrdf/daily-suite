@@ -103,28 +103,67 @@ afterEach(() => {
 })
 
 describe('HomeView', () => {
-  it('勾选今日待办只更新领域实体，不重新请求聚合接口', async () => {
+  it('勾选今日待办只更新领域实体，并按当前月份静默刷新月历标记', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const response = dashboardFixture()
     const todo = at(response.today_todos, 0)
     const completed = { ...todo, status: 'done' as const }
-    mocks.fetchDashboard.mockResolvedValue(response)
+    const refreshed = {
+      ...response,
+      mini_calendar: [
+        { date: '2026-11-28', has_events: true, has_due_todos: false, has_completed_todos: true },
+      ],
+    }
+    mocks.fetchDashboard.mockResolvedValueOnce(response).mockResolvedValue(refreshed)
     mocks.updateTodo.mockResolvedValue(completed)
     const wrapper = await mountHome(pinia)
+    const dashboard = useDashboardStore()
+    const todoIds = [...dashboard.todayTodoIds]
+    const eventIds = [...dashboard.todayEventIds]
 
     wrapper.findComponent(TodayTodoPanel).vm.$emit('toggle', todo, true)
     await flushPromises()
 
     expect(mocks.updateTodo).toHaveBeenCalledTimes(1)
     expect(mocks.updateTodo).toHaveBeenCalledWith(todo.id, { status: 'done' })
-    expect(mocks.fetchDashboard).toHaveBeenCalledTimes(1)
+    expect(mocks.fetchDashboard).toHaveBeenNthCalledWith(2, {
+      date: '2026-11-01',
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    })
+    expect(dashboard.miniCalendarDays).toEqual(refreshed.mini_calendar)
+    expect(dashboard.miniCalendarMonth).toBe('2026-11')
+    expect(dashboard.todayTodoIds).toEqual(todoIds)
+    expect(dashboard.todayEventIds).toEqual(eventIds)
 
     mocks.updateTodo.mockResolvedValue({ ...todo, status: 'pending' })
     wrapper.findComponent(TodayTodoPanel).vm.$emit('toggle', todo, false)
     await flushPromises()
     expect(mocks.updateTodo).toHaveBeenLastCalledWith(todo.id, { status: 'pending' })
-    expect(mocks.fetchDashboard).toHaveBeenCalledTimes(1)
+    expect(mocks.fetchDashboard).toHaveBeenCalledTimes(3)
+    wrapper.unmount()
+  })
+
+  it('月历标记刷新失败只提示错误，不回滚已成功的待办勾选', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const response = dashboardFixture()
+    const todo = at(response.today_todos, 0)
+    mocks.fetchDashboard.mockResolvedValueOnce(response)
+    mocks.updateTodo.mockResolvedValue({ ...todo, status: 'done' as const })
+    const wrapper = await mountHome(pinia)
+    const dashboard = useDashboardStore()
+    const previousDays = dashboard.miniCalendarDays
+    mocks.fetchDashboard.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '月历刷新失败', null),
+    )
+
+    wrapper.findComponent(TodayTodoPanel).vm.$emit('toggle', todo, true)
+    await flushPromises()
+
+    expect(dashboard.miniCalendarDays).toBe(previousDays)
+    expect(useSnackbarState().state.message).toContain('月历标记刷新失败')
+    expect(useSnackbarState().state.tone).toBe('error')
     wrapper.unmount()
   })
 
@@ -145,7 +184,9 @@ describe('HomeView', () => {
       today_todos: [],
       today_events: [],
       recent_sticky_notes: [],
-      mini_calendar: [{ date: '2026-12-01', has_events: true, has_due_todos: false }],
+      mini_calendar: [
+        { date: '2026-12-01', has_events: true, has_due_todos: false, has_completed_todos: false },
+      ],
     }
     mocks.fetchDashboard.mockResolvedValue(response)
 

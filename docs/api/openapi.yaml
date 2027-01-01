@@ -2353,7 +2353,7 @@ components:
       - username
     MiniCalendarDay:
       type: object
-      description: 月历中单日的标记：是否有日程、是否有未完成待办到期。
+      description: 月历中单日的标记：是否有日程、未完成待办与已完成待办。
       properties:
         date:
           type: string
@@ -2365,8 +2365,12 @@ components:
         has_due_todos:
           type: boolean
           description: 该天是否有未完成待办到期。
+        has_completed_todos:
+          type: boolean
+          description: 该天是否有已完成待办到期或完成于该天。
       required:
       - date
+      - has_completed_todos
       - has_due_todos
       - has_events
     Note:

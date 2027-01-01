@@ -15,6 +15,7 @@ import {
 import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
 import CollapsedChipsSelect from '@/components/shared/CollapsedChipsSelect.vue'
 import SubtaskList from '@/components/todos/SubtaskList.vue'
+import { DESCRIPTION_ROWS, useDescriptionMaxHeight } from '@/composables/useDescriptionField'
 import { useDirtyGuard, useSnapshotDirty } from '@/composables/useDirtyGuard'
 import type { TodoMovePayload } from '@/types/todo'
 import {
@@ -69,6 +70,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
+// 描述自适应高度并受视口比例封顶，超长内容在框内滚动而不撑高弹窗。
+const descriptionMaxHeight = useDescriptionMaxHeight()
 const title = ref('')
 const description = ref('')
 const status = ref<TodoStatus>('pending')
@@ -425,10 +428,12 @@ defineExpose({
           <v-textarea
             v-model="description"
             auto-grow
+            class="description-field"
             data-test="todo-edit-description"
             :disabled="busy"
             :label="t('todos.edit.description')"
-            rows="3"
+            :max-height="descriptionMaxHeight"
+            :rows="DESCRIPTION_ROWS"
             variant="outlined"
           />
           <div
@@ -828,5 +833,12 @@ defineExpose({
 
 .todo-edit-panel-fields-mobile {
   grid-template-columns: 1fr;
+}
+
+/* 描述达到上限后框内滚动：滚动条只引用主题 token；v-field__input 是 Vuetify 第三方固定类名。 */
+/* stylelint-disable-next-line selector-class-pattern */
+.description-field :deep(textarea.v-field__input) {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--v-theme-on-surface), 0.32) transparent;
 }
 </style>

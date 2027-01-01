@@ -46,11 +46,19 @@ async function loadDashboard(): Promise<void> {
 
 async function toggleTodo(todo: Todo, completed: boolean): Promise<void> {
   try {
-    // 完成状态属于领域实体更新，不重新请求首页聚合。
+    // 完成状态属于领域实体更新，只刷新月历标记，不重取首页今日成员关系。
     await todosStore.setStatus(todo.id, completed ? 'done' : 'pending')
   } catch (error: unknown) {
     const apiError = error as ApiError
     snackbar.rollback(t('home.feedback.rollback', { message: apiError.message }))
+    return
+  }
+  try {
+    // 月历标记来自聚合接口快照，勾选后按当前月份静默重取，使其与日历视图一致。
+    await dashboard.refreshMiniCalendar()
+  } catch (error: unknown) {
+    const apiError = error as ApiError
+    snackbar.refreshFailed(t('home.feedback.calendarSyncFailed', { message: apiError.message }))
   }
 }
 

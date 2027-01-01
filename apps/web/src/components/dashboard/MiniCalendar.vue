@@ -39,6 +39,7 @@ interface CalendarCell {
   inCurrentMonth: boolean
   hasEvents: boolean
   hasDueTodos: boolean
+  hasCompletedTodos: boolean
 }
 
 const monthStart = computed(() => {
@@ -66,6 +67,7 @@ const cells = computed<CalendarCell[]>(() => {
       inCurrentMonth: value.getMonth() === first.getMonth(),
       hasEvents: marker?.has_events ?? false,
       hasDueTodos: marker?.has_due_todos ?? false,
+      hasCompletedTodos: marker?.has_completed_todos ?? false,
     }
   })
 })
@@ -88,6 +90,7 @@ function dateLabel(cell: CalendarCell): string {
   const markers = [
     cell.hasEvents ? t('home.calendar.hasEvents') : '',
     cell.hasDueTodos ? t('home.calendar.hasTodos') : '',
+    cell.hasCompletedTodos ? t('home.calendar.hasCompletedTodos') : '',
   ].filter((label) => label !== '')
   const date = new Intl.DateTimeFormat(locale.value, { dateStyle: 'full' }).format(
     new Date(`${cell.date}T00:00:00`),
@@ -160,6 +163,11 @@ function dateLabel(cell: CalendarCell): string {
             class="mini-calendar-marker mini-calendar-marker-todo"
             :data-test="`mini-calendar-todo-${cell.date}`"
           />
+          <span
+            v-if="cell.hasCompletedTodos"
+            class="mini-calendar-marker mini-calendar-marker-completed"
+            :data-test="`mini-calendar-completed-${cell.date}`"
+          />
         </span>
       </button>
     </div>
@@ -172,6 +180,11 @@ function dateLabel(cell: CalendarCell): string {
       <span
         ><i class="mini-calendar-marker mini-calendar-marker-todo" />{{
           t('home.calendar.todoLegend')
+        }}</span
+      >
+      <span
+        ><i class="mini-calendar-marker mini-calendar-marker-completed" />{{
+          t('home.calendar.completedLegend')
         }}</span
       >
     </div>
@@ -253,32 +266,57 @@ function dateLabel(cell: CalendarCell): string {
 
 .mini-calendar-markers {
   display: flex;
+  flex-flow: row nowrap;
   gap: 3px;
+  align-items: center;
   height: 5px;
 }
 
+/* 三种标记共用 5px 外框；透明边框占位，实心与空心切换时尺寸不跳动。 */
 .mini-calendar-marker {
   display: inline-block;
+  flex: 0 0 auto;
+  box-sizing: border-box;
   width: 5px;
   height: 5px;
+  border: var(--v-style-border-transparent);
+}
+
+/* 日程：实心圆。 */
+.mini-calendar-marker-event {
+  background: rgb(var(--v-theme-secondary));
   border-radius: 50%;
 }
 
-.mini-calendar-marker-event {
-  background: rgb(var(--v-theme-secondary));
-}
-
+/* 未完成待办：空心圆，中心透出格底；与已完成的实心方形成形状与填充双重区分。 */
 .mini-calendar-marker-todo {
-  background: rgb(var(--v-theme-primary));
+  background: transparent;
+  border-color: rgb(var(--v-theme-primary));
+  border-radius: 50%;
 }
 
-.mini-calendar-day-selected .mini-calendar-marker {
+/* 已完成待办：实心方。 */
+.mini-calendar-marker-completed {
+  background: rgb(var(--v-theme-success));
+  border-radius: 0;
+}
+
+/* 选中格底色即 primary，任何 primary/secondary 系颜色都会失效，故统一改用
+   on-primary 单一墨色，仅靠形状（实心圆 / 空心圆 / 实心方）区分。 */
+.mini-calendar-day-selected .mini-calendar-marker-event,
+.mini-calendar-day-selected .mini-calendar-marker-completed {
   background: rgb(var(--v-theme-on-primary));
+}
+
+.mini-calendar-day-selected .mini-calendar-marker-todo {
+  background: transparent;
+  border-color: rgb(var(--v-theme-on-primary));
 }
 
 .mini-calendar-legend {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: var(--v-style-spacing-1) 16px;
   justify-content: center;
   padding: 12px;
   color: rgb(var(--v-theme-on-surface-variant));

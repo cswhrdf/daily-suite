@@ -52,6 +52,11 @@ function showRollbackError(message: string): void {
   show(message, 'error', 6000)
 }
 
+/** 操作本身已成功、仅关联数据刷新失败时使用错误样式提示，不表示状态回滚。 */
+function showRefreshError(message: string): void {
+  show(message, 'error', 6000)
+}
+
 function showUndo(message: string, onUndo: () => void): void {
   show(message, 'info', 6000)
   state.actionLabel = i18n.global.t('snackbar.undo')
@@ -68,12 +73,13 @@ function runAction(): void {
   action?.()
 }
 
-/** 全局提示的最小 API：成功、中性、失败回滚与撤销。 */
+/** 全局提示的最小 API：成功、中性、失败回滚、刷新失败与撤销。 */
 export function useSnackbar(): {
   success: typeof showSuccess
   info: typeof showInfo
   successAction: typeof showSuccessAction
   rollback: typeof showRollbackError
+  refreshFailed: typeof showRefreshError
   undo: typeof showUndo
 } {
   return {
@@ -81,6 +87,7 @@ export function useSnackbar(): {
     info: showInfo,
     successAction: showSuccessAction,
     rollback: showRollbackError,
+    refreshFailed: showRefreshError,
     undo: showUndo,
   }
 }

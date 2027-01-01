@@ -14,9 +14,9 @@ export function dashboardFixture(): DashboardResponse {
     today_events: copyEventFixtures(),
     recent_sticky_notes: copyStickyNoteFixtures().filter((note) => !note.is_archived),
     mini_calendar: [
-      { date: '2026-11-27', has_events: false, has_due_todos: true },
-      { date: '2026-11-28', has_events: true, has_due_todos: true },
-      { date: '2026-11-29', has_events: true, has_due_todos: false },
+      { date: '2026-11-27', has_events: false, has_due_todos: true, has_completed_todos: false },
+      { date: '2026-11-28', has_events: true, has_due_todos: true, has_completed_todos: true },
+      { date: '2026-11-29', has_events: true, has_due_todos: false, has_completed_todos: false },
     ],
   }
 }

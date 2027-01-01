@@ -1,7 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { computed, nextTick } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { VAutocomplete, VCard, VCheckbox, VDialog } from 'vuetify/components'
+import { VAutocomplete, VCard, VCheckbox, VDialog, VTextarea } from 'vuetify/components'
 
 import EventEditDialog from '@/components/calendar/EventEditDialog.vue'
 import RescheduleConfirmDialog from '@/components/calendar/RescheduleConfirmDialog.vue'
@@ -15,11 +15,17 @@ beforeEach(() => {
   void allure.severity('normal')
 })
 
-const display = vi.hoisted(() => ({ smAndDown: false }))
+const display = vi.hoisted(() => ({ smAndDown: false, height: 900 }))
 
 vi.mock('vuetify', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vuetify')>()
-  return { ...actual, useDisplay: () => ({ smAndDown: display.smAndDown }) }
+  return {
+    ...actual,
+    useDisplay: () => ({
+      smAndDown: computed(() => display.smAndDown),
+      height: computed(() => display.height),
+    }),
+  }
 })
 
 const payload: EventReschedulePayload = {
@@ -43,6 +49,7 @@ function setInput(selector: string, value: string): void {
 
 beforeEach(() => {
   display.smAndDown = false
+  display.height = 900
   document.body.innerHTML = ''
 })
 
@@ -201,6 +208,10 @@ describe('EventEditDialog', () => {
     })
     await flushPromises()
     const exposed = wrapper.vm as unknown as { submit: () => void }
+    const description = wrapper.findComponent(VTextarea)
+    expect(description.props('autoGrow')).toBe(true)
+    expect(description.props('rows')).toBe(3)
+    expect(description.props('maxHeight')).toBe(315)
     setInput('[data-test="event-edit-title"] input', '家庭聚餐')
     setInput('[data-test="event-edit-description"] textarea', '  自带甜点  ')
     wrapper.findComponent(VAutocomplete).vm.$emit('update:modelValue', [1])

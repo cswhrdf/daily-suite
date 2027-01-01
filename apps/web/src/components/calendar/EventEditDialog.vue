@@ -6,6 +6,7 @@ import { useDisplay } from 'vuetify'
 import type { Event, EventInput } from '@/api/events'
 import type { Tag } from '@/api/tags'
 import AppConfirmDialog from '@/components/shared/AppConfirmDialog.vue'
+import { DESCRIPTION_ROWS, useDescriptionMaxHeight } from '@/composables/useDescriptionField'
 import { useDirtyGuard, useSnapshotDirty } from '@/composables/useDirtyGuard'
 import {
   fromDateInput,
@@ -35,6 +36,8 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const { smAndDown } = useDisplay()
+// 描述自适应高度并受视口比例封顶，超长内容在框内滚动而不撑高弹窗。
+const descriptionMaxHeight = useDescriptionMaxHeight()
 const deleteOpen = ref(false)
 const form = reactive({
   title: '',
@@ -250,10 +253,13 @@ defineExpose({ cancelDiscard, changeAllDay, confirmDiscard, isDirty, requestClos
           />
           <v-textarea
             v-model="form.description"
+            auto-grow
+            class="description-field"
             data-test="event-edit-description"
             :disabled="saving"
             :label="t('calendar.edit.description')"
-            rows="3"
+            :max-height="descriptionMaxHeight"
+            :rows="DESCRIPTION_ROWS"
             variant="outlined"
           />
           <v-autocomplete
@@ -332,5 +338,12 @@ defineExpose({ cancelDiscard, changeAllDay, confirmDiscard, isDirty, requestClos
 
 .calendar-event-form-actions {
   padding: 16px 24px 20px;
+}
+
+/* 描述达到上限后框内滚动：滚动条只引用主题 token；v-field__input 是 Vuetify 第三方固定类名。 */
+/* stylelint-disable-next-line selector-class-pattern */
+.description-field :deep(textarea.v-field__input) {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--v-theme-on-surface), 0.32) transparent;
 }
 </style>

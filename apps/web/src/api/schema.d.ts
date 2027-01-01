@@ -1227,7 +1227,7 @@ export interface components {
             readonly id: number;
             readonly username: string;
         };
-        /** @description 月历中单日的标记：是否有日程、是否有未完成待办到期。 */
+        /** @description 月历中单日的标记：是否有日程、未完成待办与已完成待办。 */
         MiniCalendarDay: {
             /**
              * Format: date
@@ -1238,6 +1238,8 @@ export interface components {
             has_events: boolean;
             /** @description 该天是否有未完成待办到期。 */
             has_due_todos: boolean;
+            /** @description 该天是否有已完成待办到期或完成于该天。 */
+            has_completed_todos: boolean;
         };
         /**
          * @description 笔记的读写序列化器。

@@ -117,11 +117,14 @@ class DashboardQuerySerializer(serializers.Serializer[Any]):
 
 
 class MiniCalendarDaySerializer(serializers.Serializer[Any]):
-    """月历中单日的标记：是否有日程、是否有未完成待办到期。"""
+    """月历中单日的标记：是否有日程、未完成待办与已完成待办。"""
 
     date = serializers.DateField(help_text="该天的日期，格式 YYYY-MM-DD。")
     has_events = serializers.BooleanField(help_text="该天是否与任一日程相交。")
     has_due_todos = serializers.BooleanField(help_text="该天是否有未完成待办到期。")
+    has_completed_todos = serializers.BooleanField(
+        help_text="该天是否有已完成待办到期或完成于该天。",
+    )
 
 
 class DashboardSerializer(serializers.Serializer[Any]):
@@ -204,14 +207,31 @@ class DashboardView(APIView):
             ).order_by("starts_at", "pk"),
         )
         event_days = _days_with_events(month_events, tz, month_days[0], month_days[-1])
-        month_due_todos = (
-            Todo.objects.filter(owner=owner, due_at__gte=month_start, due_at__lt=month_end)
-            .exclude(status=TODO_STATUS_DONE)
-            .values_list("due_at", flat=True)
+        # 月历标记与日历视图一致：已完成待办同样留标记。一次查询同时取「当月到期」
+        # 与「当月完成」两类待办，避免多一次查询；到期记录按状态分入未完成或已完成
+        # 两组，完成时刻落在当月的记录再补进已完成组。重复任务完成后整段时间段会滚动
+        # 到下一次实例，只有完成时刻能在完成当日留下标记，因此两种来源缺一不可。
+        month_todos = (
+            Todo.objects.filter(owner=owner)
+            .filter(
+                Q(due_at__gte=month_start, due_at__lt=month_end)
+                | Q(completed_at__gte=month_start, completed_at__lt=month_end),
+            )
+            .values_list("due_at", "status", "completed_at")
         )
-        # 已完成待办不计入月历标记，因此这里按「到期时刻落在哪一天」直接取日期集合。
-        # 查询已用 ``due_at__gte`` 过滤掉空值，``cast`` 仅用于收窄模型字段的可空类型。
-        due_days = {cast("datetime", due_at).astimezone(tz).date() for due_at in month_due_todos}
+        # 查询已用 ``due_at``/``completed_at`` 的范围条件过滤，循环内的区间判断只用于
+        # 区分「到期命中」与「完成命中」，两组日期集合都按时区内的自然日归档。
+        due_days: set[date] = set()
+        completed_days: set[date] = set()
+        for due_at, status, completed_at in month_todos:
+            if due_at is not None and month_start <= due_at < month_end:
+                due_day = due_at.astimezone(tz).date()
+                if status == TODO_STATUS_DONE:
+                    completed_days.add(due_day)
+                else:
+                    due_days.add(due_day)
+            if completed_at is not None and month_start <= completed_at < month_end:
+                completed_days.add(completed_at.astimezone(tz).date())
 
         payload = {
             "date": target_date,
@@ -223,6 +243,7 @@ class DashboardView(APIView):
                     "date": day,
                     "has_events": day in event_days,
                     "has_due_todos": day in due_days,
+                    "has_completed_todos": day in completed_days,
                 }
                 for day in month_days
             ],

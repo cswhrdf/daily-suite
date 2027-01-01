@@ -95,20 +95,26 @@ export const useDashboardStore = defineStore('dashboard', () => {
     }
   }
 
+  /** 按月份读取月历标记：首页只关心 ``mini_calendar``，其余聚合字段一律丢弃。 */
+  async function requestMiniCalendar(month: string): Promise<MiniCalendarDay[]> {
+    const dashboard = await fetchDashboardRequest({
+      date: `${month}-01`,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    })
+    return dashboard.mini_calendar
+  }
+
   /** 迷你月历仅读取目标月份的标记，不修改首页聚焦日期与成员关系。 */
   async function fetchMiniCalendar(month: string): Promise<void> {
     const sequence = ++miniCalendarSequence
     miniCalendarRequest.value.status = 'loading'
     miniCalendarRequest.value.error = null
     try {
-      const dashboard = await fetchDashboardRequest({
-        date: `${month}-01`,
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      })
+      const days = await requestMiniCalendar(month)
       if (sequence !== miniCalendarSequence) {
         return
       }
-      miniCalendarDays.value = dashboard.mini_calendar
+      miniCalendarDays.value = days
       miniCalendarMonth.value = month
       miniCalendarRequest.value.status = 'success'
       miniCalendarRequest.value.lastLoadedAt = Date.now()
@@ -120,6 +126,26 @@ export const useDashboardStore = defineStore('dashboard', () => {
       miniCalendarRequest.value.status = 'error'
       miniCalendarRequest.value.error = apiError
       throw apiError
+    }
+  }
+
+  /**
+   * 静默刷新当前显示月份的月历标记：不切换加载态、不改月份，供首页勾选待办后
+   * 同步标记使用；过期响应与过期失败一律丢弃，真正的失败交给调用方提示。
+   */
+  async function refreshMiniCalendar(): Promise<void> {
+    const sequence = ++miniCalendarSequence
+    try {
+      const days = await requestMiniCalendar(miniCalendarMonth.value)
+      if (sequence !== miniCalendarSequence) {
+        return
+      }
+      miniCalendarDays.value = days
+    } catch (error: unknown) {
+      if (sequence !== miniCalendarSequence) {
+        return
+      }
+      throw error
     }
   }
 
@@ -146,6 +172,7 @@ export const useDashboardStore = defineStore('dashboard', () => {
     hasCachedContent,
     fetchDashboard,
     fetchMiniCalendar,
+    refreshMiniCalendar,
     invalidate,
   }
 })

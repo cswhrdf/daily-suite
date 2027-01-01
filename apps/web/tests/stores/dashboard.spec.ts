@@ -92,7 +92,9 @@ describe('dashboard store', () => {
       today_todos: [],
       today_events: [],
       recent_sticky_notes: [],
-      mini_calendar: [{ date: '2026-12-01', has_events: true, has_due_todos: false }],
+      mini_calendar: [
+        { date: '2026-12-01', has_events: true, has_due_todos: false, has_completed_todos: false },
+      ],
     }
     mocks.fetchDashboard.mockResolvedValue(response)
 
@@ -132,6 +134,76 @@ describe('dashboard store', () => {
     expect(dashboard.miniCalendarMonth).toBe(previousMonth)
     expect(dashboard.miniCalendarDays).toBe(previousDays)
     expect(dashboard.date).toBe(focusedDate)
+  })
+
+  it('静默刷新当前月份标记时不切换加载态与月份，失败保留旧标记并抛出', async () => {
+    const dashboard = useDashboardStore()
+    await dashboard.fetchDashboard()
+    const request = { ...dashboard.miniCalendarRequest }
+    const focusedDate = dashboard.date
+    const refreshed = {
+      ...dashboardFixture(),
+      mini_calendar: [
+        { date: '2026-11-28', has_events: true, has_due_todos: false, has_completed_todos: true },
+      ],
+    }
+    mocks.fetchDashboard.mockResolvedValue(refreshed)
+
+    await dashboard.refreshMiniCalendar()
+
+    expect(mocks.fetchDashboard).toHaveBeenLastCalledWith({
+      date: '2026-11-01',
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    })
+    expect(dashboard.miniCalendarDays).toEqual(refreshed.mini_calendar)
+    expect(dashboard.miniCalendarMonth).toBe('2026-11')
+    expect(dashboard.miniCalendarRequest).toEqual(request)
+    expect(dashboard.date).toBe(focusedDate)
+
+    const previousDays = dashboard.miniCalendarDays
+    mocks.fetchDashboard.mockRejectedValue(
+      new ApiError('network', 'apiErrors.network', '月历刷新失败', null),
+    )
+    await expect(dashboard.refreshMiniCalendar()).rejects.toMatchObject({ message: '月历刷新失败' })
+    expect(dashboard.miniCalendarDays).toBe(previousDays)
+    expect(dashboard.miniCalendarRequest).toEqual(request)
+  })
+
+  it('静默刷新的过期成功与过期失败都被丢弃', async () => {
+    const dashboard = useDashboardStore()
+    await dashboard.fetchDashboard()
+
+    const staleSuccess = deferred<DashboardResponse>()
+    const latestSuccess = deferred<DashboardResponse>()
+    mocks.fetchDashboard
+      .mockReturnValueOnce(staleSuccess.promise)
+      .mockReturnValueOnce(latestSuccess.promise)
+    const oldRefresh = dashboard.refreshMiniCalendar()
+    const newRefresh = dashboard.refreshMiniCalendar()
+    const latestDays = [
+      { date: '2026-11-29', has_events: true, has_due_todos: false, has_completed_todos: false },
+    ]
+    latestSuccess.resolve({ ...dashboardFixture(), mini_calendar: latestDays })
+    await newRefresh
+    staleSuccess.resolve(dashboardFixture())
+    await expect(oldRefresh).resolves.toBeUndefined()
+    expect(dashboard.miniCalendarDays).toEqual(latestDays)
+
+    const staleFailure = deferred<DashboardResponse>()
+    const newestSuccess = deferred<DashboardResponse>()
+    mocks.fetchDashboard
+      .mockReturnValueOnce(staleFailure.promise)
+      .mockReturnValueOnce(newestSuccess.promise)
+    const failedRefresh = dashboard.refreshMiniCalendar()
+    const refreshed = dashboard.refreshMiniCalendar()
+    const newestDays = [
+      { date: '2026-11-30', has_events: false, has_due_todos: true, has_completed_todos: false },
+    ]
+    newestSuccess.resolve({ ...dashboardFixture(), mini_calendar: newestDays })
+    await refreshed
+    staleFailure.reject(new ApiError('network', 'apiErrors.network', '过期刷新失败', null))
+    await expect(failedRefresh).resolves.toBeUndefined()
+    expect(dashboard.miniCalendarDays).toEqual(newestDays)
   })
 
   it('失效只标记待刷新，失败保留已缓存成员关系', async () => {
@@ -190,7 +262,9 @@ describe('dashboard store', () => {
     const newMini = dashboard.fetchMiniCalendar('2027-01')
     latestMini.resolve({
       ...dashboardFixture(),
-      mini_calendar: [{ date: '2027-01-05', has_events: false, has_due_todos: true }],
+      mini_calendar: [
+        { date: '2027-01-05', has_events: false, has_due_todos: true, has_completed_todos: false },
+      ],
     })
     await newMini
     staleMini.resolve(dashboardFixture())

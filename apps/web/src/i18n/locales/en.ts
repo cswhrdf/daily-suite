@@ -92,9 +92,11 @@ const en = {
       today: 'Today',
       loading: 'Loading calendar…',
       hasEvents: 'Has events',
-      hasTodos: 'Has due to-dos',
+      hasTodos: 'Has pending to-dos',
+      hasCompletedTodos: 'Has completed to-dos',
       eventLegend: 'Events',
       todoLegend: 'To-dos',
+      completedLegend: 'Completed to-dos',
       weekdays: {
         mon: 'Mon',
         tue: 'Tue',
@@ -111,6 +113,7 @@ const en = {
     },
     feedback: {
       rollback: 'The operation failed and was rolled back: {message}',
+      calendarSyncFailed: 'Failed to refresh calendar marks: {message}',
     },
   },
   globalSearch: {

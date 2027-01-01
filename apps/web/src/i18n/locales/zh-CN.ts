@@ -92,9 +92,11 @@ const zhCN = {
       today: '今天',
       loading: '正在加载月历…',
       hasEvents: '有日程',
-      hasTodos: '有到期事项',
+      hasTodos: '有未完成待办',
+      hasCompletedTodos: '有已完成待办',
       eventLegend: '日程',
       todoLegend: '待办',
+      completedLegend: '已完成待办',
       weekdays: {
         mon: '一',
         tue: '二',
@@ -111,6 +113,7 @@ const zhCN = {
     },
     feedback: {
       rollback: '操作失败，已恢复原状态：{message}',
+      calendarSyncFailed: '月历标记刷新失败：{message}',
     },
   },
   globalSearch: {

@@ -28,19 +28,42 @@ afterEach(() => {
 })
 
 describe('MiniCalendar', () => {
-  it('自绘六周七列日期，显示事件与待办标记并发出日期和月份事件', async () => {
+  it('自绘六周七列日期，显示日程、未完成与已完成待办标记并发出日期和月份事件', async () => {
     const wrapper = mount(MiniCalendar, {
       props: {
         month: '2026-11',
         selectedDate: '2026-11-28',
-        days: [{ date: '2026-11-28', has_events: true, has_due_todos: true }],
+        days: [
+          { date: '2026-11-28', has_events: true, has_due_todos: true, has_completed_todos: true },
+        ],
       },
     })
 
     expect(wrapper.findAll('.mini-calendar-day')).toHaveLength(42)
     expect(wrapper.findAll('.mini-calendar-weekdays > span')).toHaveLength(7)
-    expect(wrapper.find('[data-test="mini-calendar-event-2026-11-28"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="mini-calendar-todo-2026-11-28"]').exists()).toBe(true)
+    expect(
+      wrapper
+        .find('[data-test="mini-calendar-date-2026-11-28"] .mini-calendar-markers')
+        .findAll('span')
+        .map((marker) => marker.attributes('data-test')),
+    ).toEqual([
+      'mini-calendar-event-2026-11-28',
+      'mini-calendar-todo-2026-11-28',
+      'mini-calendar-completed-2026-11-28',
+    ])
+    expect(
+      wrapper.find('[data-test="mini-calendar-date-2026-11-28"]').attributes('aria-label'),
+    ).toContain('有日程，有未完成待办，有已完成待办')
+    expect(
+      wrapper
+        .findAll('.mini-calendar-legend .mini-calendar-marker')
+        .map((marker) => marker.classes()),
+    ).toEqual([
+      ['mini-calendar-marker', 'mini-calendar-marker-event'],
+      ['mini-calendar-marker', 'mini-calendar-marker-todo'],
+      ['mini-calendar-marker', 'mini-calendar-marker-completed'],
+    ])
+    expect(wrapper.find('.mini-calendar-legend').text()).toContain('已完成待办')
     expect(
       wrapper.find('[data-test="mini-calendar-date-2026-11-28"]').attributes('aria-pressed'),
     ).toBe('true')
@@ -60,7 +83,9 @@ describe('MiniCalendar', () => {
       props: {
         month: '2026-11',
         selectedDate: '2026-11-28',
-        days: [{ date: '2026-11-28', has_events: true, has_due_todos: true }],
+        days: [
+          { date: '2026-11-28', has_events: true, has_due_todos: true, has_completed_todos: true },
+        ],
         loading: true,
       },
     })
@@ -71,6 +96,7 @@ describe('MiniCalendar', () => {
     expect(wrapper.findAll('.mini-calendar-day')).toHaveLength(42)
     expect(wrapper.find('[data-test="mini-calendar-event-2026-11-28"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="mini-calendar-todo-2026-11-28"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="mini-calendar-completed-2026-11-28"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

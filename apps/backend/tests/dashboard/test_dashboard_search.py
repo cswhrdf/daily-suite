@@ -186,7 +186,7 @@ def test_dashboard_today_todos_merge_overdue_and_exclude_completed(
     create_todo(auth_user, title="逾期任务", due_at=at(10, 5))
     due_today = create_todo(auth_user, title="今天到期", due_at=at(15, 5))
     due_today.tags.add(tag)
-    # 当天到期不区分状态：今天已完成的任务仍属于「当天到期」，只是不再计入月历标记。
+    # 当天到期不区分状态：今天已完成的任务仍属于「当天到期」，并在月历上计入已完成标记。
     create_todo(auth_user, title="今天已完成", due_at=at(15, 6), status=TODO_STATUS_DONE)
     create_todo(auth_user, title="已完成逾期", due_at=at(10, 5), status=TODO_STATUS_DONE)
     create_todo(auth_user, title="未来任务", due_at=at(20, 5))
@@ -281,7 +281,12 @@ def test_dashboard_mini_calendar_marks_events_and_due_todos(
     calendar_days = payload["mini_calendar"]
 
     assert len(calendar_days) == 31
-    assert calendar_days[0] == {"date": "2026-03-01", "has_events": False, "has_due_todos": False}
+    assert calendar_days[0] == {
+        "date": "2026-03-01",
+        "has_events": False,
+        "has_due_todos": False,
+        "has_completed_todos": False,
+    }
     assert calendar_days[-1]["date"] == "2026-03-31"
     days = {item["date"]: item for item in calendar_days}
     assert days["2026-03-15"]["has_events"] is True
@@ -289,9 +294,59 @@ def test_dashboard_mini_calendar_marks_events_and_due_todos(
     assert days["2026-03-17"]["has_events"] is False
     assert days["2026-03-31"]["has_events"] is True
     assert days["2026-03-20"]["has_due_todos"] is True
-    # 已完成待办不计入月历标记。
+    assert days["2026-03-20"]["has_completed_todos"] is False
+    # 已完成待办只计入已完成标记，不再计入未完成待办标记。
     assert days["2026-03-21"]["has_due_todos"] is False
+    assert days["2026-03-21"]["has_completed_todos"] is True
     assert days["2026-03-20"]["has_events"] is False
+
+
+@pytest.mark.django_db
+def test_dashboard_mini_calendar_marks_completed_day_and_next_occurrence(
+    auth_client: APIClient,
+    auth_user: User,
+) -> None:
+    # 重复任务完成后滚动到下一次：完成时刻 10 日留下已完成标记，滚动后的下一次
+    # 到期日 11 日留下未完成待办标记。
+    Todo.objects.create(
+        owner=auth_user,
+        title="每日重复",
+        status=TODO_STATUS_PENDING,
+        position=0,
+        starts_at=at(10, 8),
+        due_at=at(11, 9),
+        rrule="FREQ=DAILY;INTERVAL=1",
+        completed_at=at(10, 9),
+    )
+    # 无截止时间的待办完成于当天：没有到期日，只在完成日留下已完成标记。
+    Todo.objects.create(
+        owner=auth_user,
+        title="无截止时间",
+        status=TODO_STATUS_DONE,
+        position=0,
+        completed_at=at(12, 9),
+    )
+    # 下月到期但本月完成：到期日不在本月不产生标记，完成日 13 日留下已完成标记。
+    Todo.objects.create(
+        owner=auth_user,
+        title="提前完成",
+        status=TODO_STATUS_DONE,
+        position=0,
+        due_at=datetime(2026, 4, 2, 9, tzinfo=UTC),
+        completed_at=at(13, 9),
+    )
+
+    payload = get_dashboard(auth_client, date="2026-03-15", timezone=UTC_TZ)
+    days = {item["date"]: item for item in payload["mini_calendar"]}
+
+    assert days["2026-03-10"]["has_completed_todos"] is True
+    assert days["2026-03-10"]["has_due_todos"] is False
+    assert days["2026-03-11"]["has_due_todos"] is True
+    assert days["2026-03-11"]["has_completed_todos"] is False
+    assert days["2026-03-12"]["has_completed_todos"] is True
+    assert days["2026-03-12"]["has_due_todos"] is False
+    assert days["2026-03-13"]["has_completed_todos"] is True
+    assert days["2026-03-13"]["has_due_todos"] is False
 
 
 @pytest.mark.django_db
@@ -328,7 +383,9 @@ def test_dashboard_isolates_other_users_data(
     assert payload["today_events"] == []
     assert payload["recent_sticky_notes"] == []
     assert all(
-        item["has_events"] is False and item["has_due_todos"] is False
+        item["has_events"] is False
+        and item["has_due_todos"] is False
+        and item["has_completed_todos"] is False
         for item in payload["mini_calendar"]
     )
 
@@ -529,3 +586,4 @@ def test_dashboard_mini_calendar_uses_aware_month_boundaries(
     payload = get_dashboard(auth_client, date="2026-03-15", timezone=UTC_TZ)
 
     assert all(item["has_due_todos"] is False for item in payload["mini_calendar"])
+    assert all(item["has_completed_todos"] is False for item in payload["mini_calendar"])

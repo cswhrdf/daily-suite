@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { computed, nextTick } from 'vue'
 import {
   VAutocomplete,
   VCard,
@@ -7,6 +7,7 @@ import {
   VChip,
   VDialog,
   VSelect,
+  VTextarea,
   VTooltip,
 } from 'vuetify/components'
 import { VueDraggable } from 'vue-draggable-plus'
@@ -27,11 +28,17 @@ beforeEach(() => {
   void allure.severity('normal')
 })
 
-const display = vi.hoisted(() => ({ smAndDown: false }))
+const display = vi.hoisted(() => ({ smAndDown: false, height: 900 }))
 
 vi.mock('vuetify', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vuetify')>()
-  return { ...actual, useDisplay: () => ({ smAndDown: display.smAndDown }) }
+  return {
+    ...actual,
+    useDisplay: () => ({
+      smAndDown: computed(() => display.smAndDown),
+      height: computed(() => display.height),
+    }),
+  }
 })
 
 function setInput(selector: string, value: string): void {
@@ -86,6 +93,7 @@ async function clickByText(text: string): Promise<void> {
 
 beforeEach(() => {
   display.smAndDown = false
+  display.height = 900
   document.body.innerHTML = ''
 })
 
@@ -113,6 +121,10 @@ describe('TodoEditPanel', () => {
     expect(document.body.textContent).toContain('请输入待办标题。')
     expect(wrapper.emitted('save')).toBeUndefined()
 
+    const description = wrapper.findComponent(VTextarea)
+    expect(description.props('autoGrow')).toBe(true)
+    expect(description.props('rows')).toBe(3)
+    expect(description.props('maxHeight')).toBe(315)
     setInput('[data-test="todo-edit-title"] input', '  新待办  ')
     setInput('[data-test="todo-edit-description"] textarea', '  新描述  ')
     const selects = wrapper.findAllComponents(VSelect)
