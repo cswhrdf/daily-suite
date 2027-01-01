@@ -104,6 +104,12 @@
   box-shadow: none;
 }
 
+/* 时间轴槽高固定 24px（30 分钟一槽、每小时 48px），24 小时轴在网格内部滚动；
+   标签列与泳道共用同一槽行，必须同高，否则时间标签与网格线错位。 */
+.calendar-surface .fc .fc-timegrid-slot {
+  height: 24px;
+}
+
 .calendar-surface .fc .fc-event-main {
   height: 100%;
 }

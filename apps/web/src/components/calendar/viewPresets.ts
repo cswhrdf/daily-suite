@@ -8,13 +8,17 @@ import type { CalendarView } from '@/types/calendar'
 /** 时间轴视图共用的时间刻度：周视图与日视图只在视图名上不同。 */
 const TIME_GRID_OPTIONS: Partial<CalendarOptions> = {
   allDaySlot: true,
-  expandRows: true,
+  // 短于半个小时的定时事件也至少占一槽高度，保证标题可读可点。
+  eventMinHeight: 24,
+  // 24 小时轴必然高于固定网格高度，行高完全交给 CSS 槽高规则，不再自动拉伸。
+  expandRows: false,
   nowIndicator: true,
   scrollTime: '08:00:00',
   slotDuration: '00:30:00',
   slotLabelInterval: '01:00',
   slotMaxTime: '24:00:00',
-  slotMinTime: '06:00:00',
+  // 时间轴覆盖整天：凌晨 0–6 时的定时事件此前被截断，既看不到也滚不到。
+  slotMinTime: '00:00:00',
 }
 
 /** 单个日历视图的查表配置，视图差异全部收敛在这里。 */

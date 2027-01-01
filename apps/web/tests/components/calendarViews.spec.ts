@@ -182,8 +182,15 @@ describe('FullCalendar 视图接入', () => {
     })
     const options = calendarOptions(wrapper)
     expect(options.initialView).toBe(initialView)
-    expect(options.editable).toBe(true)
-    expect(options.eventDurationEditable).toBe(false)
+    expect(options).toMatchObject({
+      editable: true,
+      eventDurationEditable: false,
+      expandRows: false,
+      eventMinHeight: 24,
+      scrollTime: '08:00:00',
+      slotMinTime: '00:00:00',
+      slotMaxTime: '24:00:00',
+    })
     expect(options.events).toMatchObject([{ editable: true, startEditable: true }])
     const revert = vi.fn()
     const start = new Date('2026-11-30T09:15:00.000Z')
