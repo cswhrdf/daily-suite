@@ -131,6 +131,17 @@ describe('NoteSourceEditor', () => {
     wrapper.unmount()
   })
 
+  it('格式命令返回空操作时不触发编辑', async () => {
+    const { vm, wrapper } = await mountEditor('```\n正文')
+    const view = noteCodeMirrorMockState.view
+    noteCodeMirrorMockState.selection = { from: 0, to: 3 }
+
+    vm.runCommand('codeBlock')
+    expect(view?.focus).toHaveBeenCalledOnce()
+    expect(view?.applyEdit).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('暴露选区读取与通用编辑入口，插入链接替换选区并更新内容', async () => {
     const { vm, wrapper } = await mountEditor('前文后文')
     noteCodeMirrorMockState.selection = { from: 1, to: 2 }

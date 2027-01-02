@@ -21,7 +21,7 @@ import {
 import { tags } from '@lezer/highlight'
 
 import type { MarkdownEdit, MarkdownSelection } from '@/components/notes/markdownCommands'
-import { isInCodeContext } from '@/components/notes/markdownCommands'
+import { createMarkdownEdit, isInCodeContext } from '@/components/notes/markdownCommands'
 import { extractBlockEntries } from '@/utils/noteBlocks'
 import { extractMarkdownHeadings } from '@/utils/noteResolution'
 
@@ -363,18 +363,27 @@ function createWikilinkCompletionSource(
 }
 
 /**
- * 选中文本后键入 `*` / `~` / `` ` `` 时改为包裹选区，保留内文选区。
+ * 选中文本后键入 `*` / `~` / `` ` `` 的快捷处理。
  *
- * 连续再按一次自然叠层（`*` → `**`、`~` → `~~`）；反引号已包裹选区时不再叠层；
- * 无选区、粘贴多字符、IME 组合输入中与代码区内均交由默认的字面插入。
+ * `*` 与 `~` 在选区两侧各插一个字符并保留内文选区（连续两次自然叠成 `**`/`~~`），
+ * 位于围栏或行内代码内时交回字面插入；反引号复用代码块命令：单行选区切换行内代码、
+ * 多行选区切换围栏，命令返回 null（如围栏行或纯换行选区）时交回字面插入。
+ * 返回 true 时必须派发一次事务，否则浏览器已改动的 DOM 会与文档失同步。
  */
 function handleInlineWrapInput(view: EditorView, from: number, to: number, text: string): boolean {
   if (view.composing || from === to || text.length !== 1 || !INLINE_WRAP_CHARS.has(text)) {
     return false
   }
   const content = view.state.doc.toString()
-  // 先判反引号已包裹：包裹后选区本身正处于行内代码内，直接让位给代码区判定会被字面替换。
-  if (text === '`' && content.charAt(from - 1) === '`' && content.charAt(to) === '`') {
+  if (text === '`') {
+    const codeEdit = createMarkdownEdit(content, { from, to }, 'codeBlock')
+    if (codeEdit === null) {
+      return false
+    }
+    view.dispatch({
+      changes: { from: codeEdit.from, to: codeEdit.to, insert: codeEdit.insert },
+      selection: codeEdit.selection,
+    })
     return true
   }
   if (isInCodeContext(content, from)) {

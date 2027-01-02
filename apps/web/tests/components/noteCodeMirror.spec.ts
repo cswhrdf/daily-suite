@@ -467,22 +467,45 @@ describe('CodeMirror 适配层', () => {
       ],
     })
 
-    // 反引号包裹选区后再按不叠层也不改动文档；选区只含单侧反引号时仍照常包裹。
+    // 反引号复用代码块命令：单行选区包裹行内代码、已包裹时再按一次取消。
     expect(handler(viewFor('前文本后'), 1, 3, '`')).toBe(true)
+    expect(transactions[3]).toEqual({
+      changes: { from: 1, to: 3, insert: '`文本`' },
+      selection: { anchor: 2, head: 4 },
+    })
     expect(handler(viewFor('`文本`'), 1, 3, '`')).toBe(true)
-    expect(transactions).toHaveLength(4)
-    // 选区左侧紧邻反引号但右侧没有闭合（且不在行内代码内）时照常包裹。
+    expect(transactions[4]).toEqual({
+      changes: { from: 0, to: 4, insert: '文本' },
+      selection: { anchor: 0, head: 2 },
+    })
+    // 选区左侧紧邻反引号但右侧没有闭合时照常包裹。
     expect(handler(viewFor('`a`文本'), 3, 5, '`')).toBe(true)
-    expect(transactions).toHaveLength(5)
+    expect(transactions[5]).toEqual({
+      changes: { from: 3, to: 5, insert: '`文本`' },
+      selection: { anchor: 4, head: 6 },
+    })
 
-    // 无选区、多字符粘贴、非标记字符、IME 组合输入与代码区内都不拦截。
+    // 多行选区键入反引号改为切换围栏，再按一次取消围栏而不是替换文本。
+    expect(handler(viewFor('甲\n乙'), 0, 3, '`')).toBe(true)
+    expect(transactions[6]).toEqual({
+      changes: { from: 0, to: 3, insert: '```\n甲\n乙\n```' },
+      selection: { anchor: 4, head: 7 },
+    })
+    expect(handler(viewFor('```\n甲\n乙\n```'), 4, 7, '`')).toBe(true)
+    expect(transactions[7]).toEqual({
+      changes: { from: 0, to: 11, insert: '甲\n乙\n' },
+      selection: { anchor: 0, head: 3 },
+    })
+
+    // 无选区、多字符粘贴、非标记字符、IME 组合输入、代码区内与空操作选区都不拦截。
     expect(handler(viewFor('文本'), 1, 1, '*')).toBe(false)
     expect(handler(viewFor('文本'), 0, 2, '**')).toBe(false)
     expect(handler(viewFor('文本'), 0, 2, '_')).toBe(false)
     expect(handler(viewFor('文本', true), 0, 2, '*')).toBe(false)
     expect(handler(viewFor('```\n**粗**\n```'), 6, 7, '*')).toBe(false)
     expect(handler(viewFor('行内 `粗` 文本'), 4, 5, '*')).toBe(false)
-    expect(transactions).toHaveLength(5)
+    expect(handler(viewFor('前\n后'), 1, 2, '`')).toBe(false)
+    expect(transactions).toHaveLength(8)
   })
 
   it('在 [[标题# 后按目标笔记正文补全小节，同名小节追加序号', () => {

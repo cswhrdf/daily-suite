@@ -20,6 +20,9 @@ function applyCommand(
   command: MarkdownTextCommand,
 ): { content: string; selection: { anchor: number; head: number } } {
   const edit = createMarkdownEdit(content, selection, command)
+  if (edit === null) {
+    throw new Error('命令返回空操作')
+  }
   return {
     content: `${content.slice(0, edit.from)}${edit.insert}${content.slice(edit.to)}`,
     selection: edit.selection,
@@ -240,10 +243,166 @@ describe('Markdown 文本命令', () => {
     })
   })
 
-  it('代码块使用三个反引号包裹选区', () => {
+  it('单行选区用行内代码包裹，再次点击取消并剥一层反引号', () => {
     expect(applyCommand('const value = 1', { from: 0, to: 15 }, 'codeBlock')).toEqual({
-      content: '```\nconst value = 1\n```',
-      selection: { anchor: 4, head: 19 },
+      content: '`const value = 1`',
+      selection: { anchor: 1, head: 16 },
+    })
+    expect(applyCommand('前`正文`后', { from: 2, to: 4 }, 'codeBlock')).toEqual({
+      content: '前正文后',
+      selection: { anchor: 1, head: 3 },
+    })
+    // 选区自身含等长两侧反引号时同样取消。
+    expect(applyCommand('前`正文`后', { from: 1, to: 5 }, 'codeBlock')).toEqual({
+      content: '前正文后',
+      selection: { anchor: 1, head: 3 },
+    })
+    // 双层反引号每次只剥一层。
+    expect(applyCommand('``正文``', { from: 2, to: 4 }, 'codeBlock')).toEqual({
+      content: '`正文`',
+      selection: { anchor: 1, head: 3 },
+    })
+    expect(applyCommand('``正文``', { from: 0, to: 6 }, 'codeBlock')).toEqual({
+      content: '`正文`',
+      selection: { anchor: 0, head: 4 },
+    })
+    // 单侧反引号、内文带首尾空白或长度不足时降级为包裹。
+    expect(applyCommand('`正文', { from: 1, to: 3 }, 'codeBlock')).toEqual({
+      content: '``正文`',
+      selection: { anchor: 2, head: 4 },
+    })
+    expect(applyCommand('`正文', { from: 0, to: 3 }, 'codeBlock')).toEqual({
+      content: '``正文`',
+      selection: { anchor: 1, head: 4 },
+    })
+    expect(applyCommand('` 正 `', { from: 0, to: 5 }, 'codeBlock')).toEqual({
+      content: '`` 正 ``',
+      selection: { anchor: 1, head: 6 },
+    })
+    expect(applyCommand('` 正 `', { from: 1, to: 4 }, 'codeBlock')).toEqual({
+      content: '`` 正 ``',
+      selection: { anchor: 2, head: 5 },
+    })
+    expect(applyCommand('``', { from: 0, to: 2 }, 'codeBlock')).toEqual({
+      content: '````',
+      selection: { anchor: 1, head: 3 },
+    })
+    // 单行选区整行是围栏行、或位于围栏代码块内时分别不动与只包裹。
+    expect(createMarkdownEdit('```\nabc\n```', { from: 0, to: 3 }, 'codeBlock')).toBeNull()
+    expect(applyCommand('```\n正文\n```', { from: 4, to: 6 }, 'codeBlock')).toEqual({
+      content: '```\n`正文`\n```',
+      selection: { anchor: 5, head: 7 },
+    })
+    expect(applyCommand('```\n`正文`\n```', { from: 5, to: 7 }, 'codeBlock')).toEqual({
+      content: '```\n``正文``\n```',
+      selection: { anchor: 6, head: 8 },
+    })
+  })
+
+  it('多行选区用围栏包裹，首尾都是围栏行时取消围栏', () => {
+    expect(applyCommand('甲\n乙', { from: 0, to: 3 }, 'codeBlock')).toEqual({
+      content: '```\n甲\n乙\n```',
+      selection: { anchor: 4, head: 7 },
+    })
+    // 选区带尾部换行时按原样包进围栏。
+    expect(applyCommand('甲\n乙\n', { from: 0, to: 4 }, 'codeBlock')).toEqual({
+      content: '```\n甲\n乙\n\n```',
+      selection: { anchor: 4, head: 8 },
+    })
+    // 首尾围栏行取消，中间行原样保留。
+    expect(applyCommand('```\n甲\n乙\n```', { from: 0, to: 11 }, 'codeBlock')).toEqual({
+      content: '甲\n乙\n',
+      selection: { anchor: 0, head: 4 },
+    })
+    // 末尾围栏行带换行时连同换行一起移除。
+    expect(applyCommand('```\n甲\n```\n后', { from: 0, to: 9 }, 'codeBlock')).toEqual({
+      content: '甲\n后',
+      selection: { anchor: 0, head: 2 },
+    })
+    // 只命中单侧围栏行或选区仅为换行时不改动。
+    expect(createMarkdownEdit('```\n甲\n乙', { from: 0, to: 7 }, 'codeBlock')).toBeNull()
+    expect(createMarkdownEdit('甲\n```', { from: 0, to: 5 }, 'codeBlock')).toBeNull()
+    expect(createMarkdownEdit('前\n后', { from: 1, to: 2 }, 'codeBlock')).toBeNull()
+    // 包裹后保留的内文选区再次点击可取消围栏，并与其它围栏块互不影响。
+    const wrapped = applyCommand('甲\n乙', { from: 0, to: 3 }, 'codeBlock')
+    expect(wrapped).toEqual({
+      content: '```\n甲\n乙\n```',
+      selection: { anchor: 4, head: 7 },
+    })
+    expect(
+      applyCommand(
+        wrapped.content,
+        { from: wrapped.selection.anchor, to: wrapped.selection.head },
+        'codeBlock',
+      ),
+    ).toEqual({
+      content: '甲\n乙\n',
+      selection: { anchor: 0, head: 3 },
+    })
+    expect(applyCommand('前\n```\n甲\n乙\n```\n后', { from: 6, to: 9 }, 'codeBlock')).toEqual({
+      content: '前\n甲\n乙\n后',
+      selection: { anchor: 2, head: 5 },
+    })
+    // 选区起点跨过围栏开头或终点跨过围栏结尾时不当作内部选区，也不会误删围栏行。
+    expect(
+      createMarkdownEdit('前\n```\n甲\n乙\n```', { from: 0, to: 8 }, 'codeBlock'),
+    ).not.toBeNull()
+    expect(applyCommand('```\n甲\n乙\n```\n后', { from: 4, to: 13 }, 'codeBlock')).toEqual({
+      content: '```\n```\n甲\n乙\n```\n后\n```',
+      selection: { anchor: 8, head: 17 },
+    })
+  })
+
+  it('尾部换行的单行选区仍按行内代码包裹而不带上换行', () => {
+    expect(applyCommand('abc\n', { from: 0, to: 4 }, 'codeBlock')).toEqual({
+      content: '`abc`\n',
+      selection: { anchor: 1, head: 4 },
+    })
+  })
+
+  it('引用按行切换：混合时只补未引用行，全引用时只剥一层 `>`，空行跳过', () => {
+    // 单行取消并保留光标偏移。
+    expect(applyCommand('> 正文', { from: 3, to: 3 }, 'blockquote')).toEqual({
+      content: '正文',
+      selection: { anchor: 1, head: 1 },
+    })
+    expect(applyCommand('> 正文', { from: 0, to: 4 }, 'blockquote')).toEqual({
+      content: '正文',
+      selection: { anchor: 0, head: 2 },
+    })
+    // 光标落在被删前缀范围内时夹紧到行首，多个 `>` 只剥一层。
+    expect(applyCommand('>x', { from: 0, to: 0 }, 'blockquote')).toEqual({
+      content: 'x',
+      selection: { anchor: 0, head: 0 },
+    })
+    expect(applyCommand('>> 正文', { from: 0, to: 0 }, 'blockquote')).toEqual({
+      content: '> 正文',
+      selection: { anchor: 0, head: 0 },
+    })
+    // 混合选区只给未引用行加前缀，空行保持原样。
+    expect(applyCommand('> 已引\n\n未引', { from: 0, to: 8 }, 'blockquote')).toEqual({
+      content: '> 已引\n\n> 未引',
+      selection: { anchor: 0, head: 10 },
+    })
+    // 全部非空行已引用时取消，空行同样保持原样。
+    expect(applyCommand('> 甲\n\n> 乙', { from: 0, to: 8 }, 'blockquote')).toEqual({
+      content: '甲\n\n乙',
+      selection: { anchor: 0, head: 4 },
+    })
+    // 选区带尾部换行时按行处理，不包含换行。
+    expect(applyCommand('> 甲\n', { from: 0, to: 4 }, 'blockquote')).toEqual({
+      content: '甲\n',
+      selection: { anchor: 0, head: 1 },
+    })
+    // 光标在第二行时按该行增删量偏移。
+    expect(applyCommand('前\n> 后', { from: 5, to: 5 }, 'blockquote')).toEqual({
+      content: '前\n后',
+      selection: { anchor: 3, head: 3 },
+    })
+    // 选区只含空行时不做增删。
+    expect(applyCommand('\n\n', { from: 0, to: 2 }, 'blockquote')).toEqual({
+      content: '\n\n',
+      selection: { anchor: 0, head: 1 },
     })
   })
 

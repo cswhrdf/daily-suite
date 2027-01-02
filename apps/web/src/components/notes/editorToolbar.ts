@@ -102,7 +102,7 @@ export const editorToolGroups: readonly ToolbarToolGroup[] = [
     tools: [
       {
         command: 'blockquote',
-        icon: 'mdi-format-quote-close',
+        icon: 'mdi-greater-than',
         label: 'notes.editor.commands.blockquote',
         group: 'block',
       },

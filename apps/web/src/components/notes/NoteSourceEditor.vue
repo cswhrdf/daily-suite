@@ -84,9 +84,10 @@ function runCommand(command: ToolbarCommand): void {
     currentEditor.runHistory(command)
     return
   }
-  currentEditor.applyEdit(
-    createMarkdownEdit(currentEditor.getContent(), currentEditor.getSelection(), command),
-  )
+  const edit = createMarkdownEdit(currentEditor.getContent(), currentEditor.getSelection(), command)
+  if (edit !== null) {
+    currentEditor.applyEdit(edit)
+  }
 }
 
 onMounted(() => {
