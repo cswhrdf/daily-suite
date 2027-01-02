@@ -6,9 +6,11 @@ import { VAlert } from 'vuetify/components'
 
 import { ApiError } from '@/api/errors'
 import type { Event } from '@/api/events'
+import type { Todo } from '@/api/todos'
 import CalendarDayView from '@/components/calendar/CalendarDayView.vue'
 import CalendarMonthView from '@/components/calendar/CalendarMonthView.vue'
 import CalendarSidebar from '@/components/calendar/CalendarSidebar.vue'
+import CalendarTodoDialog from '@/components/calendar/CalendarTodoDialog.vue'
 import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
 import CalendarWeekView from '@/components/calendar/CalendarWeekView.vue'
 import EventEditDialog from '@/components/calendar/EventEditDialog.vue'
@@ -16,6 +18,7 @@ import RescheduleConfirmDialog from '@/components/calendar/RescheduleConfirmDial
 import AppEmptyState from '@/components/shared/AppEmptyState.vue'
 import { useSnackbarState } from '@/composables/useSnackbar'
 import { useEventsStore } from '@/stores/events'
+import { useTodosStore } from '@/stores/todos'
 import type { EventReschedulePayload } from '@/types/calendar'
 import CalendarView from '@/views/CalendarView.vue'
 import { toCalendarItems } from '@/utils/calendar'
@@ -33,6 +36,8 @@ beforeEach(() => {
 const mocks = vi.hoisted(() => ({
   fetchEvents: vi.fn(),
   fetchTodos: vi.fn(),
+  updateTodo: vi.fn(),
+  listTodos: vi.fn(),
   updateEvent: vi.fn(),
   createEvent: vi.fn(),
   removeEvent: vi.fn(),
@@ -77,7 +82,12 @@ vi.mock('@/api/events', async (importOriginal) => {
 
 vi.mock('@/api/todos', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/todos')>()
-  return { ...actual, fetchRange: mocks.fetchTodos }
+  return {
+    ...actual,
+    fetchRange: mocks.fetchTodos,
+    list: mocks.listTodos,
+    update: mocks.updateTodo,
+  }
 })
 
 vi.mock('@/api/tags', async (importOriginal) => {
@@ -117,6 +127,11 @@ const stubs = {
     emits: ['cancel', 'confirm', 'update:modelValue'],
     template: '<div data-test="reschedule-dialog" />',
   },
+  CalendarTodoDialog: {
+    props: ['modelValue', 'todo', 'pending', 'subtasks'],
+    emits: ['openInTodos', 'toggleStatus', 'update:modelValue'],
+    template: '<div data-test="calendar-todo-dialog" />',
+  },
 }
 
 function deferred<T>(): {
@@ -147,6 +162,8 @@ beforeEach(() => {
   mocks.route.query = { view: 'invalid', date: '2026-02-31' }
   mocks.fetchEvents.mockReset().mockResolvedValue([])
   mocks.fetchTodos.mockReset().mockResolvedValue([])
+  mocks.updateTodo.mockReset()
+  mocks.listTodos.mockReset().mockResolvedValue([])
   mocks.updateEvent.mockReset()
   mocks.createEvent.mockReset()
   mocks.removeEvent.mockReset()
@@ -311,21 +328,144 @@ describe('日历视图', () => {
     wrapper.unmount()
   })
 
-  it('待办点击只跳转待办页定位，不出现日程编辑或改期待办入口', async () => {
-    const wrapper = await mountCalendar()
+  it('待办点击在日历内打开只读详情，不再直接跳转待办页', async () => {
     const todo = at(copyTodoFixtures(), 0)
+    mocks.fetchTodos.mockResolvedValue([todo])
+    const wrapper = await mountCalendar()
     const item = toCalendarItems([], [todo], null)[0]
     if (item === undefined) {
       throw new Error('缺少待办投影')
     }
     wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
     await flushPromises()
-    expect(mocks.push).toHaveBeenCalledWith({
-      path: '/todos',
-      query: { todo: String(todo.id) },
-    })
+    const dialog = wrapper.findComponent(CalendarTodoDialog)
+    expect(dialog.exists()).toBe(true)
+    expect((dialog.props('todo') as Todo).id).toBe(todo.id)
+    expect(dialog.props('pending')).toBe(false)
+    expect(mocks.push).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="event-editor"]').exists()).toBe(false)
     expect(wrapper.find('[data-test*="reschedule-todo"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('弹层内完成待办后原地刷新，失败回滚提示，提交中忽略重复点击', async () => {
+    const todo = at(copyTodoFixtures(), 0)
+    mocks.fetchTodos.mockResolvedValue([todo])
+    mocks.updateTodo.mockImplementation((id: number, patch: Partial<Todo>) =>
+      Promise.resolve({ ...todo, ...patch, id }),
+    )
+    const wrapper = await mountCalendar()
+    const item = toCalendarItems([], [todo], null)[0]
+    if (item === undefined) {
+      throw new Error('缺少待办投影')
+    }
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    wrapper.findComponent(CalendarTodoDialog).vm.$emit('toggleStatus', todo.id, 'done')
+    await flushPromises()
+    expect(mocks.updateTodo).toHaveBeenCalledWith(todo.id, { status: 'done' })
+    expect(useTodosStore().byId(todo.id)?.status).toBe('done')
+    expect(useSnackbarState().state.visible).toBe(false)
+
+    mocks.updateTodo.mockRejectedValueOnce(
+      new ApiError('network', 'apiErrors.network', '完成失败', null),
+    )
+    wrapper.findComponent(CalendarTodoDialog).vm.$emit('toggleStatus', todo.id, 'pending')
+    await flushPromises()
+    expect(useTodosStore().byId(todo.id)?.status).toBe('done')
+    expect(useSnackbarState().state.message).toContain('完成失败')
+
+    const pendingUpdate = deferred<Todo>()
+    mocks.updateTodo.mockReturnValueOnce(pendingUpdate.promise)
+    const dialog = wrapper.findComponent(CalendarTodoDialog)
+    dialog.vm.$emit('toggleStatus', todo.id, 'pending')
+    await nextTick()
+    expect(dialog.props('pending')).toBe(true)
+    dialog.vm.$emit('toggleStatus', todo.id, 'pending')
+    await nextTick()
+    expect(mocks.updateTodo).toHaveBeenCalledTimes(3)
+    pendingUpdate.resolve({ ...todo, status: 'pending' })
+    await flushPromises()
+    expect(dialog.props('pending')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('在待办页打开会带上日历来源与视图参数并收起弹层', async () => {
+    const todo = at(copyTodoFixtures(), 0)
+    mocks.fetchTodos.mockResolvedValue([todo])
+    const wrapper = await mountCalendar()
+    const item = toCalendarItems([], [todo], null)[0]
+    if (item === undefined) {
+      throw new Error('缺少待办投影')
+    }
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    wrapper.findComponent(CalendarTodoDialog).vm.$emit('openInTodos', todo.id)
+    await nextTick()
+    expect(mocks.push).toHaveBeenCalledWith({
+      path: '/todos',
+      query: {
+        todo: String(todo.id),
+        from: 'calendar',
+        calendar_view: 'month',
+        calendar_date: '2026-11-28',
+      },
+    })
+    expect(wrapper.findComponent(CalendarTodoDialog).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('关闭弹层后归还焦点，触发元素失效或不存在时跳过', async () => {
+    const todo = at(copyTodoFixtures(), 0)
+    mocks.fetchTodos.mockResolvedValue([todo])
+    const wrapper = await mountCalendar()
+    const item = toCalendarItems([], [todo], null)[0]
+    if (item === undefined) {
+      throw new Error('缺少待办投影')
+    }
+
+    const bodyFocus = vi.spyOn(document.body, 'focus')
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    wrapper.findComponent(CalendarTodoDialog).vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(bodyFocus).toHaveBeenCalledTimes(1)
+    expect(wrapper.findComponent(CalendarTodoDialog).exists()).toBe(false)
+    bodyFocus.mockRestore()
+
+    const detached = document.createElement('button')
+    const detachedFocus = vi.spyOn(detached, 'focus')
+    const activeElement = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(detached)
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    wrapper.findComponent(CalendarTodoDialog).vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(detachedFocus).not.toHaveBeenCalled()
+
+    activeElement.mockReturnValue(null)
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    wrapper.findComponent(CalendarTodoDialog).vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(detachedFocus).not.toHaveBeenCalled()
+    activeElement.mockRestore()
+    wrapper.unmount()
+  })
+
+  it('待办从仓库消失时自动收起详情弹层', async () => {
+    const todo = at(copyTodoFixtures(), 0)
+    mocks.fetchTodos.mockResolvedValue([todo])
+    const wrapper = await mountCalendar()
+    const item = toCalendarItems([], [todo], null)[0]
+    if (item === undefined) {
+      throw new Error('缺少待办投影')
+    }
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await nextTick()
+    expect(wrapper.findComponent(CalendarTodoDialog).exists()).toBe(true)
+    useTodosStore().itemsById = {}
+    await nextTick()
+    expect(wrapper.findComponent(CalendarTodoDialog).exists()).toBe(false)
     wrapper.unmount()
   })
 

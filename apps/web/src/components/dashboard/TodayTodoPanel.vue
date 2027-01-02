@@ -18,10 +18,15 @@ const emit = defineEmits<{
 }>()
 
 const { locale, t } = useI18n()
+/** 面板只渲染前 N 条以保住首屏概览；逾期项排在前面，简单截断天然优先保留它们。 */
+const TODAY_TODO_LIMIT = 5
 const anchorDate = computed(() => new Date(`${props.date}T00:00:00`))
+// 逾期计数按全量统计，被截断的逾期项仍要体现在头部 chip 上。
 const overdueCount = computed(
   () => props.todos.filter((todo) => isOverdue(todo, anchorDate.value)).length,
 )
+const visibleTodos = computed(() => props.todos.slice(0, TODAY_TODO_LIMIT))
+const hiddenCount = computed(() => Math.max(props.todos.length - TODAY_TODO_LIMIT, 0))
 
 function overdue(todo: Todo): boolean {
   return isOverdue(todo, anchorDate.value)
@@ -75,7 +80,7 @@ function toggle(todo: Todo, value: unknown): void {
     />
     <div v-else class="today-todo-list">
       <article
-        v-for="todo in todos"
+        v-for="todo in visibleTodos"
         :key="todo.id"
         class="today-todo-item"
         :class="{ 'today-todo-item-done': todo.status === 'done' }"
@@ -91,7 +96,7 @@ function toggle(todo: Todo, value: unknown): void {
         />
         <div class="today-todo-copy">
           <p class="today-todo-title">{{ todo.title }}</p>
-          <div class="today-todo-meta">
+          <div v-if="todo.priority === 'high' || todo.tags.length > 0" class="today-todo-meta">
             <v-chip
               v-if="todo.priority === 'high'"
               color="secondary"
@@ -120,6 +125,9 @@ function toggle(todo: Todo, value: unknown): void {
         </span>
       </article>
     </div>
+    <p v-if="hiddenCount > 0" class="today-todo-more" data-test="dashboard-todo-more">
+      {{ t('home.todos.more', { count: hiddenCount }) }}
+    </p>
   </v-card>
 </template>
 
@@ -150,6 +158,15 @@ function toggle(todo: Todo, value: unknown): void {
 
 .today-todo-list {
   padding-inline: 12px 20px;
+}
+
+/* 截断提示放在列表容器之外，避免影响 .today-todo-item:last-child 的去分隔线规则。 */
+.today-todo-more {
+  margin: 0;
+  padding-block: var(--v-style-spacing-2);
+  padding-inline: 12px 20px;
+  color: rgb(var(--v-theme-on-surface-variant));
+  font-size: 12px;
 }
 
 .today-todo-item {

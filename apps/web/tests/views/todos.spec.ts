@@ -39,6 +39,21 @@ const mocks = vi.hoisted(() => ({
   listTags: vi.fn(),
 }))
 
+const display = vi.hoisted(() => ({ smAndDown: false }))
+
+vi.mock('vuetify', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vuetify')>()
+  const { computed } = await import('vue')
+  return {
+    ...actual,
+    useDisplay: () => ({
+      smAndDown: computed(() => display.smAndDown),
+      mdAndUp: computed(() => !display.smAndDown),
+      height: computed(() => 900),
+    }),
+  }
+})
+
 vi.mock('@/api/todos', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/todos')>()
   return {
@@ -78,7 +93,10 @@ function deferred<T>(): {
 async function makeRouter(initialPath = '/todos'): Promise<Router> {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/todos', component: { template: '<div />' } }],
+    routes: [
+      { path: '/todos', component: { template: '<div />' } },
+      { path: '/calendar', component: { template: '<div />' } },
+    ],
   })
   await router.push(initialPath)
   await router.isReady()
@@ -119,6 +137,7 @@ async function mountView(initialPath?: string): Promise<MountedView> {
 
 beforeEach(() => {
   localStorage.clear()
+  display.smAndDown = false
   Object.values(mocks).forEach((mock) => mock.mockReset())
   mocks.listPage.mockImplementation((query?: TodoQuery) => {
     const todos = copyTodoFixtures().filter(
@@ -775,5 +794,69 @@ describe('TodosView', () => {
     await flushPromises()
     expect(wrapper.text()).not.toContain('刷新失败')
     wrapper.unmount()
+  })
+
+  it('从日历跳来时显示返回日历入口并恢复原视图与日期', async () => {
+    const { wrapper, router } = await mountView(
+      '/todos?todo=1&from=calendar&calendar_view=week&calendar_date=2027-01-02',
+    )
+    const back = wrapper.find('[data-test="todos-back-to-calendar"]')
+    expect(back.exists()).toBe(true)
+    expect(back.text()).toContain('返回日历')
+
+    await back.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/calendar')
+    expect(router.currentRoute.value.query).toEqual({ view: 'week', date: '2027-01-02' })
+    wrapper.unmount()
+  })
+
+  it('缺参数时返回日历回到默认视图，无来源参数不显示入口，移动端改用图标按钮', async () => {
+    const bare = await mountView('/todos?from=calendar')
+    await bare.wrapper.find('[data-test="todos-back-to-calendar"]').trigger('click')
+    await flushPromises()
+    expect(bare.router.currentRoute.value.path).toBe('/calendar')
+    expect(bare.router.currentRoute.value.query).toEqual({})
+    bare.wrapper.unmount()
+
+    const plain = await mountView()
+    expect(plain.wrapper.find('[data-test="todos-back-to-calendar"]').exists()).toBe(false)
+    plain.wrapper.unmount()
+
+    display.smAndDown = true
+    const mobile = await mountView('/todos?from=calendar&calendar_view=month')
+    const icon = mobile.wrapper.find('[data-test="todos-back-to-calendar"]')
+    expect(icon.attributes('aria-label')).toBe('返回日历')
+    expect(icon.attributes('title')).toBe('返回日历')
+    mobile.wrapper.unmount()
+  })
+
+  it('筛选变更与关闭编辑面板都保留日历返回参数', async () => {
+    const filtered = await mountView(
+      '/todos?from=calendar&calendar_view=week&calendar_date=2027-01-02',
+    )
+    filtered.wrapper.findComponent(TodoToolbar).vm.$emit('update:status', 'done')
+    await flushPromises()
+    expect(filtered.router.currentRoute.value.query).toEqual({
+      from: 'calendar',
+      calendar_view: 'week',
+      calendar_date: '2027-01-02',
+      status: 'done',
+    })
+    filtered.wrapper.unmount()
+
+    const opened = await mountView(
+      '/todos?todo=1&from=calendar&calendar_view=week&calendar_date=2027-01-02',
+    )
+    const panel = opened.wrapper.findComponent(TodoEditPanel)
+    expect(panel.exists()).toBe(true)
+    panel.vm.$emit('update:modelValue', false)
+    await flushPromises()
+    expect(opened.router.currentRoute.value.query).toEqual({
+      from: 'calendar',
+      calendar_view: 'week',
+      calendar_date: '2027-01-02',
+    })
+    opened.wrapper.unmount()
   })
 })

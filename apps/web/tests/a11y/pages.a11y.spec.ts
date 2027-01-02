@@ -4,13 +4,16 @@ import { afterEach, beforeEach, describe, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
 import type { TodoQuery } from '@/api/todos'
+import CalendarMonthView from '@/components/calendar/CalendarMonthView.vue'
 import CalendarView from '@/views/CalendarView.vue'
 import LoginView from '@/views/LoginView.vue'
 import TodosView from '@/views/TodosView.vue'
 
 import { tagFixtures } from '../fixtures/entities'
 import { copyTodoFixtures } from '../fixtures/todos'
+import { at } from '../utils/data'
 import { componentAxeOptions, expectNoA11yViolations } from './axe-helper'
+import { toCalendarItems } from '@/utils/calendar'
 import { todoTimeGroup } from '@/utils/todos'
 beforeEach(() => {
   void allure.epic('可访问性')
@@ -145,6 +148,49 @@ describe('其余页面可访问性', () => {
 
     try {
       await expectNoA11yViolations(wrapper.element as Element, componentAxeOptions)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('日历待办详情弹层无 axe 违规', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const todo = at(copyTodoFixtures(), 0)
+    mocks.fetchTodoRange.mockResolvedValue([todo])
+    const router = await testRouter('/calendar?view=month&date=2026-11-28')
+    const wrapper = mount(CalendarView, {
+      global: {
+        plugins: [pinia, router],
+        stubs: {
+          CalendarMonthView: {
+            emits: ['open'],
+            template: '<section aria-label="月视图"><h2>月视图</h2></section>',
+          },
+          CalendarWeekView: true,
+          CalendarDayView: true,
+          CalendarSidebar: true,
+          EventEditDialog: true,
+          RescheduleConfirmDialog: true,
+        },
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const item = toCalendarItems([], [todo], null)[0]
+    if (item === undefined) {
+      throw new Error('缺少待办投影')
+    }
+
+    wrapper.findComponent(CalendarMonthView).vm.$emit('open', item)
+    await flushPromises()
+    const dialog = document.querySelector('.v-overlay.v-dialog')
+    if (!(dialog instanceof Element)) {
+      throw new Error('缺少待办详情弹层')
+    }
+    try {
+      // 弹层被 teleport 到 body，单独扫描弹层根节点。
+      await expectNoA11yViolations(dialog, componentAxeOptions)
     } finally {
       wrapper.unmount()
     }

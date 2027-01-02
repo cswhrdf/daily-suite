@@ -8,6 +8,7 @@ import {
   type LocationQueryRaw,
   type LocationQueryValue,
 } from 'vue-router'
+import { useDisplay } from 'vuetify'
 
 import type { ApiError } from '@/api/errors'
 import {
@@ -33,6 +34,7 @@ import type { TodoMovePayload, TodoTimeGroup, TodoTimeView, TodoViewMode } from 
 import { todoGroupsForView } from '@/utils/todos'
 
 const { t } = useI18n()
+const { smAndDown } = useDisplay()
 const route = useRoute()
 const router = useRouter()
 const store = useTodosStore()
@@ -70,6 +72,8 @@ const hasFilters = computed(
     store.filters.tag !== null ||
     store.filters.search !== '',
 )
+/** 从日历跳来时保留返回入口与目标视图；未带来源参数时待办页行为不变。 */
+const fromCalendar = computed(() => firstQueryValue(route.query['from']) === 'calendar')
 // 空状态文案按「是否有筛选」切换：条件放在 t() 外部，两个分支各自是字面量 key。
 const emptyTitle = computed(() =>
   hasFilters.value ? t('todos.empty.filteredTitle') : t('todos.empty.title'),
@@ -125,12 +129,44 @@ function filtersFromQuery(query: LocationQuery): TodoFilters {
 
 function queryFromFilters(filters: TodoFilters): LocationQueryRaw {
   return {
+    ...calendarReturnQuery(),
     ...(filters.view === 'all' ? {} : { view: filters.view }),
     ...(filters.status === null ? {} : { status: filters.status }),
     ...(filters.priority === null ? {} : { priority: filters.priority }),
     ...(filters.tag === null ? {} : { tag: String(filters.tag) }),
     ...(filters.search === '' ? {} : { search: filters.search }),
   }
+}
+
+/** 筛选变更会重建 query，必须把日历来源与目标视图透传回去。 */
+function calendarReturnQuery(): LocationQueryRaw {
+  const returnQuery: LocationQueryRaw = {}
+  const from = firstQueryValue(route.query['from'])
+  const view = firstQueryValue(route.query['calendar_view'])
+  const date = firstQueryValue(route.query['calendar_date'])
+  if (from !== null) {
+    returnQuery['from'] = from
+  }
+  if (view !== null) {
+    returnQuery['calendar_view'] = view
+  }
+  if (date !== null) {
+    returnQuery['calendar_date'] = date
+  }
+  return returnQuery
+}
+
+/** 返回日历并尽量恢复离开时的视图与日期，参数缺失时回到默认视图。 */
+function backToCalendar(): void {
+  const view = firstQueryValue(route.query['calendar_view'])
+  const date = firstQueryValue(route.query['calendar_date'])
+  void router.push({
+    path: '/calendar',
+    query: {
+      ...(view === null ? {} : { view }),
+      ...(date === null ? {} : { date }),
+    },
+  })
 }
 
 function openFromQuery(): void {
@@ -328,6 +364,29 @@ onMounted(() => {
 
 <template>
   <section class="todos-view">
+    <div v-if="fromCalendar" class="mb-2">
+      <v-btn
+        v-if="smAndDown"
+        :aria-label="t('todos.backToCalendar')"
+        data-test="todos-back-to-calendar"
+        icon="mdi-arrow-left"
+        size="small"
+        :title="t('todos.backToCalendar')"
+        variant="text"
+        @click="backToCalendar"
+      />
+      <v-btn
+        v-else
+        color="primary"
+        data-test="todos-back-to-calendar"
+        prepend-icon="mdi-arrow-left"
+        rounded="md"
+        variant="text"
+        @click="backToCalendar"
+      >
+        {{ t('todos.backToCalendar') }}
+      </v-btn>
+    </div>
     <todo-toolbar
       :priority="store.filters.priority"
       :search="store.filters.search"

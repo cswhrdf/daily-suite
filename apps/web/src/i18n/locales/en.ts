@@ -77,6 +77,7 @@ const en = {
       emptyDescription: 'Quick-add another item, or enjoy the empty space.',
       complete: 'Complete to-do',
       restore: 'Restore to-do',
+      more: '{count} more',
     },
     events: {
       title: "Today's events",
@@ -280,6 +281,7 @@ const en = {
     page: {
       new: 'New to-do',
     },
+    backToCalendar: 'Back to calendar',
     toolbar: {
       label: 'To-do filters',
       all: 'All',
@@ -474,10 +476,19 @@ const en = {
       description:
         'Timed events use local time; to-dos are projected by due time and multi-day events are split by local day.',
     },
+    todoDialog: {
+      title: 'To-do details',
+      close: 'Close to-do details',
+      complete: 'Complete',
+      restore: 'Restore',
+      openInTodos: 'Open in To-dos',
+      hint: 'In the calendar you can only complete or restore a to-do; reschedule and edit it on the To-dos page.',
+    },
     editHint: {
       title: 'Edit and reschedule',
       month: 'Open an event in month view and reschedule it in the editor.',
       drag: 'Week/day dragging requires exact-time confirmation and supports undo.',
+      todo: 'Click a to-do to open its details, complete or restore it, or edit it on the To-dos page.',
     },
     edit: {
       createTitle: 'New event',

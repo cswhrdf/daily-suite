@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 
 import type { ApiError } from '@/api/errors'
 import type { EventInput } from '@/api/events'
+import type { TodoStatus } from '@/api/todos'
 import CalendarDayView from '@/components/calendar/CalendarDayView.vue'
 import CalendarMonthView from '@/components/calendar/CalendarMonthView.vue'
 import CalendarSidebar from '@/components/calendar/CalendarSidebar.vue'
+import CalendarTodoDialog from '@/components/calendar/CalendarTodoDialog.vue'
 import CalendarToolbar from '@/components/calendar/CalendarToolbar.vue'
 import CalendarWeekView from '@/components/calendar/CalendarWeekView.vue'
 import EventEditDialog from '@/components/calendar/EventEditDialog.vue'
@@ -55,7 +57,11 @@ const deleting = ref(false)
 const rescheduleOpen = ref(false)
 const reschedulePending = ref(false)
 const reschedulePayload = ref<EventReschedulePayload | null>(null)
+const selectedTodoId = ref<number | null>(null)
+const todoToggling = ref(false)
 const todoLoadError = ref<ApiError | null>(null)
+/** 打开弹层前的焦点元素，关闭后归还；跳转待办页时不再归还。 */
+let previousFocus: HTMLElement | null = null
 let loadSequence = 0
 
 const range = computed(() => calendarRange(currentDate.value, currentView.value))
@@ -110,6 +116,10 @@ const recentItems = computed(() => {
 })
 const editingEvent = computed(() =>
   eventsStore.editingId === null ? null : (eventsStore.byId(eventsStore.editingId) ?? null),
+)
+// 待办详情从规范化仓库实时读取，完成/恢复后弹层与日历块同时刷新。
+const selectedTodo = computed(() =>
+  selectedTodoId.value === null ? null : (todosStore.byId(selectedTodoId.value) ?? null),
 )
 const { error: initialError } = useInitialStates(
   currentRequest,
@@ -188,10 +198,60 @@ function openCreate(date = currentDate.value): void {
   editorOpen.value = true
 }
 
+function openTodoDialog(id: number): void {
+  const active = document.activeElement
+  previousFocus = active instanceof HTMLElement ? active : null
+  selectedTodoId.value = id
+}
+
+/** 关闭待办详情并归还焦点；触发元素已不在文档内时放弃，避免聚焦游离节点。 */
+function closeTodoDialog(): void {
+  const target = previousFocus
+  previousFocus = null
+  selectedTodoId.value = null
+  if (target === null) {
+    return
+  }
+  void nextTick(() => {
+    if (target.isConnected) {
+      target.focus()
+    }
+  })
+}
+
+async function toggleTodoStatus(id: number, status: TodoStatus): Promise<void> {
+  if (todoToggling.value) {
+    return
+  }
+  todoToggling.value = true
+  try {
+    await todosStore.setStatus(id, status)
+  } catch (error: unknown) {
+    showFailure(error)
+  } finally {
+    todoToggling.value = false
+  }
+}
+
+function openInTodos(id: number): void {
+  // 跳转后由待办页接管焦点与返回入口，这里不再归还焦点。
+  previousFocus = null
+  selectedTodoId.value = null
+  void router.push({
+    path: '/todos',
+    query: {
+      todo: String(id),
+      from: 'calendar',
+      calendar_view: currentView.value,
+      calendar_date: currentDate.value,
+    },
+  })
+}
+
 function openItem(item: CalendarItem): void {
   if (item.kind === 'todo') {
-    // 待办在日历中完全只读，唯一动作是跳到待办页并定位原实体。
-    void router.push({ path: '/todos', query: { todo: String(item.sourceId) } })
+    // 待办在日历中只读：原地弹出详情，可完成/恢复或显式前往待办页。
+    openTodoDialog(item.sourceId)
     return
   }
   eventsStore.editingId = item.sourceId
@@ -450,6 +510,16 @@ onMounted(() => {
       @cancel="cancelReschedule"
       @confirm="confirmReschedule"
       @update:model-value="!$event && cancelReschedule()"
+    />
+    <calendar-todo-dialog
+      v-if="selectedTodo !== null"
+      model-value
+      :pending="todoToggling"
+      :subtasks="todosStore.subtasksOf(selectedTodo.id)"
+      :todo="selectedTodo"
+      @open-in-todos="openInTodos"
+      @toggle-status="toggleTodoStatus"
+      @update:model-value="closeTodoDialog"
     />
   </section>
 </template>

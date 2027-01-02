@@ -170,6 +170,53 @@ describe('TodayTodoPanel', () => {
     expect(wrapper.emitted('viewAll')).toEqual([[]])
     wrapper.unmount()
   })
+
+  it('超过 5 条只渲染前 5 条并提示另有几项，逾期计数仍按全量统计', () => {
+    const base = at(copyTodoFixtures(), 0)
+    const todos = Array.from({ length: 7 }, (_, index) => ({
+      ...base,
+      id: 100 + index,
+      due_at: '2026-11-27T10:00:00Z',
+      priority: 'low' as const,
+      tags: [],
+    }))
+    const wrapper = mount(TodayTodoPanel, {
+      props: { date: '2026-11-28', pendingIds: new Set<string>(), todos },
+    })
+
+    expect(wrapper.findAll('.today-todo-item')).toHaveLength(5)
+    expect(wrapper.find('[data-test="dashboard-todo-100"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="dashboard-todo-104"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="dashboard-todo-105"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="dashboard-todo-more"]').text()).toBe('另有 2 项')
+    // 头部逾期 chip 不因截断而少算被隐藏的逾期项。
+    expect(wrapper.text()).toContain('逾期 7')
+    wrapper.unmount()
+  })
+
+  it('恰好 5 条不显示截断提示，meta 只在有高优先级或标签时渲染且随 props 更新', async () => {
+    const base = at(copyTodoFixtures(), 0)
+    const todos = [
+      base,
+      at(copyTodoFixtures(), 1),
+      { ...base, id: 300, priority: 'low' as const, tags: [] },
+      { ...base, id: 301, priority: 'low' as const, tags: [] },
+      { ...base, id: 302, priority: 'low' as const, tags: [] },
+    ]
+    const wrapper = mount(TodayTodoPanel, {
+      props: { date: '2026-11-28', pendingIds: new Set<string>(), todos },
+    })
+
+    expect(wrapper.findAll('.today-todo-item')).toHaveLength(5)
+    expect(wrapper.find('[data-test="dashboard-todo-more"]').exists()).toBe(false)
+    // 高优先级与标签两个分支各命中一次，第三个行两个条件都不命中。
+    expect(wrapper.findAll('.today-todo-meta')).toHaveLength(2)
+
+    await wrapper.setProps({ todos: [...todos, { ...base, id: 400, tags: [] }] })
+    expect(wrapper.findAll('.today-todo-item')).toHaveLength(5)
+    expect(wrapper.find('[data-test="dashboard-todo-more"]').text()).toBe('另有 1 项')
+    wrapper.unmount()
+  })
 })
 
 describe('DashboardHeader', () => {

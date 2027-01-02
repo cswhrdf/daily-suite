@@ -82,6 +82,9 @@ describe('i18n locale 映射', () => {
     expect(Object.keys(en.todos.page)).toEqual(['new'])
     expect(zhCN.todos.page.new).toBe('新建待办')
     expect(en.todos.page.new).toBe('New to-do')
+    expect(Object.keys(en.home.todos)).toEqual(Object.keys(zhCN.home.todos))
+    expect(zhCN.home.todos.more).toBe('另有 {count} 项')
+    expect(en.home.todos.more).toBe('{count} more')
   })
 
   it('便签抽屉与已移除页面文案在中英文中保持同步', () => {
@@ -102,6 +105,32 @@ describe('i18n locale 映射', () => {
     expect(Object.keys(en.calendar.page)).toEqual(['new'])
     expect(zhCN.calendar.page.new).toBe('新建日程')
     expect(en.calendar.page.new).toBe('New event')
+  })
+
+  it('日历待办详情弹层与返回日历文案在中英文中保持键名一致', () => {
+    expect(Object.keys(en.calendar.todoDialog)).toEqual(Object.keys(zhCN.calendar.todoDialog))
+    expect(zhCN.calendar.todoDialog).toEqual({
+      title: '待办详情',
+      close: '关闭待办详情',
+      complete: '完成',
+      restore: '恢复',
+      openInTodos: '在待办页打开',
+      hint: '日历内仅可完成或恢复待办，改期与编辑请前往待办页。',
+    })
+    expect(en.calendar.todoDialog).toEqual({
+      title: 'To-do details',
+      close: 'Close to-do details',
+      complete: 'Complete',
+      restore: 'Restore',
+      openInTodos: 'Open in To-dos',
+      hint: 'In the calendar you can only complete or restore a to-do; reschedule and edit it on the To-dos page.',
+    })
+    expect(zhCN.calendar.editHint.todo).toBe('点击待办打开详情，可完成、恢复或前往待办页编辑。')
+    expect(en.calendar.editHint.todo).toBe(
+      'Click a to-do to open its details, complete or restore it, or edit it on the To-dos page.',
+    )
+    expect(zhCN.todos.backToCalendar).toBe('返回日历')
+    expect(en.todos.backToCalendar).toBe('Back to calendar')
   })
 
   it('笔记导航、文件夹、列表和编辑器文案在中英文中保持结构一致', () => {

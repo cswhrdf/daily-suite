@@ -163,6 +163,7 @@ function itemTooltip(item: CalendarItem): string {
         <strong>{{ t('calendar.editHint.title') }}</strong>
         <span>{{ t('calendar.editHint.month') }}</span>
         <span>{{ t('calendar.editHint.drag') }}</span>
+        <span>{{ t('calendar.editHint.todo') }}</span>
       </div>
     </template>
   </aside>

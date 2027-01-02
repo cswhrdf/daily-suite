@@ -77,6 +77,7 @@ const zhCN = {
       emptyDescription: '可以从快捷新建添加下一项，也可以安心留白。',
       complete: '完成待办',
       restore: '恢复待办',
+      more: '另有 {count} 项',
     },
     events: {
       title: '今日日程',
@@ -279,6 +280,7 @@ const zhCN = {
     page: {
       new: '新建待办',
     },
+    backToCalendar: '返回日历',
     toolbar: {
       label: '待办筛选工具',
       all: '全部',
@@ -478,10 +480,19 @@ const zhCN = {
       title: '时间口径',
       description: '定时日程显示本地时间；待办按截止时间自动投影，跨日事件按本地日正确分段。',
     },
+    todoDialog: {
+      title: '待办详情',
+      close: '关闭待办详情',
+      complete: '完成',
+      restore: '恢复',
+      openInTodos: '在待办页打开',
+      hint: '日历内仅可完成或恢复待办，改期与编辑请前往待办页。',
+    },
     editHint: {
       title: '编辑与改期',
       month: '月视图点击打开详情，通过编辑对话框改期。',
       drag: '周 / 日拖拽日程后需确认精确时间，并支持撤销。',
+      todo: '点击待办打开详情，可完成、恢复或前往待办页编辑。',
     },
     edit: {
       createTitle: '新建日程',
