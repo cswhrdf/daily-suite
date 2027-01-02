@@ -644,6 +644,7 @@ const zhCN = {
       commands: {
         bold: '加粗',
         italic: '斜体',
+        strikethrough: '删除线',
         heading: '二级标题',
         bulletList: '无序列表',
         orderedList: '有序列表',

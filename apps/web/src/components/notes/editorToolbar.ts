@@ -1,6 +1,7 @@
 export type ToolbarCommand =
   | 'bold'
   | 'italic'
+  | 'strikethrough'
   | 'heading'
   | 'bulletList'
   | 'orderedList'
@@ -63,6 +64,12 @@ export const editorToolGroups: readonly ToolbarToolGroup[] = [
         command: 'italic',
         icon: 'mdi-format-italic',
         label: 'notes.editor.commands.italic',
+        group: 'inline',
+      },
+      {
+        command: 'strikethrough',
+        icon: 'mdi-format-strikethrough-variant',
+        label: 'notes.editor.commands.strikethrough',
         group: 'inline',
       },
       {

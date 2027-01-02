@@ -646,6 +646,7 @@ const en = {
       commands: {
         bold: 'Bold',
         italic: 'Italic',
+        strikethrough: 'Strikethrough',
         heading: 'Heading level 2',
         bulletList: 'Bulleted list',
         orderedList: 'Numbered list',

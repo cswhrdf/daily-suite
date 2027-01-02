@@ -76,6 +76,10 @@ export class MockEditorView {
     of: (editable: boolean) => ({ editable }),
   }
 
+  static inputHandler = {
+    of: (handler: unknown) => ({ inputHandler: handler }),
+  }
+
   static scrollIntoView = (
     pos: number,
     options?: unknown,

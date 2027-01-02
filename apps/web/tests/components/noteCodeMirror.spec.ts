@@ -419,6 +419,72 @@ describe('CodeMirror 适配层', () => {
     expect(codeMirrorAutocompleteMocks.acceptCompletion).toHaveBeenCalledTimes(2)
   })
 
+  it('选中文本后键入 * ~ ` 改为包裹选区，无选区与代码区内保持字面插入', () => {
+    mountAdapter()
+    interface WrapView {
+      composing: boolean
+      state: { doc: { toString: () => string } }
+      dispatch: (transaction: unknown) => void
+    }
+    const handler = extension('inputHandler') as (
+      view: WrapView,
+      from: number,
+      to: number,
+      text: string,
+    ) => boolean
+    const transactions: unknown[] = []
+    const viewFor = (content: string, composing = false): WrapView => ({
+      composing,
+      state: { doc: { toString: () => content } },
+      dispatch: (transaction: unknown) => {
+        transactions.push(transaction)
+      },
+    })
+
+    expect(handler(viewFor('前文本后'), 1, 3, '*')).toBe(true)
+    expect(transactions[0]).toEqual({
+      changes: [
+        { from: 1, insert: '*' },
+        { from: 3, insert: '*' },
+      ],
+      selection: { anchor: 2, head: 4 },
+    })
+
+    // 保持选区再按一次同一符号会在两侧各再包一层，自然得到 ** / ~~。
+    expect(handler(viewFor('*文本*'), 1, 3, '*')).toBe(true)
+    expect(transactions[1]).toEqual({
+      changes: [
+        { from: 1, insert: '*' },
+        { from: 3, insert: '*' },
+      ],
+      selection: { anchor: 2, head: 4 },
+    })
+    expect(handler(viewFor('前文本后'), 1, 3, '~')).toBe(true)
+    expect(transactions[2]).toMatchObject({
+      changes: [
+        { from: 1, insert: '~' },
+        { from: 3, insert: '~' },
+      ],
+    })
+
+    // 反引号包裹选区后再按不叠层也不改动文档；选区只含单侧反引号时仍照常包裹。
+    expect(handler(viewFor('前文本后'), 1, 3, '`')).toBe(true)
+    expect(handler(viewFor('`文本`'), 1, 3, '`')).toBe(true)
+    expect(transactions).toHaveLength(4)
+    // 选区左侧紧邻反引号但右侧没有闭合（且不在行内代码内）时照常包裹。
+    expect(handler(viewFor('`a`文本'), 3, 5, '`')).toBe(true)
+    expect(transactions).toHaveLength(5)
+
+    // 无选区、多字符粘贴、非标记字符、IME 组合输入与代码区内都不拦截。
+    expect(handler(viewFor('文本'), 1, 1, '*')).toBe(false)
+    expect(handler(viewFor('文本'), 0, 2, '**')).toBe(false)
+    expect(handler(viewFor('文本'), 0, 2, '_')).toBe(false)
+    expect(handler(viewFor('文本', true), 0, 2, '*')).toBe(false)
+    expect(handler(viewFor('```\n**粗**\n```'), 6, 7, '*')).toBe(false)
+    expect(handler(viewFor('行内 `粗` 文本'), 4, 5, '*')).toBe(false)
+    expect(transactions).toHaveLength(5)
+  })
+
   it('在 [[标题# 后按目标笔记正文补全小节，同名小节追加序号', () => {
     mountAdapter(
       false,

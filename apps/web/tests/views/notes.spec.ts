@@ -456,7 +456,12 @@ describe('NotesView', () => {
         .map((group) => group.findAll('button').map((button) => button.attributes('data-test'))),
     ).toEqual([
       ['note-toolbar-undo', 'note-toolbar-redo'],
-      ['note-toolbar-bold', 'note-toolbar-italic', 'note-toolbar-heading'],
+      [
+        'note-toolbar-bold',
+        'note-toolbar-italic',
+        'note-toolbar-strikethrough',
+        'note-toolbar-heading',
+      ],
       ['note-toolbar-bulletList', 'note-toolbar-orderedList'],
       ['note-toolbar-blockquote', 'note-toolbar-codeBlock'],
       ['note-toolbar-insert-note-link'],
@@ -481,9 +486,16 @@ describe('NotesView', () => {
 
     // 所有图标按钮都有悬浮提示，且与无障碍名称一致。
     const testIds = [
-      ...['bold', 'italic', 'heading', 'bulletList', 'orderedList', 'blockquote', 'codeBlock'].map(
-        (command) => `note-toolbar-${command}`,
-      ),
+      ...[
+        'bold',
+        'italic',
+        'strikethrough',
+        'heading',
+        'bulletList',
+        'orderedList',
+        'blockquote',
+        'codeBlock',
+      ].map((command) => `note-toolbar-${command}`),
       'note-toolbar-undo',
       'note-toolbar-redo',
       'note-toolbar-insert-note-link',
@@ -689,6 +701,7 @@ describe('NotesView', () => {
       'redo',
       'bold',
       'italic',
+      'strikethrough',
       'heading',
       'bulletList',
       'orderedList',
@@ -727,7 +740,7 @@ describe('NotesView', () => {
     await flushPromises()
 
     expect(wrapper.findAll('.notes-editor-format-bar [data-test^="note-toolbar-"]')).toHaveLength(
-      10,
+      11,
     )
     await wrapper.get('[data-test="note-view-split"]').trigger('click')
     await flushPromises()

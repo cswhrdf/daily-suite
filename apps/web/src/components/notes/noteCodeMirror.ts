@@ -21,6 +21,7 @@ import {
 import { tags } from '@lezer/highlight'
 
 import type { MarkdownEdit, MarkdownSelection } from '@/components/notes/markdownCommands'
+import { isInCodeContext } from '@/components/notes/markdownCommands'
 import { extractBlockEntries } from '@/utils/noteBlocks'
 import { extractMarkdownHeadings } from '@/utils/noteResolution'
 
@@ -56,6 +57,9 @@ export interface WikilinkRange {
 }
 
 const WIKILINK_QUERY_PATTERN = /\[\[([^[\]|\n]*)$/
+
+/** 选中文本后可直接键入的内联标记字符；输入时改为包裹选区。 */
+const INLINE_WRAP_CHARS = new Set(['*', '~', '`'])
 
 const noteSourceEditorTheme = EditorView.theme({
   '&': {
@@ -358,6 +362,34 @@ function createWikilinkCompletionSource(
   }
 }
 
+/**
+ * 选中文本后键入 `*` / `~` / `` ` `` 时改为包裹选区，保留内文选区。
+ *
+ * 连续再按一次自然叠层（`*` → `**`、`~` → `~~`）；反引号已包裹选区时不再叠层；
+ * 无选区、粘贴多字符、IME 组合输入中与代码区内均交由默认的字面插入。
+ */
+function handleInlineWrapInput(view: EditorView, from: number, to: number, text: string): boolean {
+  if (view.composing || from === to || text.length !== 1 || !INLINE_WRAP_CHARS.has(text)) {
+    return false
+  }
+  const content = view.state.doc.toString()
+  // 先判反引号已包裹：包裹后选区本身正处于行内代码内，直接让位给代码区判定会被字面替换。
+  if (text === '`' && content.charAt(from - 1) === '`' && content.charAt(to) === '`') {
+    return true
+  }
+  if (isInCodeContext(content, from)) {
+    return false
+  }
+  view.dispatch({
+    changes: [
+      { from, insert: text },
+      { from: to, insert: text },
+    ],
+    selection: { anchor: from + 1, head: to + 1 },
+  })
+  return true
+}
+
 /** 建立源码编辑器；颜色全部引用应用主题变量，亮暗切换无需重建实例。 */
 export function createNoteCodeMirror(options: NoteCodeMirrorOptions): NoteCodeMirrorView {
   const editable = new Compartment()
@@ -390,6 +422,7 @@ export function createNoteCodeMirror(options: NoteCodeMirrorOptions): NoteCodeMi
           override: [createWikilinkCompletionSource(options.getNoteTitles, options.getNoteContent)],
           icons: false,
         }),
+        EditorView.inputHandler.of(handleInlineWrapInput),
         wikilinkHighlightPlugin,
         noteSourceEditorTheme,
         lineNumbers(),
