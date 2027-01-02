@@ -10,11 +10,16 @@ const props = withDefaults(
     timeText?: string
     compact?: boolean
     showMeta?: boolean
+    /** 侧栏速览用的单行描述摘要；空字符串不渲染。 */
+    description?: string
   }>(),
-  { timeText: '', compact: false, showMeta: false },
+  { timeText: '', compact: false, showMeta: false, description: '' },
 )
 
 const { t } = useI18n()
+// 归一化换行并去掉首尾空白：trim 后含换行等价于「至少两个非空行」，判定与渲染同源。
+const normalizedDescription = computed(() => props.description.replace(/\r\n?/g, '\n').trim())
+const hasMultipleLines = computed(() => normalizedDescription.value.includes('\n'))
 const completed = computed(() => props.item.kind === 'todo' && props.item.status === 'done')
 const overdue = computed(() => props.item.kind === 'todo' && props.item.overdue)
 const icon = computed(() => {
@@ -71,6 +76,16 @@ const accessibleLabel = computed(() =>
       <span v-if="showMeta" class="calendar-item-block-time">
         {{ timeText || (item.allDay ? t('calendar.item.allDay') : t('calendar.item.dueAt')) }}
       </span>
+      <div v-if="normalizedDescription !== ''" class="calendar-item-block-description-row">
+        <v-icon
+          v-if="hasMultipleLines"
+          aria-hidden="true"
+          class="calendar-item-block-description-icon"
+          icon="mdi-text-box-outline"
+          size="14"
+        />
+        <span class="calendar-item-block-description">{{ normalizedDescription }}</span>
+      </div>
     </div>
     <span v-if="!showMeta && item.kind === 'todo'" class="calendar-item-block-inline-time">
       {{ kindLabel }}

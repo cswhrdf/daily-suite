@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useDisplay } from 'vuetify'
 import { useI18n } from 'vue-i18n'
 
 import CalendarItemBlock from '@/components/calendar/CalendarItemBlock.vue'
 import type { CalendarItem } from '@/types/calendar'
-import { formatCalendarDateTime } from '@/utils/calendar'
+import { eventSpansMultipleDays, formatCalendarDateTime } from '@/utils/calendar'
 
 const props = withDefaults(
   defineProps<{
@@ -20,7 +21,12 @@ const emit = defineEmits<{
   open: [item: CalendarItem]
 }>()
 
+/** 悬停提示的字符与行数上限：浮层非交互不可滚动，超限时截断并在行尾追加省略号。 */
+const TOOLTIP_MAX_CHARS = 300
+const TOOLTIP_MAX_LINES = 8
+
 const { t, locale } = useI18n()
+const { smAndDown } = useDisplay()
 const visibleItems = computed(() => props.items.slice(0, 6))
 
 function itemTime(item: CalendarItem): string {
@@ -31,6 +37,50 @@ function itemTime(item: CalendarItem): string {
   const end = ` – ${formatCalendarDateTime(item.end, item.allDay, locale.value)}`
   return `${t('calendar.item.event')} · ${start}${end}`
 }
+
+/** 仅逾期待办与全天/跨天日程展示描述摘要：它们的上下文最需要速览，其余条目只看标题。 */
+function itemDescription(item: CalendarItem): string {
+  if (item.kind === 'todo') {
+    return item.overdue ? item.todo.description : ''
+  }
+  return item.allDay || eventSpansMultipleDays(item.event) ? item.event.description : ''
+}
+
+/** 归一化提示文本：与摘要同源的 CRLF/首尾空白处理，去掉行尾空白并压缩连续空行。 */
+function normalizeTooltip(raw: string): string {
+  return raw
+    .replace(/\r\n?/g, '\n')
+    .trim()
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+}
+
+/**
+ * 悬停提示只补全被截断的摘要：与摘要同源，空描述不启用。
+ * 先按字符封顶再按源行截断（渲染行另由 CSS line-clamp 兜底自动折行）；
+ * 截断后去掉尾部空行，并在最后一行行尾追加省略号。
+ */
+function itemTooltip(item: CalendarItem): string {
+  let text = normalizeTooltip(itemDescription(item))
+  if (text === '') {
+    return ''
+  }
+  let truncated = false
+  if (text.length > TOOLTIP_MAX_CHARS) {
+    text = text.slice(0, TOOLTIP_MAX_CHARS)
+    truncated = true
+  }
+  const lines = text.split('\n')
+  if (lines.length > TOOLTIP_MAX_LINES) {
+    lines.splice(TOOLTIP_MAX_LINES)
+    truncated = true
+  }
+  while (truncated && lines.length > 1 && lines.at(-1) === '') {
+    lines.pop()
+  }
+  const output = lines.join('\n')
+  return truncated ? `${output}…` : output
+}
 </script>
 
 <template>
@@ -40,17 +90,35 @@ function itemTime(item: CalendarItem): string {
       <span class="text-caption text-medium-emphasis">{{ date }}</span>
     </div>
     <div v-if="visibleItems.length > 0" class="calendar-sidebar-list">
-      <button
+      <v-tooltip
         v-for="item in visibleItems"
         :key="item.key"
-        class="calendar-sidebar-item"
-        :class="`calendar-sidebar-item-${item.kind}`"
-        :data-test="`calendar-sidebar-${item.key}`"
-        type="button"
-        @click="emit('open', item)"
+        :close-delay="100"
+        content-class="calendar-sidebar-tooltip"
+        :disabled="smAndDown || itemTooltip(item) === ''"
+        location="top"
+        :max-width="320"
+        :open-delay="300"
+        :text="itemTooltip(item)"
       >
-        <calendar-item-block :item="item" show-meta :time-text="itemTime(item)" />
-      </button>
+        <template #activator="{ props: tooltipProps }">
+          <button
+            v-bind="tooltipProps"
+            class="calendar-sidebar-item"
+            :class="`calendar-sidebar-item-${item.kind}`"
+            :data-test="`calendar-sidebar-${item.key}`"
+            type="button"
+            @click="emit('open', item)"
+          >
+            <calendar-item-block
+              :description="itemDescription(item)"
+              :item="item"
+              show-meta
+              :time-text="itemTime(item)"
+            />
+          </button>
+        </template>
+      </v-tooltip>
     </div>
     <p v-else class="calendar-sidebar-empty text-body-2 text-medium-emphasis">
       {{ t('calendar.sidebar.empty') }}

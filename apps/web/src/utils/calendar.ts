@@ -102,6 +102,13 @@ export function eventIntersectsRange(event: Event, range: CalendarRange): boolea
   return start < new Date(range.end).getTime() && end > new Date(range.start).getTime()
 }
 
+/** 判断日程是否跨过本地自然日：结束时刻按半开区间处理，恰好结束于零点不算次日。 */
+export function eventSpansMultipleDays(event: Event): boolean {
+  const startsAt = new Date(event.starts_at)
+  const endsBefore = new Date(new Date(event.ends_at).getTime() - 1)
+  return localDayKey(startsAt) !== localDayKey(endsBefore)
+}
+
 /** 跨日日程归属每个相交本地日；结束时间恰好为当日零点时不重复归属。 */
 export function eventOccursOnDay(event: Event, dayInput: string): boolean {
   if (!isCalendarDate(dayInput)) {

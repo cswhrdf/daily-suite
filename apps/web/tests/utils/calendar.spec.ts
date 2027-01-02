@@ -4,6 +4,7 @@ import {
   calendarRange,
   eventOccursOnDay,
   eventReschedulePatch,
+  eventSpansMultipleDays,
   formatCalendarTitle,
   fromDateInputPlusDays,
   resolveCalendarQuery,
@@ -177,5 +178,33 @@ describe('calendar utils', () => {
       throw new Error('缺少待办投影')
     }
     expect(toFullCalendarEvent(item).classNames).toContain('calendar-item-completed')
+  })
+
+  it('跨天判定按本地自然日计算，恰好结束于零点不算次日', () => {
+    const base = eventAt(2)
+    const singleDayAllDay = {
+      ...base,
+      starts_at: new Date(2026, 10, 28).toISOString(),
+      ends_at: new Date(2026, 10, 29).toISOString(),
+    }
+    const multiDayAllDay = {
+      ...base,
+      starts_at: new Date(2026, 10, 28).toISOString(),
+      ends_at: new Date(2026, 11, 1).toISOString(),
+    }
+    const timedSameDay = {
+      ...base,
+      starts_at: new Date(2026, 10, 28, 9, 0).toISOString(),
+      ends_at: new Date(2026, 10, 28, 10, 0).toISOString(),
+    }
+    const timedAcrossMidnight = {
+      ...base,
+      starts_at: new Date(2026, 10, 28, 23, 0).toISOString(),
+      ends_at: new Date(2026, 10, 29, 1, 0).toISOString(),
+    }
+    expect(eventSpansMultipleDays(singleDayAllDay)).toBe(false)
+    expect(eventSpansMultipleDays(multiDayAllDay)).toBe(true)
+    expect(eventSpansMultipleDays(timedSameDay)).toBe(false)
+    expect(eventSpansMultipleDays(timedAcrossMidnight)).toBe(true)
   })
 })

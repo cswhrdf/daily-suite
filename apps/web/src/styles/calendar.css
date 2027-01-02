@@ -267,3 +267,40 @@
   font-size: 0.7rem;
   line-height: 1.5;
 }
+
+/* 侧栏描述行：仅显示首个非空行，多行时行首加「多行」标记图标；仍是 1 行不变。 */
+.calendar-item-block-description-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+/* 图标显式指定颜色，避免逾期条目整卡红字时被继承。 */
+.calendar-item-block-description-icon {
+  flex: 0 0 auto;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
+/* 描述摘要弱于标题/时间层级并单行截断；pre-line 保留换行，使 clamp 只显露首个非空行。 */
+.calendar-item-block-description {
+  display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: rgb(var(--v-theme-on-surface-variant));
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+}
+
+/* 侧栏悬停提示按真实换行展示：源行由组件截断到 8 行，这里兜底渲染行（含自动折行）上限。 */
+.calendar-sidebar-tooltip {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+}
