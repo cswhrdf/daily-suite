@@ -6,6 +6,7 @@ import {
 } from '@/components/notes/cssCodeMirror'
 
 import {
+  codeMirrorAutocompleteMocks,
   codeMirrorCommandMocks,
   codeMirrorExtensionMocks,
   codeMirrorMockState,
@@ -194,6 +195,21 @@ describe('CSS CodeMirror 适配层', () => {
     expect(highlight.find((rule) => rule.tag === 'color')?.color).toBe(
       'rgb(var(--v-theme-on-surface))',
     )
+  })
+
+  it('Tab 绑定接受补全候选，并原样返回 acceptCompletion 的结果', () => {
+    mountAdapter()
+    const bindings = extensions('bindings')
+      .map((item) => (item as { bindings: { key: string; run: () => boolean }[] }).bindings)
+      .flat()
+    const tabBinding = bindings.find((binding) => binding.key === 'Tab')
+    if (tabBinding === undefined) {
+      throw new Error('缺少 Tab 键位')
+    }
+    codeMirrorAutocompleteMocks.acceptCompletion.mockReturnValueOnce(false)
+    expect(tabBinding.run()).toBe(false)
+    expect(codeMirrorAutocompleteMocks.acceptCompletion).toHaveBeenCalledOnce()
+    expect(tabBinding.run()).toBe(true)
   })
 
   it('正文变化与历史深度变化向上上报，重复深度不重复回调，缺省回调不报错', () => {

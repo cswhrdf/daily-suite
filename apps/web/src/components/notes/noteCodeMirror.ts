@@ -1,4 +1,5 @@
 import {
+  acceptCompletion,
   autocompletion,
   type Completion,
   type CompletionContext,
@@ -20,6 +21,8 @@ import {
 import { tags } from '@lezer/highlight'
 
 import type { MarkdownEdit, MarkdownSelection } from '@/components/notes/markdownCommands'
+import { extractBlockEntries } from '@/utils/noteBlocks'
+import { extractMarkdownHeadings } from '@/utils/noteResolution'
 
 export interface NoteCodeMirrorView {
   applyEdit: (edit: MarkdownEdit) => void
@@ -39,6 +42,8 @@ export interface NoteCodeMirrorOptions {
   disabled: boolean
   /** 读取候选笔记标题，供 `[[` 补全实时取用；缺省时不提供补全项。 */
   getNoteTitles?: () => readonly string[]
+  /** 按标题读取目标笔记正文，供 `[[标题#锚点` 与 `[[标题^块` 联想；缺省时只补全标题。 */
+  getNoteContent?: (title: string) => string | undefined
   onChange: (content: string) => void
   onCursor?: (line: number, col: number) => void
   onSave: () => void
@@ -193,17 +198,145 @@ const wikilinkHighlightPlugin = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 )
 
-function applyWikilinkTitle(view: EditorView, title: string, from: number, to: number): void {
+/** 在 `[[` 语法内写入片段：光标后已有 `]]` 时不重复补闭合括号。 */
+function applyWikilinkSegment(view: EditorView, segment: string, from: number, to: number): void {
   const hasClosing = view.state.sliceDoc(to, to + 2) === ']]'
-  const insert = hasClosing ? title : `${title}]]`
+  const insert = hasClosing ? segment : `${segment}]]`
   view.dispatch({
     changes: { from, to, insert },
     selection: { anchor: from + insert.length },
   })
 }
 
+/** 定位最后一个未转义的 `^`：块引用分隔符，标题里的字面量 `^` 需写成 `\^`。 */
+function lastUnescapedCaret(text: string): number {
+  for (let index = text.length - 1; index >= 0; index -= 1) {
+    if (text.charAt(index) !== '^') {
+      continue
+    }
+    if (index > 0 && text.charAt(index - 1) === '\\') {
+      continue
+    }
+    return index
+  }
+  return -1
+}
+
+function noteContentOf(
+  title: string,
+  getNoteContent?: (title: string) => string | undefined,
+): string | undefined {
+  if (title === '' || getNoteContent === undefined) {
+    return undefined
+  }
+  return getNoteContent(title)
+}
+
+function titleCompletions(
+  query: string,
+  contentStart: number,
+  getNoteTitles?: () => readonly string[],
+): CompletionResult | null {
+  const lowered = query.toLocaleLowerCase()
+  const seen = new Set<string>()
+  const options: Completion[] = []
+  for (const rawTitle of getNoteTitles?.() ?? []) {
+    const title = rawTitle.trim()
+    if (title === '' || seen.has(title)) {
+      continue
+    }
+    seen.add(title)
+    if (!title.toLocaleLowerCase().includes(lowered)) {
+      continue
+    }
+    options.push({
+      label: title,
+      apply: (view, _completion, from, to) => {
+        applyWikilinkSegment(view, title, from, to)
+      },
+    })
+  }
+  if (options.length === 0) {
+    return null
+  }
+  return { from: contentStart, options, filter: false }
+}
+
+function anchorCompletions(
+  raw: string,
+  hashIndex: number,
+  contentStart: number,
+  getNoteContent?: (title: string) => string | undefined,
+): CompletionResult | null {
+  const target = raw.slice(0, hashIndex)
+  const caretIndex = lastUnescapedCaret(target)
+  const title = (caretIndex === -1 ? target : target.slice(0, caretIndex)).trim()
+  const content = noteContentOf(title, getNoteContent)
+  if (content === undefined) {
+    return null
+  }
+  const query = raw.slice(hashIndex + 1).toLocaleLowerCase()
+  const occurrences = new Map<string, number>()
+  const options: Completion[] = []
+  for (const heading of extractMarkdownHeadings(content)) {
+    // 同名小节按出现顺序追加 `#N` 后缀，首个小节保持纯标题，与解析层的序号回退一致。
+    const ordinal = (occurrences.get(heading.text) ?? 0) + 1
+    occurrences.set(heading.text, ordinal)
+    const anchor = ordinal === 1 ? heading.text : `${heading.text}#${String(ordinal)}`
+    if (query !== '' && !anchor.toLocaleLowerCase().includes(query)) {
+      continue
+    }
+    options.push({
+      label: anchor,
+      apply: (view, _completion, from, to) => {
+        applyWikilinkSegment(view, anchor, from, to)
+      },
+    })
+  }
+  if (options.length === 0) {
+    return null
+  }
+  return { from: contentStart + hashIndex + 1, options, filter: false }
+}
+
+function blockCompletions(
+  raw: string,
+  caretIndex: number,
+  contentStart: number,
+  getNoteContent?: (title: string) => string | undefined,
+): CompletionResult | null {
+  const title = raw.slice(0, caretIndex).trim()
+  const content = noteContentOf(title, getNoteContent)
+  if (content === undefined) {
+    return null
+  }
+  const query = raw.slice(caretIndex + 1).toLocaleLowerCase()
+  const seen = new Set<string>()
+  const options: Completion[] = []
+  for (const entry of extractBlockEntries(content)) {
+    if (seen.has(entry.id)) {
+      continue
+    }
+    seen.add(entry.id)
+    if (query !== '' && !entry.id.toLocaleLowerCase().includes(query)) {
+      continue
+    }
+    options.push({
+      label: entry.id,
+      apply: (view, _completion, from, to) => {
+        applyWikilinkSegment(view, entry.id, from, to)
+      },
+    })
+  }
+  if (options.length === 0) {
+    return null
+  }
+  return { from: contentStart + caretIndex + 1, options, filter: false }
+}
+
 function createWikilinkCompletionSource(
   getNoteTitles?: () => readonly string[],
+  getNoteContent?: (title: string) => string | undefined,
 ): (context: CompletionContext) => CompletionResult | null {
   return (context) => {
     const line = context.state.doc.lineAt(context.pos)
@@ -211,29 +344,17 @@ function createWikilinkCompletionSource(
     if (match === null) {
       return null
     }
-    const query = match[0].slice(2).toLocaleLowerCase()
-    const seen = new Set<string>()
-    const options: Completion[] = []
-    for (const rawTitle of getNoteTitles?.() ?? []) {
-      const title = rawTitle.trim()
-      if (title === '' || seen.has(title)) {
-        continue
-      }
-      seen.add(title)
-      if (!title.toLocaleLowerCase().includes(query)) {
-        continue
-      }
-      options.push({
-        label: title,
-        apply: (view, _completion, from, to) => {
-          applyWikilinkTitle(view, title, from, to)
-        },
-      })
+    const raw = match[0].slice(2)
+    const contentStart = context.pos - raw.length
+    const hashIndex = raw.indexOf('#')
+    if (hashIndex !== -1) {
+      return anchorCompletions(raw, hashIndex, contentStart, getNoteContent)
     }
-    if (options.length === 0) {
-      return null
+    const caretIndex = lastUnescapedCaret(raw)
+    if (caretIndex !== -1) {
+      return blockCompletions(raw, caretIndex, contentStart, getNoteContent)
     }
-    return { from: context.pos - match[0].length + 2, options, filter: false }
+    return titleCompletions(raw, contentStart, getNoteTitles)
   }
 }
 
@@ -255,12 +376,18 @@ export function createNoteCodeMirror(options: NoteCodeMirrorOptions): NoteCodeMi
               return true
             },
           },
+          {
+            // 补全弹层打开时按 Tab 接受候选；未打开时 acceptCompletion 返回 false，
+            // 事件继续交给后续键位与默认行为。
+            key: 'Tab',
+            run: acceptCompletion,
+          },
         ]),
         history(),
         markdown(),
         syntaxHighlighting(noteHighlightStyle),
         autocompletion({
-          override: [createWikilinkCompletionSource(options.getNoteTitles)],
+          override: [createWikilinkCompletionSource(options.getNoteTitles, options.getNoteContent)],
           icons: false,
         }),
         wikilinkHighlightPlugin,

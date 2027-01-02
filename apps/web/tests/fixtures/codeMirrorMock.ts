@@ -43,6 +43,10 @@ export const codeMirrorCommandMocks = {
   undoDepth: vi.fn<() => number>(() => 0),
 }
 
+export const codeMirrorAutocompleteMocks = {
+  acceptCompletion: vi.fn<() => boolean>(() => true),
+}
+
 export const codeMirrorExtensionMocks: {
   autocompleteConfig: unknown
   pluginClass: (new (view: MockPluginView) => MockPluginInstance) | null
@@ -165,6 +169,7 @@ export const viewModule = {
 }
 
 export const autocompleteModule = {
+  acceptCompletion: codeMirrorAutocompleteMocks.acceptCompletion,
   autocompletion: (config: unknown) => {
     codeMirrorExtensionMocks.autocompleteConfig = config
     return { autocompletion: config }
@@ -256,6 +261,7 @@ export function resetCodeMirrorMock(): void {
   codeMirrorCommandMocks.redoDepth.mockReset().mockReturnValue(0)
   codeMirrorCommandMocks.undo.mockReset()
   codeMirrorCommandMocks.undoDepth.mockReset().mockReturnValue(0)
+  codeMirrorAutocompleteMocks.acceptCompletion.mockReset().mockReturnValue(true)
   codeMirrorExtensionMocks.autocompleteConfig = null
   codeMirrorExtensionMocks.decorationMarks = []
   codeMirrorExtensionMocks.decorationSets = []

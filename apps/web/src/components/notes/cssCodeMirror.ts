@@ -1,4 +1,4 @@
-import { autocompletion } from '@codemirror/autocomplete'
+import { acceptCompletion, autocompletion } from '@codemirror/autocomplete'
 import {
   defaultKeymap,
   history,
@@ -250,6 +250,12 @@ export function createStyleCssCodeMirror(
               options.onSave()
               return true
             },
+          },
+          {
+            // 补全弹层打开时按 Tab 接受候选；未打开时 acceptCompletion 返回 false，
+            // 事件继续交给后续键位与默认行为。
+            key: 'Tab',
+            run: acceptCompletion,
           },
         ]),
         history(),

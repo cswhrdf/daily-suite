@@ -96,11 +96,15 @@ describe('NoteSourceEditor', () => {
     expect(view?.destroy).toHaveBeenCalledOnce()
   })
 
-  it('把笔记标题候选通过 getter 传给补全源，缺省时返回空列表', async () => {
+  it('把笔记标题候选与标题正文通过 getter 传给补全源，缺省时为空', async () => {
     const { wrapper } = await mountEditor()
     expect(noteCodeMirrorMockState.options?.getNoteTitles?.()).toEqual([])
-    await wrapper.setProps({ noteTitles: ['项目决策记录', '会议清单'] })
+    expect(noteCodeMirrorMockState.options?.getNoteContent?.('甲')).toBeUndefined()
+    const noteContents = new Map([['项目决策记录', '# 小节']])
+    await wrapper.setProps({ noteContents, noteTitles: ['项目决策记录', '会议清单'] })
     expect(noteCodeMirrorMockState.options?.getNoteTitles?.()).toEqual(['项目决策记录', '会议清单'])
+    expect(noteCodeMirrorMockState.options?.getNoteContent?.('项目决策记录')).toBe('# 小节')
+    expect(noteCodeMirrorMockState.options?.getNoteContent?.('会议清单')).toBeUndefined()
     wrapper.unmount()
   })
 

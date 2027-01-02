@@ -13,6 +13,7 @@ export const NoteSourceEditorStub = defineComponent({
     content: { type: String, required: true },
     disabled: { type: Boolean, default: false },
     meta: { type: String, default: '' },
+    noteContents: { type: Map, default: () => new Map() },
     noteTitles: { type: Array, default: () => [] },
   },
   emits: ['save', 'update:content'],

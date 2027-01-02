@@ -7,6 +7,7 @@ import {
 } from '@/components/notes/noteCodeMirror'
 
 import {
+  codeMirrorAutocompleteMocks,
   codeMirrorCommandMocks,
   codeMirrorExtensionMocks,
   codeMirrorMockState,
@@ -112,6 +113,7 @@ function mountAdapter(
   disabled = false,
   onCursor?: (line: number, col: number) => void,
   getNoteTitles?: () => readonly string[],
+  getNoteContent?: (title: string) => string | undefined,
 ): {
   onChange: ReturnType<typeof vi.fn<(content: string) => void>>
   onSave: ReturnType<typeof vi.fn<() => void>>
@@ -136,8 +138,26 @@ function mountAdapter(
   if (getNoteTitles !== undefined) {
     options.getNoteTitles = getNoteTitles
   }
+  if (getNoteContent !== undefined) {
+    options.getNoteContent = getNoteContent
+  }
   return { onChange, onSave, options, view: createNoteCodeMirror(options) }
 }
+
+/** 带重复小节与重复块 ID 的正文，供锚点/块补全用例复用。 */
+const NOTE_CONTENT = [
+  '# 总览',
+  '',
+  '## 小节',
+  '',
+  '正文 ^blockA',
+  '',
+  '## 小节',
+  '',
+  '更多 ^blockB',
+  '',
+  '> 重复块 ^blockA',
+].join('\n')
 
 interface CompletionOption {
   label: string
@@ -377,6 +397,130 @@ describe('CodeMirror 适配层', () => {
     mountAdapter()
     const source = completionSource()
     expect(source(completionContext('[[项目'))).toBeNull()
+    // 锚点、块与转义 ^ 都需先命中目标笔记正文，缺省时直接不给候选。
+    expect(source(completionContext('[[甲#'))).toBeNull()
+    expect(source(completionContext('[[甲^'))).toBeNull()
+    expect(source(completionContext('[[甲\\^'))).toBeNull()
+  })
+
+  it('Tab 绑定接受补全候选，并原样返回 acceptCompletion 的结果', () => {
+    mountAdapter()
+    const bindings = extensions('bindings').flatMap(
+      (item) => (item as { bindings: { key: string; run: () => boolean }[] }).bindings,
+    )
+    const tabBinding = bindings.find((binding) => binding.key === 'Tab')
+    if (tabBinding === undefined) {
+      throw new Error('缺少 Tab 键位')
+    }
+    codeMirrorAutocompleteMocks.acceptCompletion.mockReturnValueOnce(false)
+    expect(tabBinding.run()).toBe(false)
+    codeMirrorAutocompleteMocks.acceptCompletion.mockReturnValueOnce(true)
+    expect(tabBinding.run()).toBe(true)
+    expect(codeMirrorAutocompleteMocks.acceptCompletion).toHaveBeenCalledTimes(2)
+  })
+
+  it('在 [[标题# 后按目标笔记正文补全小节，同名小节追加序号', () => {
+    mountAdapter(
+      false,
+      undefined,
+      () => ['项目决策记录'],
+      (title) => (title === '项目决策记录' ? NOTE_CONTENT : undefined),
+    )
+    const source = completionSource()
+
+    expect(source(completionContext('[[项目决策记录#'))).toEqual({
+      from: 9,
+      filter: false,
+      options: [
+        expect.objectContaining({ label: '总览' }),
+        expect.objectContaining({ label: '小节' }),
+        expect.objectContaining({ label: '小节#2' }),
+      ],
+    })
+
+    // 目标写成 `标题^块` 时同样按标题取正文，且过滤串含 `#序号` 时也能命中。
+    const scoped = source(completionContext('[[项目决策记录^块1#'))
+    expect(scoped?.options.map((option) => option.label)).toEqual(['总览', '小节', '小节#2'])
+
+    const filtered = source(completionContext('[[项目决策记录#小节#2'))
+    if (filtered === null) {
+      throw new Error('未返回小节补全结果')
+    }
+    expect(filtered.from).toBe(9)
+    expect(filtered.options.map((option) => option.label)).toEqual(['小节#2'])
+    const option = filtered.options[0]
+    if (option === undefined) {
+      throw new Error('缺少小节补全项')
+    }
+    const transactions: unknown[] = []
+    option.apply(
+      {
+        state: { sliceDoc: () => ']]' },
+        dispatch: (transaction: unknown) => {
+          transactions.push(transaction)
+        },
+      },
+      option,
+      9,
+      13,
+    )
+    expect(transactions[0]).toEqual({
+      changes: { from: 9, to: 13, insert: '小节#2' },
+      selection: { anchor: 13 },
+    })
+
+    expect(source(completionContext('[[#'))).toBeNull()
+    expect(source(completionContext('[[项目决策记录#不存在'))).toBeNull()
+    expect(source(completionContext('[[不存在#'))).toBeNull()
+  })
+
+  it('在 [[标题^ 后按目标笔记正文补全块 ID 并去重', () => {
+    mountAdapter(
+      false,
+      undefined,
+      () => ['项目决策记录'],
+      (title) => (title === '项目决策记录' ? NOTE_CONTENT : undefined),
+    )
+    const source = completionSource()
+
+    expect(source(completionContext('[[项目决策记录^'))).toEqual({
+      from: 9,
+      filter: false,
+      options: [
+        expect.objectContaining({ label: 'blockA' }),
+        expect.objectContaining({ label: 'blockB' }),
+      ],
+    })
+
+    const filtered = source(completionContext('[[项目决策记录^lockb'))
+    if (filtered === null) {
+      throw new Error('未返回块补全结果')
+    }
+    expect(filtered.options.map((option) => option.label)).toEqual(['blockB'])
+    const option = filtered.options[0]
+    if (option === undefined) {
+      throw new Error('缺少块补全项')
+    }
+    const transactions: unknown[] = []
+    option.apply(
+      {
+        state: { sliceDoc: () => '' },
+        dispatch: (transaction: unknown) => {
+          transactions.push(transaction)
+        },
+      },
+      option,
+      9,
+      14,
+    )
+    expect(transactions[0]).toEqual({
+      changes: { from: 9, to: 14, insert: 'blockB]]' },
+      selection: { anchor: 17 },
+    })
+
+    expect(source(completionContext('[[^'))).toBeNull()
+    expect(source(completionContext('[[不存在^'))).toBeNull()
+    expect(source(completionContext('[[项目决策记录^不存在'))).toBeNull()
   })
 
   it('把文本变更、选区、历史、禁用与销毁操作映射到编辑器实例', () => {

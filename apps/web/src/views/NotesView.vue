@@ -271,6 +271,17 @@ const backlinkCount = computed(() => {
 const noteTitles = computed<string[]>(() => [
   ...new Set(store.ordered.map((note) => note.title.trim())),
 ])
+/** 标题 → 正文的查找表，供 `[[标题#锚点` 与 `[[标题^块` 联想；同名标题取首篇。 */
+const noteContents = computed<ReadonlyMap<string, string>>(() => {
+  const contents = new Map<string, string>()
+  for (const note of store.ordered) {
+    const title = note.title.trim()
+    if (title !== '' && !contents.has(title)) {
+      contents.set(title, note.content_md)
+    }
+  }
+  return contents
+})
 const backlinksOpen = ref(false)
 const ambiguousTitle = ref('')
 const ambiguousCandidates = ref<number[]>([])
@@ -1549,6 +1560,7 @@ onBeforeUnmount(() => {
                       class="notes-editor-pane"
                       :disabled="saving || deleting"
                       :meta="editorMeta"
+                      :note-contents="noteContents"
                       :note-titles="noteTitles"
                       @save="saveNote"
                     />

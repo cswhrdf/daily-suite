@@ -2376,17 +2376,20 @@ describe('NotesView', () => {
     wrapper.unmount()
   })
 
-  it('向源码编辑器传递当前笔记的去重标题列表', async () => {
+  it('向源码编辑器传递当前笔记的去重标题列表与标题正文表', async () => {
     const notes = copyMarkdownNoteFixtures()
     notes[1] = { ...at(notes, 1), title: at(notes, 0).title }
+    notes[2] = { ...at(notes, 2), title: '   ' }
     mocks.listPage.mockResolvedValueOnce(notes)
     const { wrapper } = await mountView()
     await wrapper.get('[data-test="note-select-1"]').trigger('click')
     await flushPromises()
 
-    expect(wrapper.findComponent(NoteSourceEditor).props('noteTitles')).toEqual([
-      ...new Set(notes.map((note) => note.title.trim())),
-    ])
+    const editor = wrapper.findComponent(NoteSourceEditor)
+    expect(editor.props('noteTitles')).toEqual([...new Set(notes.map((note) => note.title.trim()))])
+    // 同名标题只登记首篇正文，空白标题不入表。
+    const contents = editor.props('noteContents') as ReadonlyMap<string, string>
+    expect([...contents.entries()]).toEqual([[at(notes, 0).title.trim(), at(notes, 0).content_md]])
     wrapper.unmount()
   })
 
